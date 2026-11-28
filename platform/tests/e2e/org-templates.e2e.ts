@@ -140,5 +140,7 @@ test('describing the domain says plainly when AI cannot draft, and creates nothi
   await expect(page.getByLabel('What should this docket keep track of?')).toHaveValue('Pets, their owners, appointments and treatments at our vet clinic.')
   expect((await page.request.get(`/api/v1/accounts/${org}/dockets/vets`)).status()).toBe(404)
   // Another member's draft, or one that never was, is not found.
-  expect((await page.request.get(`/a/${org}/dockets/new/draft/00000000-0000-0000-0000-000000000000`)).status()).toBe(404)
+  expect((await page.request.get(`/api/v1/accounts/${org}/docket-drafts/00000000-0000-0000-0000-000000000000`)).status()).toBe(404)
+  await page.goto(`/a/${org}/dockets/new/draft/00000000-0000-0000-0000-000000000000`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
 })

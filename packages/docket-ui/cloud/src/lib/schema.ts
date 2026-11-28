@@ -51,7 +51,7 @@ export const editorUrls = ({ acct, docket }: Docket) => {
 }
 
 /** A refused publish or save, as the server's page worded it for the editor. */
-function refusal(cause: unknown): ActionData {
+export function refusal(cause: unknown): ActionData {
   if (!(cause instanceof ApiError)) return { problem: 'That could not be done. Try again.' }
   const blocked = cause.issues.find((issue) => issue.code === 'breaking' || issue.code === 'narrowing')
   if (blocked) return { problem: cause.message, blocked: blocked.code }

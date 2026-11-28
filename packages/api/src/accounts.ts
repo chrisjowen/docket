@@ -179,6 +179,36 @@ const inSpace = withAcct({ space: z.string().min(1).max(40) })
 
 const systemAccount = withAcct({ id: z.string().min(1).max(80) })
 
+const draft = withAcct({ id: z.string().min(1).max(100) })
+const draftYaml = z.string().max(512 * 1024)
+
+/**
+ * A new docket's AI-drafted ontology, as its review page shows it in the
+ * schema editor before the docket exists (`docket-drafts.get`): the draft,
+ * what the account attests about evidence (no documents use anything yet),
+ * and what the editor offers.
+ */
+export const DocketDraftView = z.object({
+  pending: z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string(),
+    yaml: z.string(),
+    message: z.string().nullable(),
+    source: z.string(),
+    author: z.string(),
+    /** The space New docket was opened from. */
+    space: z.object({ slug: z.string(), name: z.string() }).nullable(),
+    /** How many grants of initial access making it gives. */
+    access: z.number().int(),
+  }),
+  usage: z.object({ types: z.record(z.string(), z.number().int()), relationships: z.record(z.string(), z.number().int()) }),
+  trust: z.object({ people: z.array(loose), registered: z.array(loose), repositories: z.array(loose), records: z.array(loose), manage: z.boolean() }),
+  vocabulary: z.object({ icons: z.array(z.string()), attributeTypes: z.array(z.string()), locationFields: z.array(z.string()) }),
+})
+
+const draftNeeds = { capability: 'create', on: 'space', text: 'Its author, while they may still create dockets on its space' } as const
+
 export const ACCOUNT_OPERATIONS = [
   op({
     id: 'members.overview',
@@ -240,6 +270,93 @@ export const ACCOUNT_OPERATIONS = [
     needs: { capability: 'create', on: 'space', text: 'Create dockets on the space; Manage access there to give initial access' },
     response: z.object({ id: z.string() }),
     status: 201,
+  }),
+  op({
+    id: 'docket-drafts.get',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}',
+    tag: 'Dockets',
+    summary: "A new docket's drafted ontology to review, before the docket exists: for its author alone (404 for anyone else, as for a draft that is gone).",
+    params: draft,
+    needs: draftNeeds,
+    response: DocketDraftView,
+    status: 200,
+  }),
+  op({
+    id: 'docket-drafts.update',
+    method: 'PUT',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}',
+    tag: 'Dockets',
+    summary: "Saves the draft's text and message as its author edits it; the text must be a docket ontology.",
+    params: draft,
+    body: z.object({ yaml: draftYaml, message: z.string().max(500).nullable().optional() }),
+    needs: draftNeeds,
+    response: z.object({ id: z.string() }),
+    status: 200,
+  }),
+  op({
+    id: 'docket-drafts.delete',
+    method: 'DELETE',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}',
+    tag: 'Dockets',
+    summary: 'Discards the draft: nothing was made.',
+    params: draft,
+    needs: draftNeeds,
+    response: null,
+    status: 204,
+  }),
+  op({
+    id: 'docket-drafts.accept',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}/accept',
+    tag: 'Dockets',
+    summary:
+      "Create docket: makes the docket in the draft's space with the text (when given, else the draft's) as its first published version and the initial access chosen on New docket, and the draft goes.",
+    params: draft,
+    body: z.object({ yaml: draftYaml.optional(), message: z.string().max(500).nullable().optional() }),
+    needs: draftNeeds,
+    response: z.object({
+      docket: z.string().describe('The new docket’s slug'),
+      /** Initial access that could not be given (the docket is made regardless); its Access tab shows it. */
+      problem: z.string().nullable(),
+    }),
+    status: 201,
+  }),
+  op({
+    id: 'docket-drafts.check',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}/check',
+    tag: 'Dockets',
+    summary: "The editor's dry run for a docket not made yet: the text against no documents and no head. Writes nothing.",
+    params: draft,
+    body: z.object({ yaml: draftYaml, migration: z.array(loose).max(200).optional() }),
+    needs: draftNeeds,
+    response: z.object({ ok: z.boolean(), check: loose.optional(), invalid: z.array(loose).optional(), migration: z.array(loose).optional() }),
+    status: 200,
+  }),
+  op({
+    id: 'docket-drafts.convert',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}/convert',
+    tag: 'Dockets',
+    summary: "Rewrites the text's legacy evidence settings as sources and policies, as the Schema tab's convert does. Writes nothing.",
+    params: draft,
+    body: z.object({ yaml: draftYaml }),
+    needs: draftNeeds,
+    response: z.object({ ok: z.boolean(), yaml: z.string().optional(), problem: z.string().optional() }).loose(),
+    status: 200,
+  }),
+  op({
+    id: 'docket-drafts.score',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/docket-drafts/{id}/score',
+    tag: 'Dockets',
+    summary: "The Policies tab's preview for a docket not made yet: what a sample observation would score. Writes nothing.",
+    params: draft,
+    body: z.object({ yaml: draftYaml, source: z.string().min(1).max(64), about: z.string().max(100).optional(), instance: z.string().max(500).optional() }).loose(),
+    needs: draftNeeds,
+    response: z.object({ ok: z.boolean() }).loose(),
+    status: 200,
   }),
   op({
     id: 'templates.overview',

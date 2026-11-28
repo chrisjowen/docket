@@ -35,6 +35,7 @@ components, so a visitor cannot tell which drew a page.
 | A space's Settings (`/a/{account}/s/{space}/settings`) | B5 | `spaces.settings.overview`, `spaces.settings.update`, `spaces.update` (its own key and Neo4j) |
 | New space (`/a/{account}/spaces/new`) | B5 | `spaces.create` |
 | New docket (`/a/{account}/s/{space}/new`) | B5 | `dockets.new`, `dockets.create`, `docket-drafts.create` |
+| A drafted docket's review (`/a/{account}/dockets/new/draft/{id}`) | B5 | `docket-drafts.get`, `docket-drafts.update`, `docket-drafts.delete`, `docket-drafts.accept`, `docket-drafts.check`, `docket-drafts.convert`, `docket-drafts.score` |
 | Chat, the account's and a docket's (`/a/{account}/ask`, `…/d/{docket}/ask`) | B5 | `chats.overview`, `chats.ask` (streamed), `chats.delete` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),

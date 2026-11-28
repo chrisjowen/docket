@@ -86,6 +86,7 @@ import { accountCaller, ApiFailure, readsOnly, type AccountCaller } from './call
 import { account, auditFields, inPlatform, inPlatformThenTenant, inTenant, platform, reading, recordCall, refuse, runtime, str, type Answer, type ApiCall, type Handler } from './context'
 import { ACCOUNT_HANDLERS } from './accounts'
 import { ASK_HANDLERS } from './ask'
+import { DOCKET_DRAFT_HANDLERS } from './docket-drafts'
 import { DOCKET_SETTINGS_HANDLERS } from './docket-settings'
 import { REPO_HANDLERS } from './repos'
 import { DOCKET_HANDLERS } from './dockets'
@@ -1177,6 +1178,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...ASK_HANDLERS,
   ...DOCKET_SETTINGS_HANDLERS,
   ...REPO_HANDLERS,
+  ...DOCKET_DRAFT_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

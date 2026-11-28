@@ -10,6 +10,7 @@
   import Steps from '$platform/components/onboarding/steps.svelte'
   import { href } from '$platform/href'
   import { afterFirstDocket, stepNumber } from '$platform/onboarding'
+  import { ONBOARDING_DRAFT_COOKIE } from '$lib/onboarding'
   import { TYPES_SHOWN, catalogueTags, filterCatalogue, typeLabel, type CatalogueKind } from '$platform/ontology/catalogue'
 
   let { data, form } = $props()
@@ -33,7 +34,7 @@
             const draft = await call(fetch, 'docket-drafts.create', { params: where, body: { name: values.name, slug: values.slug, description, grants } })
             const review = href('/a/[acct]/dockets/new/draft/[id]', { acct: data.org.slug, id: draft.id })
             // Signing up: making the docket from the draft goes on to step 5 (the draft's page reads this, as the server's New docket set it).
-            if (data.onboarding) document.cookie = `docket_onboarding_draft=${draft.id}; path=${review}; max-age=86400; samesite=lax`
+            if (data.onboarding) document.cookie = `${ONBOARDING_DRAFT_COOKIE}=${draft.id}; path=${review}; max-age=86400; samesite=lax`
             return redirectTo(review)
           } catch (cause) {
             if (cause instanceof ApiError && cause.status === 400) return fail(400, { ...values, description, problem: cause.message })
