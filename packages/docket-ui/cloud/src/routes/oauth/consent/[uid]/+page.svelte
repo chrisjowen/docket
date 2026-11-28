@@ -2,10 +2,34 @@
 <script lang="ts">
   import { Building2, KeyRound, Laptop, ShieldAlert, ShieldCheck } from '@lucide/svelte'
 
-  import AuthFrame from '$lib/components/auth-frame.svelte'
-  import Csrf from '$lib/components/csrf.svelte'
+  import { text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import AuthFrame from '$platform/components/auth-frame.svelte'
+  import Csrf from '$platform/components/csrf.svelte'
 
   let { data, form } = $props()
+
+  // Its forms, as the server's page posted them: oauth.consent.approve and .deny record the answer, then the browser
+  // goes on to the authorization server, which sends it back to the client.
+  const onward = (to: string) => {
+    window.location.assign(to)
+    return { continueTo: to }
+  }
+  useActions({
+    approve: async (form) => {
+      const answered = await call(fetch, 'oauth.consent.approve', {
+        params: { uid: data.uid },
+        body: {
+          name: text(form, 'name'),
+          read_only: form.get('readOnly') === 'on',
+          reach: form.get('reach') === 'all' ? 'all' : 'chosen',
+          dockets: form.getAll('docket').map(String),
+        },
+      })
+      return onward(answered.continue_to)
+    },
+    deny: async () => onward((await call(fetch, 'oauth.consent.deny', { params: { uid: data.uid } })).continue_to),
+  })
 
   // A docket's address starts with that docket; the account's (one address for every docket) with every docket.
   // svelte-ignore state_referenced_locally
@@ -23,9 +47,6 @@
   })
 
   // The server recorded the answer; the browser goes on to the authorization server, which sends it back to the client.
-  $effect(() => {
-    if (form?.continueTo) window.location.assign(form.continueTo)
-  })
 </script>
 
 <svelte:head>
@@ -42,13 +63,13 @@
     </p>
   {/snippet}
 
-  {#if form?.continueTo}
+  {#if form && 'continueTo' in form}
     <h2>Sending you back</h2>
     <p class="muted">
       Your answer is recorded. If nothing happens,
       <!-- The authorization server's resume URL, which sends the browser on to the client: not an app route. -->
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-      <a href={form.continueTo} data-sveltekit-reload>continue to the client</a>.
+      <a href={String(form.continueTo)} data-sveltekit-reload>continue to the client</a>.
     </p>
   {:else}
     <h2>Allow <span class="client">{data.client.name}</span>?</h2>
@@ -95,7 +116,7 @@
       {/if}
     </p>
 
-    {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
+    {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
 
     {#if data.target}
       {#if data.target.account}

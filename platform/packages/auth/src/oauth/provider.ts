@@ -405,7 +405,10 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
     cookies: {
       keys: options.cookieKeys,
       long: { signed: true, sameSite: 'lax' },
-      short: { signed: true, sameSite: 'lax' },
+      // The interaction cookie binds a consent request to the browser that started it (interactionCookieValid). It is
+      // read by the consent screen's API operations (/api/v1/oauth/consent/{uid}), not only on the screen's own path,
+      // so it goes to the whole origin; it is signed, httpOnly and same-site, and its value is the request's id.
+      short: { signed: true, sameSite: 'lax', path: '/' },
     },
     routes: { ...OAUTH_PATHS, userinfo: '/oauth/me', end_session: '/oauth/session/end', introspection: '/oauth/introspect' },
     // Docket's scopes belong to the resource (getResourceServerInfo), not to the provider itself.

@@ -192,6 +192,10 @@ test("a consent link opened in another browser shows nothing", async ({ browser,
 
   const other = await (await browser.newContext()).newPage()
   await signIn(other, 'alice')
-  const response = await other.goto(starter.url())
-  expect(response?.status()).toBe(404)
+  // The screen reads the request through the API, which answers only the browser that started it.
+  await other.goto(starter.url())
+  await expect(other.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
+  const uid = new URL(starter.url()).pathname.split('/').pop()
+  expect((await other.request.get(`/api/v1/oauth/consent/${uid}`)).status()).toBe(404)
+  expect((await starter.request.get(`/api/v1/oauth/consent/${uid}`)).status()).toBe(200)
 })

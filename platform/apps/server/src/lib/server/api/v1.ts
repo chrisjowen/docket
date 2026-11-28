@@ -197,6 +197,7 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
         userAgent: event.request.headers.get('user-agent'),
         startedAt: event.locals.startedAt,
         csrf: event.locals.csrf,
+        cookies: event.cookies,
       },
       params: {},
       query: {},

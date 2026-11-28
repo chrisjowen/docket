@@ -21,6 +21,8 @@ export interface CallMeta {
   startedAt: number
   /** The session's CSRF token, for `me.get`. */
   csrf: string | null
+  /** The request's cookies, for the operations a browser's own cookies bind (an OAuth consent's interaction). */
+  cookies?: { get(name: string): string | undefined }
 }
 
 export interface ApiCall {

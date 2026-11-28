@@ -34,7 +34,6 @@ const { handleMcp } = await import('./mcp')
 const { load: orgLayout } = await import('../../routes/a/[acct]/+layout.server')
 const { load: docketLayout } = await import('../../routes/a/[acct]/d/[docket]/+layout.server')
 const { GET: commandSearch } = await import('../../routes/a/[acct]/search/+server')
-const consentPage = await import('../../routes/oauth/consent/[uid]/+page.server')
 const { handleApiV1 } = await import('./api/v1')
 
 const ROUTES = join(import.meta.dirname, '..', '..', 'routes')
@@ -49,6 +48,8 @@ const SAMPLES: Record<string, { query?: (secret: string) => string; body?: unkno
   'records.search': { query: () => '?q=Secret' },
   'records.explain': { query: () => '?id=service.shared' },
   'proposals.decide': { body: { decision: 'confirm' } },
+  'repos.connect': { body: { installation: 1, repo: 1 } },
+  'repos.update': { body: { export_enabled: true } },
   'documents.import': { body: { files: [{ name: 'x.md', text: 'x' }] } },
   'records.write': { body: { id: 'service.shared', type: 'service', title: 'X' } },
   'records.link': { body: { id: 'service.shared', rel: 'uses', target: 'service.shared' } },
@@ -385,18 +386,21 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
           handlers.push({ route, name: `actions.${name}`, call: action as never, method: 'POST', body: 'form' })
         }
       }
-      // Every docket route the server still has is in the sweep: its pages, actions and the workspace APIs.
-      expect(handlers.length).toBeGreaterThan(20)
+      // Every docket route the server still has is in the sweep: the docket's bare address, its export and repo
+      // install hand-offs, and the workspace APIs (its pages are the web UI's, below, by their operations).
+      expect(handlers.length).toBeGreaterThan(5)
       expect(handlers.map((handler) => `${handler.route} ${handler.name}`)).toEqual(
         expect.arrayContaining([
           'a/[acct]/d/[docket]/+layout.server.ts load',
-          'a/[acct]/d/[docket]/settings/+page.server.ts load',
+          'a/[acct]/d/[docket]/repos/install/+server.ts GET',
           'api/o/[acct]/w/[docket]/proposals/[id]/+server.ts POST',
         ]),
       )
       // And every /api/v1 operation inside a docket, which the web UI's docket pages call instead.
       expect(DOCKET_OPERATIONS.length).toBeGreaterThan(30)
-      expect(DOCKET_OPERATIONS.map((each) => each.id)).toEqual(expect.arrayContaining(['dockets.graph', 'documents.get', 'proposals.decide', 'ontology.publish', 'dockets.tokens.revoke']))
+      expect(DOCKET_OPERATIONS.map((each) => each.id)).toEqual(
+        expect.arrayContaining(['dockets.graph', 'documents.get', 'proposals.decide', 'ontology.publish', 'dockets.tokens.revoke', 'dockets.settings.overview', 'repos.connect', 'dockets.sync.recheck']),
+      )
       const apiEvent = (name: string, orgSlug: string, docketSlug: string, operation: Operation) => {
         const sample = SAMPLES[operation.id] ?? {}
         const path = pathOf(operation, { acct: orgSlug, docket: docketSlug, id: betaProposal, token: 'tok_none', number: '1' })
@@ -497,20 +501,20 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
       const approve = async (name: string, resource: string) => {
         consents.request = consent(resource)
         consents.approved.length = 0
-        const url = new URL('https://docket.example/oauth/consent/uid')
-        const body = new FormData()
-        body.append('name', 'Sweep client')
+        // As the consent screen asks it (oauth.consent.approve), with the member's own session.
+        const url = new URL('https://docket.example/api/v1/oauth/consent/uid/approve')
         // A connection may name more of the account's dockets, never one the member was not granted.
-        body.append('docket', docket.beta)
+        const body = JSON.stringify({ name: 'Sweep client', reach: 'chosen', dockets: [docket.beta] })
         const event = {
-          params: { uid: 'uid' },
           url,
-          request: new Request(url, { method: 'POST', body }),
-          cookies: { get: () => undefined },
-          locals: { user: { ...users[name]!, name: null, avatarUrl: null, emails: [], allowlisted: false }, startedAt: performance.now(), requestId: randomUUID() },
+          request: new Request(url, { method: 'POST', body, headers: { 'content-type': 'application/json' } }),
+          params: { path: 'oauth/consent/uid/approve' },
+          route: { id: '/api/v1/[...path]' },
+          cookies: { get: () => undefined, delete: () => undefined },
+          locals: { user: { ...users[name]!, name: null, avatarUrl: null, emails: [], allowlisted: false }, startedAt: performance.now(), requestId: randomUUID(), csrf: 'csrf' },
           getClientAddress: () => '192.0.2.1',
         } as unknown as RequestEvent
-        const status = await statusOf(() => consentPage.actions.approve!(event as never))
+        const status = (await handleApiV1(event)).status
         return { status, approved: [...consents.approved] }
       }
       const beta = `https://docket.example/mcp/${slug}/beta`
