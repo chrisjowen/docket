@@ -29,6 +29,7 @@
   import { parseQuery, passesTokens, QUICK_QUERIES, TOKEN_HINTS, type TokenSubject } from '$lib/graph/tokens'
   import { setTypeStyle } from '$lib/graph/type-style'
   import { readState, switchView, writeState, type BrowseState, type View } from '$lib/graph/view-state'
+  import { href } from '$lib/href'
   import { BAND_LABELS, BAND_STAMP, BANDS, bandRange, DEFAULT_BANDS } from '$lib/trust/bands'
 
   let { data, form } = $props()
@@ -465,7 +466,7 @@
 {#if graph.diagnostics.some((d) => d.severity === 'error')}
   <p class="muted small">
     {graph.diagnostics.filter((d) => d.severity === 'error').length} documents have errors and are left off the record;
-    see <a href={resolve('/o/[org]/w/[ws]/documents', { org: data.org.slug, ws: data.workspace.slug })}>Documents</a>.
+    see <a href={href('/o/[org]/w/[ws]/documents', { org: data.org.slug, ws: data.workspace.slug })}>Documents</a>.
   </p>
 {/if}
 

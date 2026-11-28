@@ -16,6 +16,7 @@ components, so a visitor cannot tell which drew a page.
 | A docket's Access tab (`/o/{account}/w/{docket}/access`) | B5 | `me.get`, `accounts.navigation`, `accounts.search` (⌘K), `dockets.get`, `dockets.summary`, `access.explain`, `access.who`, `grants.list`, `roles.list`, `grants.create`, `grants.replace`, `grants.delete` |
 | A docket's Overview (`…/w/{docket}/overview`) | B5 | `dockets.graph`, `activity.list` (its latest filings), `dockets.get` (its MCP address) |
 | A docket's Proposals (`…/w/{docket}/proposals`, `…/proposals/{id}`) | B5 | `proposals.list`, `proposals.decide` |
+| A docket's Documents (`…/w/{docket}/documents`, `…/documents/{path}`) | B5 | `documents.list`, `documents.get`, `documents.import`, `documents.retire` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

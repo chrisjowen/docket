@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
+  import { href } from '$platform/href'
   import { ArrowLeft, Share2 } from '@lucide/svelte'
 
   let { data } = $props()
@@ -15,7 +15,7 @@
 </svelte:head>
 
 <p class="back">
-  <a href={resolve('/o/[org]/w/[ws]/documents', ws)}><ArrowLeft size={14} aria-hidden="true" /> Documents</a>
+  <a href={href('/o/[org]/w/[ws]/documents', ws)}><ArrowLeft size={14} aria-hidden="true" /> Documents</a>
 </p>
 <h1>{data.document.title ?? data.document.resourceId}</h1>
 <p class="muted meta">
@@ -24,7 +24,7 @@
   · revision {data.document.revision} · <span class="mono">{data.document.path}</span>
 </p>
 <p>
-  <a class="button small" href="{resolve('/o/[org]/w/[ws]/graph', ws)}#{encodeURIComponent(data.document.resourceId)}">
+  <a class="button small" href="{href('/o/[org]/w/[ws]/graph', ws)}#{encodeURIComponent(data.document.resourceId)}">
     <Share2 size={14} aria-hidden="true" /> Show in graph
   </a>
 </p>
@@ -33,7 +33,7 @@
   <section class="card text" aria-label="Document text" data-testid="document-text">
     {#if !data.shown.current}
       <p class="flash" role="status">
-        Revision {data.shown.revision} of {data.document.revision}. <a href={resolve('/o/[org]/w/[ws]/documents/[...path]', doc)}>Show the current text</a>
+        Revision {data.shown.revision} of {data.document.revision}. <a href={href('/o/[org]/w/[ws]/documents/[...path]', doc)}>Show the current text</a>
       </p>
     {/if}
     {#if data.shown.error}
@@ -57,7 +57,7 @@
     <ol>
       {#each data.revisions as revision (revision.revision)}
         <li aria-current={revision.revision === data.shown.revision ? 'true' : undefined}>
-          <a href="{resolve('/o/[org]/w/[ws]/documents/[...path]', doc)}?rev={revision.revision}">Revision {revision.revision}</a>
+          <a href="{href('/o/[org]/w/[ws]/documents/[...path]', doc)}?rev={revision.revision}">Revision {revision.revision}</a>
           <span class="muted small">{revision.createdBy} · <time datetime={revision.createdAt}>{when(revision.createdAt)}</time></span>
         </li>
       {/each}

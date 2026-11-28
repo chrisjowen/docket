@@ -71,7 +71,7 @@
         { group: 'Pages', label: 'Record · docket sheet', meta: '', href: `${graph(ws)}?view=timeline` },
         { group: 'Pages', label: 'Record · exhibits', meta: '', href: `${graph(ws)}?view=evidence` },
         { group: 'Pages', label: `Chat · ${workspace.name} only`, meta: '', href: resolve('/o/[org]/w/[ws]/ask', { org: org.slug, ws }), icon: MessageSquareText },
-        { group: 'Pages', label: 'Documents', meta: '', href: resolve('/o/[org]/w/[ws]/documents', { org: org.slug, ws }) },
+        { group: 'Pages', label: 'Documents', meta: '', href: href('/o/[org]/w/[ws]/documents', { org: org.slug, ws }) },
         { group: 'Pages', label: 'Schema', meta: '', href: resolve('/o/[org]/w/[ws]/ontology', { org: org.slug, ws }) },
         { group: 'Pages', label: 'Activity', meta: '', href: resolve('/o/[org]/w/[ws]/activity', { org: org.slug, ws }) },
         { group: 'Pages', label: 'Docket settings', meta: '', href: resolve('/o/[org]/w/[ws]/settings', { org: org.slug, ws }) },

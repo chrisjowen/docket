@@ -55,7 +55,7 @@
       <a class="label" href={resolve('/o/[org]/w/[ws]/ontology', ws)}>{data.workspace.drafts} open {data.workspace.drafts === 1 ? 'draft' : 'drafts'}</a>
     {/if}
     <span class="label" aria-hidden="true">·</span>
-    <a class="label" href={resolve('/o/[org]/w/[ws]/documents', ws)} data-testid="documents">
+    <a class="label" href={href('/o/[org]/w/[ws]/documents', ws)} data-testid="documents">
       {data.workspace.documents} {data.workspace.documents === 1 ? 'document' : 'documents'}
     </a>
   </p>

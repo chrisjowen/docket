@@ -176,4 +176,60 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket pages over /api/v1", () => {
     })
   })
 
+  describe('the documents', () => {
+    const doc = (id: string, title: string) => `---\nid: service.${id}\ntype: service\ntitle: ${title}\n---\n\nWhat ${title} does.\n`
+
+    it('documents.import: writes docket Markdown at its canonical path, a new revision when it is already there', async () => {
+      const imported = await f.api(f.as('writer'), 'POST', docket('/documents'), { files: [{ name: 'billing.md', text: doc('billing', 'Billing') }, { name: 'bad.md', text: 'no frontmatter' }] })
+      expect(imported.status).toBe(200)
+      f.conforms('documents.import', imported.body)
+      expect(imported.body).toMatchObject({ written: ['service.billing'], unchanged: 0, problems: [expect.stringMatching(/^bad\.md: /)] })
+      // The same text again changes nothing; new text is revision 2, here by token.
+      expect((await f.api(f.bearer('writer'), 'POST', docket('/documents'), { files: [{ name: 'billing.md', text: doc('billing', 'Billing') }] })).body).toMatchObject({ written: [], unchanged: 1 })
+      expect((await f.api(f.bearer('writerMain'), 'POST', docket('/documents'), { files: [{ name: 'billing.md', text: doc('billing', 'Billing v2') }] })).body).toMatchObject({ written: ['service.billing'] })
+      // Refused: a reader, a read-only token, a token that does not reach the docket, no CSRF token, an empty import.
+      const one = { files: [{ name: 'x.md', text: doc('x', 'X') }] }
+      expect(await f.api(f.as('guest'), 'POST', docket('/documents'), one)).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await f.api(f.bearer('adminReadOnly'), 'POST', docket('/documents'), one)).toMatchObject({ status: 403, body: { error: 'read_only' } })
+      expect(await f.api(f.bearer('writerMain'), 'POST', docket('/documents', 'other'), one)).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('writer'), 'POST', docket('/documents'), one, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
+      expect(await f.api(f.as('writer'), 'POST', docket('/documents'), { files: [] })).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
+      expect(await f.api(f.as('outsider'), 'POST', docket('/documents'), one)).toMatchObject({ status: 404 })
+    })
+
+    it('documents.list and documents.get: the documents with their findings, and one with every revision', async () => {
+      const listed = await f.api(f.as('guest'), 'GET', docket('/documents'))
+      expect(listed.status).toBe(200)
+      f.conforms('documents.list', listed.body)
+      const billing = listed.body.documents.find((each: Body) => each.resource_id === 'service.billing')
+      expect(billing).toMatchObject({ path: '.docket/resources/service/billing.md', title: 'Billing v2', origin: 'cloud', revision: 2, created_by: `@${f.logins.writer}` })
+      const path = encodeURIComponent(billing.path)
+      for (const who of [f.as('guest'), f.bearer('writerOAuth'), f.bearer('adminReadOnly')]) {
+        const one = await f.api(who, 'GET', docket(`/document?path=${path}`))
+        expect(one.status).toBe(200)
+        f.conforms('documents.get', one.body)
+        expect(one.body).toMatchObject({ document: { resource_id: 'service.billing', revision: 2 }, shown: { revision: 2, current: true, body: '\nWhat Billing v2 does.\n' } })
+        expect(one.body.revisions.map((revision: Body) => revision.revision)).toEqual([2, 1])
+      }
+      const first = await f.api(f.as('guest'), 'GET', docket(`/document?path=${path}&rev=1`))
+      expect(first.body.shown).toMatchObject({ revision: 1, current: false, frontmatter: expect.stringContaining('title: Billing') })
+      expect(await f.api(f.as('guest'), 'GET', docket(`/document?path=${path}&rev=9`))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('guest'), 'GET', docket('/document?path=.docket/resources/service/none.md'))).toMatchObject({ status: 404 })
+      await refusesReads('/documents')
+      await refusesReads(`/document?path=${path}`)
+    })
+
+    it('documents.retire: retires a document for whoever writes on the docket, audited as the API call', async () => {
+      const path = encodeURIComponent('.docket/resources/service/billing.md')
+      expect(await f.api(f.as('guest'), 'DELETE', docket(`/document?path=${path}`))).toMatchObject({ status: 403 })
+      expect(await f.api(f.bearer('adminReadOnly'), 'DELETE', docket(`/document?path=${path}`))).toMatchObject({ status: 403, body: { error: 'read_only' } })
+      const retired = await f.api(f.as('writer'), 'DELETE', docket(`/document?path=${path}`))
+      expect(retired).toMatchObject({ status: 200, body: { resource_id: 'service.billing' } })
+      f.conforms('documents.retire', retired.body)
+      expect(await f.api(f.as('writer'), 'DELETE', docket(`/document?path=${path}`))).toMatchObject({ status: 404 })
+      expect((await f.api(f.as('writer'), 'GET', docket('/documents'))).body.documents.map((each: Body) => each.resource_id)).not.toContain('service.billing')
+      const events = (await f.api(f.as('owner'), 'GET', f.acct('/audit?docket=main&action=api.documents.retire'))).body.events as Body[]
+      expect(events.find((event) => event.outcome === 'ok')).toMatchObject({ actor: `user:${f.ids.writer}`, target: ['service.billing'] })
+    })
+  })
 })

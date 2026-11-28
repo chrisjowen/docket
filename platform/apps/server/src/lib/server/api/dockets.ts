@@ -1,5 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { CHANNELS, ingestActors, listIngests, workspaceGraph, type Channel, type IngestEvent } from '@docket/platform-canonical-store'
+import {
+  CHANNELS,
+  checkDocument,
+  cloudDocumentPath,
+  documentHistory,
+  DocumentError,
+  ingestActors,
+  listDocuments,
+  listIngests,
+  parseMemoryFile,
+  postgresSource,
+  putDocument,
+  readDocument,
+  retireDocument,
+  validate,
+  workspaceGraph,
+  type Channel,
+  type IngestEvent,
+} from '@docket/platform-canonical-store'
+import { LIMITS } from '@docket/platform-tenancy'
 
 import { decideProposal, DECISIONS, proposalsQueue, type Decision, type StatusFilter } from '../proposals'
 import { activityActors, actorNames } from '../workspace'
@@ -11,6 +30,12 @@ import { inDocket, writerOf, type Handler } from './context'
  * reads and changes behind its pages, each with the check that page or button
  * makes, on that docket (`inDocket`).
  */
+
+/** Splits a docket file into its frontmatter block and its body, as written. */
+function sections(raw: string): { frontmatter: string | null; body: string } {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw)
+  return match ? { frontmatter: match[1] ?? '', body: raw.slice(match[0].length) } : { frontmatter: null, body: raw }
+}
 
 /** One change in a docket's activity, as the API shows it. */
 export function activityEvent(entry: IngestEvent, display: (actor: string, label: string) => string) {
@@ -108,5 +133,134 @@ export const DOCKET_HANDLERS: Record<string, Handler> = {
       { cap: DECISIONS[decision], change: true, denied: decision === 'accept' ? 'Only an owner or admin can accept a proposal regardless.' : 'You cannot decide on proposals here.' },
     )
     return { body: { decision, changed: done.changed, proposal: done.proposal ?? null } }
+  },
+
+  'documents.list': async (call) => {
+    const read = await inDocket(call, async ({ acct, workspace, ctx }) => ({
+      acct,
+      records: await listDocuments(ctx.tx, workspace.id),
+      validation: await validate({ source: postgresSource(ctx, workspace.id) }),
+    }))
+    const name = await actorNames(read.acct)
+    const titles = new Map(read.validation.documents.map((document) => [document.path, document.title]))
+    const byPath = new Map<string, { severity: string; code: string; message: string }[]>()
+    for (const d of read.validation.diagnostics) {
+      if (!d.path) continue
+      byPath.set(d.path, [...(byPath.get(d.path) ?? []), { severity: d.severity, code: d.code, message: d.message }])
+    }
+    return {
+      body: {
+        limit: LIMITS.documentsPerWorkspace,
+        documents: read.records.map((record) => ({
+          path: record.path,
+          resource_id: record.resourceId,
+          resource_type: record.resourceType,
+          title: titles.get(record.path) ?? null,
+          origin: record.origin,
+          revision: record.revision,
+          created_by: name(record.createdBy),
+          diagnostics: byPath.get(record.path) ?? [],
+        })),
+      },
+    }
+  },
+
+  'documents.get': async (call) => {
+    const path = String(call.query.path)
+    const asked = typeof call.query.rev === 'number' ? call.query.rev : null
+    const read = await inDocket(call, async ({ acct, workspace, ctx }) => {
+      const document = await readDocument(ctx, workspace.id, path)
+      if (!document) throw new ApiFailure('not_found', 'No live document at that path.')
+      return { acct, document, history: await documentHistory(ctx, workspace.id, document.id) }
+    })
+    const name = await actorNames(read.acct)
+    const { document, history } = read
+    const shown = asked === null ? history[0] : history.find((revision) => revision.revision === asked)
+    if (!shown) throw new ApiFailure('not_found', 'That document has no such revision.')
+    const parsed = shown.raw === undefined ? null : parseMemoryFile(shown.raw, document.path).document
+    return {
+      body: {
+        document: {
+          path: document.path,
+          resource_id: document.resourceId,
+          resource_type: document.resourceType,
+          title: parsed?.title ?? null,
+          origin: document.origin,
+          origin_ref: document.originRef ?? null,
+          revision: document.revision,
+          created_by: name(document.createdBy),
+          created_at: document.createdAt.toISOString(),
+        },
+        shown: {
+          revision: shown.revision,
+          current: shown.revision === document.revision,
+          error: shown.raw === undefined ? (shown.error ?? 'This revision could not be opened.') : null,
+          ...(shown.raw === undefined ? { frontmatter: null, body: '' } : sections(shown.raw)),
+        },
+        revisions: history.map((revision) => ({ revision: revision.revision, created_by: name(revision.createdBy), created_at: revision.createdAt.toISOString() })),
+      },
+    }
+  },
+
+  'documents.import': async (call) => {
+    const files = call.body.files as { name: string; text: string }[]
+    call.audit.args = { files: files.length }
+    const done = await inDocket(
+      call,
+      async ({ workspace, ctx }) => {
+        const problems: string[] = []
+        const written: string[] = []
+        let unchanged = 0
+        for (const file of files) {
+          let path: string
+          try {
+            const parsed = checkDocument('.docket/upload.md', file.text)
+            path = cloudDocumentPath(parsed)
+            checkDocument(path, file.text)
+          } catch (caught) {
+            if (caught instanceof DocumentError) {
+              problems.push(`${file.name}: ${caught.message.replace(/^\.docket\/upload\.md: /, '')}`)
+              continue
+            }
+            throw caught
+          }
+          try {
+            const { document, changed } = await putDocument(ctx, { workspaceId: workspace.id, path, raw: file.text, origin: 'cloud', actor: call.caller.actor })
+            if (changed) written.push(document.resourceId)
+            else unchanged += 1
+          } catch (caught) {
+            // Past the docket's limit, or a path another origin holds: what was written so far stays.
+            if (caught instanceof DocumentError) {
+              problems.push(`${file.name}: ${caught.message}`)
+              break
+            }
+            throw caught
+          }
+        }
+        call.audit.target = written
+        return { written, unchanged, problems }
+      },
+      { cap: 'write', change: true, denied: 'You cannot write to this docket.' },
+    )
+    return { body: done }
+  },
+
+  'documents.retire': async (call) => {
+    const path = String(call.query.path)
+    const retired = await inDocket(
+      call,
+      async ({ workspace, ctx }) => {
+        try {
+          const done = await retireDocument(ctx.tx, { workspaceId: workspace.id, path })
+          call.audit.target = [done.resourceId]
+          return done
+        } catch (caught) {
+          if (caught instanceof DocumentError) throw new ApiFailure('not_found', caught.message)
+          throw caught
+        }
+      },
+      { cap: 'write', change: true, denied: 'You cannot write to this docket.' },
+    )
+    return { body: { path, resource_id: retired.resourceId } }
   },
 }

@@ -108,6 +108,56 @@ export const ProposalDecision = z.object({
   proposal: z.object({ status: z.enum(PROPOSAL_STATUSES), score: z.number(), threshold: z.number() }).loose().nullable(),
 })
 
+const Finding = z.object({ severity: z.string(), code: z.string(), message: z.string() })
+
+/** One of a docket's canonical documents: docket Markdown at its canonical path, and what the validator says of it. */
+export const DocumentRow = z.object({
+  path: z.string(),
+  resource_id: z.string(),
+  resource_type: z.string(),
+  title: z.string().nullable(),
+  /** Where it came from: written here (`cloud`), synced from a repo (`repo`)... */
+  origin: z.string(),
+  revision: z.number().int(),
+  /** Who wrote its first revision, as the app names them. */
+  created_by: z.string(),
+  /** What docket's validator says about it under the published ontology. */
+  diagnostics: z.array(Finding),
+})
+
+/** A docket's documents (`documents.list`), and how many it may hold. */
+export const Documents = z.object({ limit: z.number().int(), documents: z.array(DocumentRow) })
+
+/** One live document (`documents.get`): its record, one revision's text as written, and every revision, newest first. */
+export const DocumentDetail = z.object({
+  document: z.object({
+    path: z.string(),
+    resource_id: z.string(),
+    resource_type: z.string(),
+    title: z.string().nullable(),
+    origin: z.string(),
+    origin_ref: z.string().nullable(),
+    revision: z.number().int(),
+    created_by: z.string(),
+    created_at: timestamp,
+  }),
+  shown: z.object({
+    revision: z.number().int(),
+    current: z.boolean(),
+    /** Why this revision could not be opened, when it could not. */
+    error: z.string().nullable(),
+    /** Its frontmatter block and its body, as written. */
+    frontmatter: z.string().nullable(),
+    body: z.string(),
+  }),
+  revisions: z.array(z.object({ revision: z.number().int(), created_by: z.string(), created_at: timestamp })),
+})
+
+/** What an import came to (`documents.import`): the records written, the files that changed nothing, and each file refused. */
+export const DocumentsImported = z.object({ written: z.array(z.string()), unchanged: z.number().int(), problems: z.array(z.string()) })
+
+const documentPath = z.string().min(1).max(500).describe('The document\'s canonical path: .docket/resources/<type>/<slug>.md')
+
 export const DOCKET_OPERATIONS = [
   op({
     id: 'dockets.graph',
@@ -166,6 +216,58 @@ export const DOCKET_OPERATIONS = [
     }),
     needs: { capability: 'write', on: 'docket', text: 'Write on the docket to confirm or reject; Decide on proposals to accept regardless' },
     response: ProposalDecision,
+    status: 200,
+  }),
+  op({
+    id: 'documents.list',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/documents',
+    tag: 'Documents',
+    summary: "A docket's canonical documents, each with what the validator says of it under the published ontology.",
+    params: docket,
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: Documents,
+    status: 200,
+  }),
+  op({
+    id: 'documents.get',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/document',
+    tag: 'Documents',
+    summary: 'One live document, decrypted: its record, its text as written (the current revision, or `rev`), and every revision.',
+    params: docket,
+    query: z.object({ path: documentPath, rev: z.coerce.number().int().min(1).optional() }),
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: DocumentDetail,
+    status: 200,
+  }),
+  op({
+    id: 'documents.import',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/documents',
+    tag: 'Documents',
+    summary: 'Writes docket Markdown files as documents at their canonical paths, from their frontmatter; a file already there becomes a new revision.',
+    params: docket,
+    body: z.object({
+      files: z
+        .array(z.object({ name: z.string().min(1).max(200), text: z.string().max(256 * 1024) }))
+        .min(1)
+        .max(100),
+    }),
+    needs: { capability: 'write', on: 'docket', text: 'Write on the docket' },
+    response: DocumentsImported,
+    status: 200,
+  }),
+  op({
+    id: 'documents.retire',
+    method: 'DELETE',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/document',
+    tag: 'Documents',
+    summary: 'Retires a document: its record leaves the projections at the next reconciliation; its revisions are kept.',
+    params: docket,
+    query: z.object({ path: documentPath }),
+    needs: { capability: 'write', on: 'docket', text: 'Write on the docket' },
+    response: z.object({ path: z.string(), resource_id: z.string() }),
     status: 200,
   }),
 ] as const
