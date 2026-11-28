@@ -2,6 +2,7 @@
 import { renameApiToken } from '@docket/platform-auth'
 import { describeServiceAccount } from '@docket/platform-tenancy'
 
+import { auditOverview } from '../audit-log'
 import { placeNames, type PlaceNames } from '../grants'
 import { membersOverview } from '../members'
 import { systemAccountDetail, systemAccountsOverview } from '../system-accounts'
@@ -52,6 +53,13 @@ export const ACCOUNT_HANDLERS: Record<string, Handler> = {
         accountPlace: refOfKey(view.accountPlace, names),
       },
     }
+  },
+
+  'audit.overview': async (call) => {
+    const acct = await account(call)
+    const request = typeof call.query.request === 'string' && call.query.request ? call.query.request.slice(0, 100) : null
+    const view = await auditOverview(acct, call.caller.user.id, request)
+    return { body: { ...view, events: view.events.map((entry) => ({ ...entry, ip: entry.ip ?? null, latencyMs: entry.latencyMs ?? null })) } }
   },
 
   'system-accounts.overview': async (call) => {

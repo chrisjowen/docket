@@ -50,7 +50,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}` |
 | Dockets | `GET/POST …/dockets`, `GET/PATCH/DELETE …/dockets/{docket}`, `GET …/dockets/{docket}/summary` |
 | System accounts | `GET/POST …/system-accounts`, `GET …/system-accounts/overview` and `…/{id}/overview` (their pages), `GET/PATCH/DELETE …/system-accounts/{id}`, `PATCH …/tokens/{token}`, `GET/POST …/system-accounts/{id}/tokens`, `DELETE …/tokens/{token}` |
-| Oversight | `GET …/audit`, `GET …/usage` |
+| Oversight | `GET …/audit`, `GET …/audit/overview` (the audit log page), `GET …/usage` |
 | Inside a docket | `GET …/dockets/{docket}/graph` (its records and how they connect), `GET …/dockets/{docket}/activity`; `GET …/dockets/{docket}/proposals`, `POST …/proposals/{id}/decision`; `GET/POST …/dockets/{docket}/documents`, `GET/DELETE …/dockets/{docket}/document?path=`; `GET …/records/vocabulary`, `…/records/history`, `…/records/search`, `…/records/explain`, `POST …/records`, `…/records/links`, `…/records/evidence`, `POST …/dockets/{docket}/rebuild` |
 | A docket's MCP tab | `GET …/dockets/{docket}/credentials`; `POST …/dockets/{docket}/tokens`, `DELETE …/tokens/{id}`, `DELETE …/connections/{id}` (sessions only) |
 | A docket's schema | `GET …/dockets/{docket}/ontology`, `…/ontology/versions`, `…/ontology/export`; `POST …/ontology/drafts`, `PUT/DELETE …/ontology/drafts/{id}`, `POST …/ontology/drafts/{id}/publish`, `POST …/ontology/versions/{n}/rollback`; dry runs `POST …/ontology/check`, `…/convert`, `…/score` |

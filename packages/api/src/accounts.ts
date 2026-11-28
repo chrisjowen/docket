@@ -81,6 +81,28 @@ export const SystemAccountDetail = z.object({
   notices: z.array(loose),
 })
 
+/**
+ * The audit log, as its page shows it (`audit.overview`): in full, with the hash chain's verdict, for whoever sees
+ * audit on the account; the caller's own entries otherwise; one request's with `request`.
+ */
+export const AuditOverview = z.object({
+  full: z.boolean(),
+  verdict: loose.nullable(),
+  request: z.string().nullable(),
+  events: z.array(
+    z.object({
+      id: z.string(),
+      at: timestamp,
+      actor: z.string(),
+      action: z.string(),
+      target: z.array(z.string()),
+      outcome: z.string(),
+      ip: z.string().nullable(),
+      latencyMs: z.number().nullable(),
+    }),
+  ),
+})
+
 const systemAccount = withAcct({ id: z.string().min(1).max(80) })
 
 export const ACCOUNT_OPERATIONS = [
@@ -93,6 +115,18 @@ export const ACCOUNT_OPERATIONS = [
     params: acct,
     needs: { capability: 'member', on: 'account', text: 'A member who is not a guest; invites and emails where you manage access' },
     response: MembersOverview,
+    status: 200,
+  }),
+  op({
+    id: 'audit.overview',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/audit/overview',
+    tag: 'Oversight',
+    summary: "The audit log page: everyone's entries and the chain's verdict for whoever sees audit on the account, your own otherwise.",
+    params: acct,
+    query: z.object({ request: z.string().max(100).optional() }),
+    needs: { capability: 'read', on: 'anywhere', text: 'Read somewhere in the account; See audit and usage on it for everyone’s' },
+    response: AuditOverview,
     status: 200,
   }),
   op({

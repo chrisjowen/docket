@@ -144,4 +144,28 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(f.as('lead'), 'GET', f.acct(`/system-accounts/${id}/overview`))).toMatchObject({ status: 200, body: { account: { id } } })
     })
   })
+
+  describe('the audit log', () => {
+    it("audit.overview: everyone's entries and the chain's verdict for whoever sees audit, their own for anyone else who reads", async () => {
+      // Something of the writer's own in the log.
+      await f.api(f.as('writer'), 'GET', f.acct('/dockets/main'))
+      const owner = await f.api(f.as('owner'), 'GET', f.acct('/audit/overview'))
+      expect(owner.status).toBe(200)
+      f.conforms('audit.overview', owner.body)
+      expect(owner.body).toMatchObject({ full: true, verdict: { ok: true }, request: null })
+      expect(new Set((owner.body.events as Body[]).map((event) => event.actor)).size).toBeGreaterThan(1)
+      const writer = await f.api(f.as('writer'), 'GET', f.acct('/audit/overview'))
+      expect(writer.body).toMatchObject({ full: false, verdict: null })
+      expect((writer.body.events as Body[]).every((event) => event.actor === `@${f.logins.writer}`)).toBe(true)
+      expect((writer.body.events as Body[]).length).toBeGreaterThan(0)
+      // One request's entries, as an activity entry links to them.
+      const one = owner.body.events[0] as Body
+      const requestId = (await f.api(f.as('owner'), 'GET', f.acct('/audit?limit=1'))).body.events[0].request_id as string
+      expect((await f.api(f.as('owner'), 'GET', f.acct(`/audit/overview?request=${requestId}`))).body).toMatchObject({ request: requestId })
+      expect(one.id).toEqual(expect.any(String))
+      // Whoever reads nothing in the account is refused; an outsider is not told it exists.
+      expect(await f.api(f.as('nobody'), 'GET', f.acct('/audit/overview'))).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('outsider'), 'GET', f.acct('/audit/overview'))).toMatchObject({ status: 404 })
+    })
+  })
 })

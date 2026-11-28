@@ -2,19 +2,18 @@
 import { listAudit, verifyChainIn } from '@docket/platform-audit'
 import { listMembers } from '@docket/platform-tenancy'
 
-import { authoriseAnywhere, orgAccess } from '$lib/server/request'
-import { getRuntime } from '$lib/server/runtime'
+import { authoriseAnywhere, type OrgAccess } from './request'
+import { getRuntime } from './runtime'
 
-import type { PageServerLoad } from './$types'
-
-/** The org's audit log: in full for whoever may see audit on the account, a member's own entries otherwise (§4). */
-export const load: PageServerLoad = async (event) => {
-  const access = await orgAccess(event)
+/**
+ * The account's audit log, as its page shows it (`audit.overview`): in full, with the hash chain's verdict, for
+ * whoever may see audit on the account; a member's own entries otherwise (§4). An activity log entry links here
+ * with its request id.
+ */
+export async function auditOverview(access: OrgAccess, userId: string, request: string | null) {
   authoriseAnywhere(access, 'read')
   const full = access.can('audit')
-  const actor = `user:${event.locals.user?.id}`
-  // An activity log entry links here with its request id.
-  const request = event.url.searchParams.get('request')?.slice(0, 100) || null
+  const actor = `user:${userId}`
   const filter = request ? { requestId: request } : {}
   const { router } = getRuntime()
   const [events, verdict, members] = await Promise.all([

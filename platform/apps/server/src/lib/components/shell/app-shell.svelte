@@ -195,7 +195,7 @@
             </a>
           </li>
           <li>
-            <a href={resolve('/o/[org]/audit', { org: org.slug })} aria-current={current(orgPath('/audit'))}>
+            <a href={href('/o/[org]/audit', { org: org.slug })} aria-current={current(orgPath('/audit'))}>
               <ScrollText size={17} aria-hidden="true" /> Audit log
             </a>
           </li>

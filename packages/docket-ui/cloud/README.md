@@ -25,6 +25,7 @@ components, so a visitor cannot tell which drew a page.
 | Settings › Roles (`/o/{account}/settings/roles`) | B5 | `roles.list`, `roles.create`, `roles.update`, `roles.delete` |
 | Settings › System accounts (`…/settings/system-accounts`, `…/system-accounts/{id}`) | B5 | `system-accounts.overview`, `system-accounts.detail`, `system-accounts.create`, `system-accounts.update`, `system-accounts.delete`, `system-accounts.tokens.create`, `system-accounts.tokens.update`, `system-accounts.tokens.revoke`, the grants operations |
 | Your tokens & connections (`/o/{account}/tokens`) | B5 | `me.tokens.list`, `me.tokens.create`, `me.tokens.update`, `me.tokens.revoke`, `me.connections.list`, `me.connections.update`, `me.connections.revoke`, `dockets.list` |
+| The audit log (`/o/{account}/audit`) | B5 | `audit.overview` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

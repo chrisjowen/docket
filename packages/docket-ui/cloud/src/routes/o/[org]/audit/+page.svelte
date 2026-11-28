@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { ShieldAlert, ShieldCheck } from '@lucide/svelte'
+
+  import { href } from '$platform/href'
 
   let { data } = $props()
 </script>
@@ -19,7 +20,7 @@
 {#if data.request}
   <p class="muted" data-testid="request-filter">
     The audit event of request <span class="mono">{data.request}</span> ·
-    <a href={resolve('/o/[org]/audit', { org: data.org.slug })}>show every event</a>
+    <a href={href('/o/[org]/audit', { org: data.org.slug })}>show every event</a>
   </p>
 {/if}
 
