@@ -193,11 +193,11 @@ ${workerSources}auth:
       expect(output()).toContain(stores ? 'worker  in this process' : 'worker  off')
       const readyz = await (await fetch(`${url}/readyz`)).json()
       expect(readyz).toEqual({ ok: true, checks: { postgres: 'ok', kek: 'ok' } })
-      // A visitor is sent to sign in, where the local sign-in is offered.
+      // The web UI draws the pages (a visitor it sends to sign in), and the API offers the local sign-in.
       const home = await fetch(`${url}/`, { redirect: 'manual' })
-      expect(home.status).toBe(303)
-      expect(home.headers.get('location')).toBe('/signin')
-      expect(await (await fetch(`${url}/signin`)).text()).toContain('Sign in as demo user (alice)')
+      expect(home.status).toBe(200)
+      expect(await home.text()).toContain('/_ui/')
+      expect((await (await fetch(`${url}/api/v1/auth/methods`)).json()) as { demo_login: string }).toMatchObject({ demo_login: 'alice' })
       // Docket's own authorization server, at the server's origin.
       const metadata = (await (await fetch(`${url}/.well-known/oauth-authorization-server`)).json()) as { issuer: string; token_endpoint: string }
       expect(metadata.issuer).toBe(url)
@@ -214,16 +214,16 @@ ${workerSources}auth:
     }
   }, 120_000)
 
-  it('runs headless with --no-ui: the API and sign-in answer, the product pages do not', async () => {
+  it('runs headless with --no-ui: the API and signing in through it answer, the product pages do not', async () => {
     const { child, url } = await serve(['serve', '--config', join(dir, 'docket-server.yaml'), '--no-ui', '--no-worker'], env)
     try {
       await ready(url)
-      for (const path of ['/', '/a/acme', '/o/acme', '/orgs/new', '/start', '/invite/dki_x']) {
+      for (const path of ['/', '/signin', '/oauth/consent/x', '/a/acme', '/o/acme', '/orgs/new', '/start', '/invite/dki_x']) {
         const response = await fetch(`${url}${path}`, { redirect: 'manual' })
         expect(response.status, path).toBe(404)
         expect(await response.text()).toContain('headless')
       }
-      expect((await fetch(`${url}/signin`)).status).toBe(200)
+      expect((await fetch(`${url}/api/v1/auth/methods`)).status).toBe(200)
       expect((await fetch(`${url}/.well-known/oauth-authorization-server`)).status).toBe(200)
     } finally {
       await stop(child)
@@ -234,27 +234,27 @@ ${workerSources}auth:
     const { child, url } = await serve(['serve', '--config', join(dir, 'docket-server.yaml'), '--no-worker'], env)
     try {
       await ready(url)
-      const page = await (await fetch(`${url}/signin`)).text()
-      expect(page).toContain('Continue with Dev SSO')
-      expect(page).toContain('Sign in with password')
+      // The sign-in screen offers what the API says this server has.
+      const methods = await (await fetch(`${url}/api/v1/auth/methods`)).json()
+      expect(methods).toMatchObject({ oidc: [{ name: 'dev', label: 'Dev SSO' }], password: true })
 
+      // As the web UI's sign-in screen sends it, from the server's own origin.
       const password = (login: string, secret: string) =>
-        fetch(`${url}/signin?/password`, {
+        fetch(`${url}/api/v1/auth/password`, {
           method: 'POST',
           redirect: 'manual',
-          // As a browser posts the form: SvelteKit answers a script's post with JSON instead.
-          headers: { origin: url, accept: 'text/html', 'content-type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ login, password: secret, next: '/' }),
+          headers: { origin: url, 'content-type': 'application/json' },
+          body: JSON.stringify({ login, password: secret }),
         })
       const wrong = await password('ops.admin', 'not the passphrase')
       expect(wrong.status).toBe(403)
       expect(cookieOf(wrong, 'docket_session')).toBeUndefined()
       const right = await password('ops.admin', 'a smoke-test passphrase')
-      expect(right.status).toBe(303)
+      expect(right.status).toBe(204)
       const session = cookieOf(right, 'docket_session')
       expect(session).toBeDefined()
-      const home = await fetch(`${url}/`, { redirect: 'manual', headers: { cookie: session as string } })
-      expect(home.headers.get('location')).not.toBe('/signin')
+      const me = await fetch(`${url}/api/v1/me`, { headers: { cookie: session as string } })
+      expect(me.status).toBe(200)
 
       // OIDC: off to the provider with a state and nonce, and back with a code.
       const oidc = async (claims: Record<string, unknown>) => {

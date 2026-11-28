@@ -6,9 +6,9 @@
 // which SvelteKit refuses as a cross-site form submission before any hook runs, so
 // those endpoints (oidc-provider, made by the app's runtime at start) answer here.
 // The web UI (packages/docket-ui/cloud, built into ui/ beside this file) answers its own
-// files and the pages it draws. Everything else - the API, the consent page and the pages
-// the server still renders - is SvelteKit's, except the product's pages when the server
-// runs headless.
+// files and every page: signing in, an MCP client's consent, and the product's pages.
+// Everything else - the API, MCP, the sign-in and GitHub redirects, a docket's bare address
+// and its export - is SvelteKit's. A headless server serves no page.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,13 +23,15 @@ const UI_DIR = process.env.DOCKET_UI_DIR ?? fileURLToPath(new URL('./ui', import
 const serving = existsSync(join(UI_DIR, 'serve.js')) ? await import(pathToFileURL(join(UI_DIR, 'serve.js')).href) : null
 
 /**
- * The product's pages, which a headless server (`--no-ui`) does not serve: the home page and
- * everything under an account (at its address, or an old one that redirects), signing up and
- * invite links, and the platform operator's pages. The API, MCP, OAuth (with its consent
- * screen), sign-in, the GitHub callbacks and health stay.
+ * The pages, which a headless server (`--no-ui`) does not serve: the home page and everything
+ * under an account (at its address, or an old one that redirects), signing up and invite
+ * links, the platform operator's pages, and the screens of signing in and of an MCP client's
+ * consent - all the web UI's, which a standalone one serves in front of a headless server. The
+ * API (signing in and consenting included), MCP, OAuth's endpoints, the GitHub and sign-in
+ * redirects and health stay.
  */
 export function isProductPage(pathname) {
-  return pathname === '/' || /^\/(a|o|orgs|admin|start|invite|_ui)(\/|$)/.test(pathname) || pathname === '/github/setup'
+  return pathname === '/' || /^\/(a|o|orgs|admin|start|invite|signin|_ui)(\/|$)/.test(pathname) || /^\/oauth\/consent(\/|$)/.test(pathname) || pathname === '/github/setup'
 }
 
 /** The built web UI (`UI_DIR`), or null when there is none: then its pages are not found, and the server says so. */

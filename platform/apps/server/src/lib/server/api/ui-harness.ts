@@ -53,6 +53,8 @@ export interface UiFixture {
 }
 
 export async function uiFixture(imports: () => Promise<{ handle: Handle; handleApiV1: (event: RequestEvent) => Promise<Response> }>): Promise<UiFixture> {
+  // The app's hooks and the API's route, loaded while the account is made: loading them takes most of a cold start.
+  const loading = imports()
   // Who reaches what from grants alone: without General's default Reader for everyone.
   const org = await createTestOrg({ everyoneReadsGeneral: false })
   const main = (await org.withOrg(({ tx }) => insertWorkspace(tx, { name: 'Main', slug: 'main', createdBy: org.userId }))).id
@@ -140,6 +142,7 @@ export async function uiFixture(imports: () => Promise<{ handle: Handle; handleA
     frameAncestors: "'none'",
   } as unknown as Runtime
 
+  await loading
   const fixture: UiFixture = {
     org,
     main,

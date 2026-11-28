@@ -12,6 +12,8 @@ import { uiFixture, type UiFixture } from './ui-harness'
 
 let runtime: Runtime
 vi.mock('../runtime', () => ({ getRuntime: () => runtime, initRuntime: () => undefined, RuntimeUnavailable: class extends Error {} }))
+// Loading the app's hooks and the API, and making the account, takes longer than a test's default when suites run together.
+vi.setConfig({ hookTimeout: 120_000 })
 const env: Record<string, string | undefined> = {}
 vi.mock('$env/dynamic/private', () => ({ env }))
 

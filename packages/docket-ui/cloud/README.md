@@ -95,7 +95,9 @@ who made it.
 **Bundled (the default).** The server's build copies `build/` into its own
 `ui/` and serves it: `/_ui/*` and the pages listed in the manifest are the
 UI's, everything else the server's. The UI and the API it calls upgrade
-together. `--no-ui` (or `ui: { enabled: false }`) serves neither.
+together. `--no-ui` (or `ui: { enabled: false }`) serves no page at all -
+not even signing in or an MCP client's consent, which are this app's screens:
+host the web UI on its own in front of a headless server.
 
 **On its own.** The same files, from a static host or CDN, in front of the
 server. The default shape keeps one origin: the host serves the UI's files
