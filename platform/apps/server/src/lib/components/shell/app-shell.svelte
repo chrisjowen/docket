@@ -127,7 +127,7 @@
 {#snippet waitlist()}
   {#if user.platformAdmin}
     <li>
-      <a href={resolve('/admin/accounts')} aria-current={page.url.pathname.startsWith('/admin') ? 'page' : undefined}
+      <a href={href('/admin/accounts')} aria-current={page.url.pathname.startsWith('/admin') ? 'page' : undefined}
         ><ListChecks size={17} aria-hidden="true" /> Operator console</a
       >
     </li>

@@ -47,6 +47,8 @@ import {
   listSystemAccounts,
   mayCreateSpace,
   mayGrant,
+  inviteFromWaitlist,
+  listWaitlist,
   membershipsOf,
   newTenantId,
   openInvitesOf,
@@ -64,6 +66,7 @@ import {
   slugProblem,
   spacePlace,
   discardUnprovisionedOrg,
+  countLiveOrgs,
   type Access,
   type Capability,
   type Grantee,
@@ -374,6 +377,50 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   // --- The platform operator -------------------------------------------------------
+  'operator.waitlist.list': async (call) => {
+    mustOperate(call)
+    const filter = (call.query.status as 'waiting' | 'invited' | 'all' | undefined) ?? 'waiting'
+    const [entries, waiting, live] = await platform(async (tx) =>
+      Promise.all([listWaitlist(tx, filter === 'all' ? {} : { status: filter }), listWaitlist(tx, { status: 'waiting' }).then((rows) => rows.length), countLiveOrgs(tx)]),
+    )
+    call.audit.target = ['operator:waitlist']
+    return {
+      body: {
+        filter,
+        waiting,
+        platform: { live, max: runtime().maxOrgs },
+        entries: entries.map((entry) => ({
+          id: entry.id,
+          via: entry.via,
+          email: entry.email,
+          team_name: entry.teamName,
+          team_size: entry.teamSize,
+          github_login: entry.githubLogin,
+          github_verified: entry.githubVerified,
+          note: entry.note,
+          status: entry.status,
+          allowlisted: entry.allowlisted,
+          created_at: entry.createdAt.toISOString(),
+          invited_at: entry.invitedAt?.toISOString() ?? null,
+          invited_by: entry.invitedByLogin,
+        })),
+      },
+    }
+  },
+
+  // Lets a waitlist entry in through the beta's own invite: its verified GitHub account joins the allowlist.
+  'operator.waitlist.invite': async (call) => {
+    const operator = mustOperate(call)
+    const invited = await platform(async (tx) => {
+      const entry = await inviteFromWaitlist(tx, { id: call.params.id ?? '', invitedBy: operator.id })
+      call.audit.target = [`waitlist:${entry.id}`, `github:${entry.githubLogin}`]
+      await audit(tx, auditFields({ ...call, action: 'waitlist.invite' }, 'ok'))
+      call.audit.written = true
+      return entry
+    })
+    return { body: { who: invited.teamName ?? invited.email ?? `@${invited.githubLogin}`, github_login: invited.githubLogin } }
+  },
+
   'operator.accounts.list': async (call) => {
     mustOperate(call)
     const { accounts, defaults, platform: box } = await operatorOverview()

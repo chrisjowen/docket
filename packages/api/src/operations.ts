@@ -274,6 +274,52 @@ export const OPERATIONS = [
     status: 200,
   }),
 
+  op({
+    id: 'operator.waitlist.list',
+    method: 'GET',
+    path: '/api/v1/operator/waitlist',
+    tag: 'Operator',
+    summary: 'The beta waitlist: who asked to join, from which team, and whether they were let in.',
+    auth: SESSION,
+    query: z.object({ status: z.enum(['waiting', 'invited', 'all']).optional().describe('Default: waiting') }),
+    needs: { capability: 'operator', text: 'A platform operator (DOCKET_PLATFORM_ADMINS), in their own browser session' },
+    response: z.object({
+      filter: z.enum(['waiting', 'invited', 'all']),
+      /** How many are waiting, whatever the filter. */
+      waiting: z.number().int(),
+      platform: z.object({ live: z.number().int(), max: z.number().int() }),
+      entries: z.array(
+        z.object({
+          id: z.string(),
+          via: z.string(),
+          email: z.string().nullable(),
+          team_name: z.string().nullable(),
+          team_size: z.string().nullable(),
+          github_login: z.string().nullable(),
+          github_verified: z.boolean(),
+          note: z.string().nullable(),
+          status: z.string(),
+          allowlisted: z.boolean(),
+          created_at: z.iso.datetime({ offset: true }),
+          invited_at: z.iso.datetime({ offset: true }).nullable(),
+          invited_by: z.string().nullable(),
+        }),
+      ),
+    }),
+    status: 200,
+  }),
+  op({
+    id: 'operator.waitlist.invite',
+    method: 'POST',
+    path: '/api/v1/operator/waitlist/{id}/invite',
+    tag: 'Operator',
+    summary: "Lets a waitlist entry into the beta through the beta's own invite: its verified GitHub account joins the allowlist.",
+    auth: SESSION,
+    params: z.object({ id: z.string().min(1).max(100) }),
+    needs: { capability: 'operator', text: 'A platform operator (DOCKET_PLATFORM_ADMINS), in their own browser session' },
+    response: z.object({ who: z.string(), github_login: z.string().nullable() }),
+    status: 200,
+  }),
   // --- Accounts ----------------------------------------------------------------
   op({
     id: 'accounts.list',

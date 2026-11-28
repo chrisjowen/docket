@@ -61,7 +61,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | A docket's schema | `GET …/dockets/{docket}/ontology`, `…/ontology/versions`, `…/ontology/export`; `POST …/ontology/drafts`, `PUT/DELETE …/ontology/drafts/{id}`, `POST …/ontology/drafts/{id}/publish`, `POST …/ontology/versions/{n}/rollback`; dry runs `POST …/ontology/check`, `…/convert`, `…/score` |
 | A docket's repos | `GET …/dockets/{docket}/repos/overview` (its Repos tab); `POST …/repos`, `PATCH/DELETE …/repos/{id}`, `POST …/repos/{id}/sync`, `…/repos/{id}/export` |
 | What the account attests | `PUT …/people/{login}`; `PUT/DELETE …/sources` |
-| Operator | `GET /operator/accounts`, `PATCH /operator/accounts/{acct}` |
+| Operator | `GET /operator/accounts`, `PATCH /operator/accounts/{acct}`; `GET /operator/waitlist`, `POST /operator/waitlist/{id}/invite` (the beta waitlist) |
 
 The web UI ([`packages/docket-ui/cloud`](../../packages/docket-ui/cloud))
 draws its pages from these operations alone; `navigation`, `search`,

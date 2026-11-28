@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import { tokenResolver } from '@docket/platform-auth'
 import { hashContent } from '@docket/platform-canonical-store'
+import { joinWaitlistWithGitHub } from '@docket/platform-tenancy'
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -198,6 +199,31 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(f.as('writer'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] }, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
       expect(await f.api(f.as('outsider'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] })).toMatchObject({ status: 404 })
       expect(await f.api(f.as('writer'), 'DELETE', f.acct('/chats/00000000-0000-0000-0000-000000000000'))).toMatchObject({ status: 404 })
+    })
+  })
+
+  describe("the operator console's waitlist", () => {
+    // As the waitlist page's own test did (it drove the page's server, which is gone): its operators alone.
+    it('lists the beta waitlist and lets an entry in, for a platform operator alone', async () => {
+      runtime.maxOrgs = 8
+      const login = `wait${f.org.orgId.slice(0, 6)}`
+      const joined = await f.org.router.withPlatform((tx) => joinWaitlistWithGitHub(tx, { id: 7_000_001, login, name: null, avatarUrl: null, emails: [`${login}@example.com`] }))
+      for (const name of ['owner', 'writer']) expect((await f.api(f.as(name), 'GET', '/api/v1/operator/waitlist')).status, name).toBe(403)
+      // The operator's own token is refused too: their browser session only.
+      expect((await f.api(f.bearer('admin'), 'GET', '/api/v1/operator/waitlist')).status).toBe(403)
+
+      const listed = await f.api(f.as('admin'), 'GET', '/api/v1/operator/waitlist')
+      expect(listed.status).toBe(200)
+      f.conforms('operator.waitlist.list', listed.body)
+      expect(listed.body.entries).toContainEqual(expect.objectContaining({ id: joined.id, github_login: login, status: 'waiting' }))
+
+      expect((await f.api(f.as('owner'), 'POST', `/api/v1/operator/waitlist/${joined.id}/invite`)).status).toBe(403)
+      const invited = await f.api(f.as('admin'), 'POST', `/api/v1/operator/waitlist/${joined.id}/invite`)
+      expect(invited).toMatchObject({ status: 200, body: { github_login: login } })
+      const after = await f.api(f.as('admin'), 'GET', '/api/v1/operator/waitlist?status=invited')
+      expect(after.body.entries).toContainEqual(expect.objectContaining({ id: joined.id, status: 'invited', allowlisted: true }))
+      // Letting it in twice is refused.
+      expect((await f.api(f.as('admin'), 'POST', `/api/v1/operator/waitlist/${joined.id}/invite`)).status).toBe(409)
     })
   })
 

@@ -1,14 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
+  import { href } from '$lib/href'
 
   /** The operator console's pages: every account, and the beta waitlist. */
   let { active }: { active: 'accounts' | 'waitlist' } = $props()
 </script>
 
 <nav class="subtabs" aria-label="Operator console">
-  <a href={resolve('/admin/accounts')} aria-current={active === 'accounts' ? 'page' : undefined}>Accounts</a>
-  <a href={resolve('/admin/waitlist')} aria-current={active === 'waitlist' ? 'page' : undefined}>Waitlist</a>
+  <a href={href('/admin/accounts')} aria-current={active === 'accounts' ? 'page' : undefined}>Accounts</a>
+  <a href={href('/admin/waitlist')} aria-current={active === 'waitlist' ? 'page' : undefined}>Waitlist</a>
 </nav>
 
 <style>

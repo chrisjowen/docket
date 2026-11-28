@@ -2,10 +2,45 @@
 <script lang="ts">
   import { Ban, Play } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import OperatorTabs from '$lib/components/operator-tabs.svelte'
+  import { fail, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import OperatorTabs from '$platform/components/operator-tabs.svelte'
 
   let { data, form } = $props()
+
+  /** A limit from the form: blank is the beta's (null); anything else must be a whole number. */
+  const limitFrom = (form: FormData, field: string) => {
+    const raw = text(form, field).trim()
+    return raw ? Number(raw) : null
+  }
+  const nameOf = (slug: string) => data.accounts.find((account) => account.slug === slug)?.name ?? slug
+
+  // Its forms, as the server's page posted them: operator.accounts.update.
+  useActions(
+    {
+      suspend: async (form) => {
+        const slug = text(form, 'account')
+        await call(fetch, 'operator.accounts.update', { params: { acct: slug }, body: { suspended: true, ...(text(form, 'reason').trim() ? { reason: text(form, 'reason').trim() } : {}) } })
+        return { flash: `Suspended ${nameOf(slug)}. Nothing in it is served until you resume it; nothing in it is lost.`, account: slug }
+      },
+      resume: async (form) => {
+        const slug = text(form, 'account')
+        await call(fetch, 'operator.accounts.update', { params: { acct: slug }, body: { suspended: false } })
+        return { flash: `Resumed ${nameOf(slug)}.`, account: slug }
+      },
+      limits: async (form) => {
+        const slug = text(form, 'account')
+        const limits = { max_members: limitFrom(form, 'max_members'), max_dockets: limitFrom(form, 'max_dockets') }
+        if (Object.values(limits).some((limit) => limit !== null && !Number.isInteger(limit))) {
+          return fail(400, { problem: 'A limit is a whole number, or blank for the beta’s.', account: slug })
+        }
+        await call(fetch, 'operator.accounts.update', { params: { acct: slug }, body: limits })
+        return { flash: `Set ${nameOf(slug)}'s limits.`, account: slug }
+      },
+    },
+    (cause) => ({ problem: cause instanceof Error ? cause.message : 'That could not be done. Try again.' }),
+  )
   const day = (iso: string) => iso.slice(0, 10)
   const STATUS = { active: 'active', suspended: 'suspended', provisioning: 'setting up', deleted: 'deleted' } as const
 </script>
@@ -22,7 +57,7 @@
   </p>
   <OperatorTabs active="accounts" />
 
-  {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
+  {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
   {#if form && 'flash' in form}<p class="flash" role="status">{form.flash}</p>{/if}
 
   <section class="card table-wrap">

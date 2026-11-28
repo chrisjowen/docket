@@ -1,12 +1,25 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Ticket } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import OperatorTabs from '$lib/components/operator-tabs.svelte'
+  import { text, useActions } from '$lib/actions'
+  import { href } from '$platform/href'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import OperatorTabs from '$platform/components/operator-tabs.svelte'
 
   let { data, form } = $props()
+
+  // Its form, as the server's page posted it: operator.waitlist.invite.
+  useActions(
+    {
+      invite: async (form) => {
+        const invited = await call(fetch, 'operator.waitlist.invite', { params: { id: text(form, 'entry') } })
+        return { invited: { who: invited.who, login: invited.github_login } }
+      },
+    },
+    (cause) => ({ problem: cause instanceof Error ? cause.message : 'That could not be done. Try again.' }),
+  )
 
   const SIZE_LABELS: Record<string, string> = { '1': 'Just me', '2-5': '2–5', '6-20': '6–20', '21-50': '21–50', '51+': '51+' }
   const FILTERS = [
@@ -34,8 +47,8 @@
     tell people yourself.
   </p>
 
-  {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
-  {#if form?.invited}
+  {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
+  {#if form && 'invited' in form && form.invited}
     <p class="flash" role="status">
       Invited {form.invited.who}. @{form.invited.login} can sign in now.
     </p>
@@ -44,7 +57,7 @@
   <nav class="filters" aria-label="Show">
     {#each FILTERS as filter (filter.value)}
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved page, with a query -->
-      <a href={`${resolve('/admin/waitlist')}?status=${filter.value}`} class="button small" class:primary={data.filter === filter.value} aria-current={data.filter === filter.value ? 'page' : undefined}
+      <a href={`${href('/admin/waitlist')}?status=${filter.value}`} class="button small" class:primary={data.filter === filter.value} aria-current={data.filter === filter.value ? 'page' : undefined}
         >{filter.label}</a
       >
     {/each}

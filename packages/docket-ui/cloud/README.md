@@ -14,6 +14,7 @@ components, so a visitor cannot tell which drew a page.
 | Page | Here since | API operations |
 | --- | --- | --- |
 | Sign in and invite-only (`/signin`, `/signin/invite-only`) | B5 | `auth.methods`, `auth.password`, `auth.demo`, `auth.waitlist.get`, `auth.waitlist.describe`; GitHub and OIDC sign-in stay redirects through the server |
+| The operator console: accounts and the beta waitlist (`/admin/accounts`, `/admin/waitlist`) | B5 | `operator.accounts.list`, `operator.accounts.update`, `operator.waitlist.list`, `operator.waitlist.invite` |
 | An MCP client's consent (`/oauth/consent/{uid}`) | B5 | `oauth.consent.get`, `oauth.consent.approve`, `oauth.consent.deny` |
 | A docket's Access tab (`/a/{account}/d/{docket}/access`) | B5 | `me.get`, `accounts.navigation`, `accounts.search` (⌘K), `dockets.get`, `dockets.summary`, `access.explain`, `access.who`, `grants.list`, `roles.list`, `grants.create`, `grants.replace`, `grants.delete` |
 | A docket's Overview (`…/d/{docket}/overview`) | B5 | `dockets.graph`, `activity.list` (its latest filings), `dockets.get` (its MCP address) |

@@ -13,9 +13,12 @@ test('the operator console suspends and resumes an account, and sets its limits,
   await signIn(carol, 'carol')
   const name = `Suspend me ${unique()}`
   const slug = await createOrg(carol, name)
-  // Not an operator: there is no such page.
-  expect((await carol.goto('/admin'))?.status()).toBe(404)
-  expect((await carol.goto('/admin/accounts'))?.status()).toBe(404)
+  // Not an operator: there is no such page, and the API refuses.
+  for (const path of ['/admin', '/admin/accounts']) {
+    await carol.goto(path)
+    await expect(carol.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
+  }
+  expect((await carol.request.get('/api/v1/operator/accounts')).status()).toBe(403)
 
   const alice = await (await browser.newContext()).newPage()
   await signIn(alice, 'alice')
