@@ -58,7 +58,10 @@ github_secret="$(openssl rand -hex 24)"
 check_http() {
   for _ in $(seq 1 60); do curl -fsS "$url/readyz" >/dev/null 2>&1 && break; sleep 1; done
   curl -fsS "$url/readyz" >/dev/null
-  curl -fsS "$url/signin" | grep -i 'continue with github' >/dev/null
+  # The sign-in screen draws in the browser from auth.methods, so ask the API whether GitHub is offered.
+  curl -fsS "$url/signin" >/dev/null
+  curl -fsS "$url/api/v1/auth/methods" |
+    node -e 'const m=JSON.parse(require("fs").readFileSync(0)); if (m.github !== true) process.exit(1)'
   curl -fsS "$url/.well-known/oauth-authorization-server" |
     node -e 'const m=JSON.parse(require("fs").readFileSync(0)); if (m.issuer !== process.argv[1]) process.exit(1)' "$url"
 }
