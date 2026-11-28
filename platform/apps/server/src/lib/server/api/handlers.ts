@@ -86,6 +86,7 @@ import { accountCaller, ApiFailure, readsOnly, type AccountCaller } from './call
 import { account, auditFields, inPlatform, inPlatformThenTenant, inTenant, platform, reading, recordCall, refuse, runtime, str, type Answer, type ApiCall, type Handler } from './context'
 import { ACCOUNT_HANDLERS } from './accounts'
 import { ASK_HANDLERS } from './ask'
+import { DOCKET_SETTINGS_HANDLERS } from './docket-settings'
 import { DOCKET_HANDLERS } from './dockets'
 import { ONTOLOGY_HANDLERS } from './ontology'
 import { RECORD_HANDLERS } from './records'
@@ -959,6 +960,7 @@ export const HANDLERS: Record<string, Handler> = {
     if (enrichment && !acct.capsAt(ACCOUNT).has('settings')) refuse(`Changing ${workspace.name}'s enrichment needs Change settings on the account.`)
     if (cognee?.enabled === true && !runtime().cognee) throw new ApiFailure('invalid_request', 'cognee does not run on this server, so it cannot be turned on.')
     const by = `user:${call.caller.user.id}`
+    let published: { number: number; added: string[] } | null = null
     await inPlatformThenTenant(
       call,
       acct,
@@ -981,11 +983,12 @@ export const HANDLERS: Record<string, Handler> = {
             monthlyLimitUsd: enrichment.monthly_limit_usd ?? current.monthlyLimitUsd,
           }
           // Turning it on first publishes what it writes with onto the ontology, if the head lacks it.
-          const published = next.enabled
+          const done = next.enabled
             ? await ensureEnrichmentOntology(ctx, workspace.id, { actor: call.caller.actor, login: call.caller.user.login, requestId: call.meta.requestId })
             : null
+          if (done) published = { number: done.number, added: [...done.added] }
           await saveEnrichmentSettings(ctx.tx, workspace.id, { ...next, capUsd, by })
-          args.enrichment = { ...next, ontology: published?.number ?? null }
+          args.enrichment = { ...next, ontology: done?.number ?? null }
         }
         if (cognee) {
           const current = await cogneeSettings(ctx.tx, workspace.id)
@@ -997,7 +1000,7 @@ export const HANDLERS: Record<string, Handler> = {
         call.audit.args = args
       },
     )
-    return { body: await settingsView(acct.org, { kind: 'docket', id: workspace.id }, names) }
+    return { body: { ...(await settingsView(acct.org, { kind: 'docket', id: workspace.id }, names)), ...(enrichment ? { published } : {}) } }
   },
 
   // --- System accounts ---------------------------------------------------------
@@ -1171,6 +1174,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...ONTOLOGY_HANDLERS,
   ...ACCOUNT_HANDLERS,
   ...ASK_HANDLERS,
+  ...DOCKET_SETTINGS_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

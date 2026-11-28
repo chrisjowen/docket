@@ -84,11 +84,12 @@ test('a docket saved as a template is offered by New docket, managed by owners a
   expect((await bob.request.get(`/api/v1/accounts/${org}/templates`)).status()).toBe(403)
   await bob.goto(`/a/${org}/d/sales/settings`)
   await expect(bob.getByTestId('save-template')).toHaveCount(0)
-  const refused = await bob.request.post(`/a/${org}/d/sales/settings?/saveTemplate`, {
-    form: { csrf: await csrfOf(bob), name: 'Sneaky' },
-    headers: { origin: new URL(bob.url()).origin, 'x-sveltekit-action': 'true' },
+  // The web UI saves through the API, which refuses a crafted call the same.
+  const refused = await bob.request.post(`/api/v1/accounts/${org}/templates`, {
+    data: { name: 'Sneaky', docket: 'sales' },
+    headers: { 'x-csrf-token': await csrfOf(bob) },
   })
-  expect(await refused.text()).not.toContain('Saved as the')
+  expect(refused.status()).toBe(403)
   expect((await bob.request.get(`/a/${org}/dockets/new`)).status()).toBe(403)
 
   // Deleting it leaves the docket started from it as it was.

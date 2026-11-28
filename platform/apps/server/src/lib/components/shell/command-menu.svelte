@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { goto } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { FileText, FolderOpen, LoaderCircle, MessageSquareText, Search, Tag, Waypoints } from '@lucide/svelte'
   import { tick } from 'svelte'
 
@@ -74,7 +73,7 @@
         { group: 'Pages', label: 'Documents', meta: '', href: href('/a/[acct]/d/[docket]/documents', { acct: org.slug, docket: ws }) },
         { group: 'Pages', label: 'Schema', meta: '', href: href('/a/[acct]/d/[docket]/ontology', { acct: org.slug, docket: ws }) },
         { group: 'Pages', label: 'Activity', meta: '', href: href('/a/[acct]/d/[docket]/activity', { acct: org.slug, docket: ws }) },
-        { group: 'Pages', label: 'Docket settings', meta: '', href: resolve('/a/[acct]/d/[docket]/settings', { acct: org.slug, docket: ws }) },
+        { group: 'Pages', label: 'Docket settings', meta: '', href: href('/a/[acct]/d/[docket]/settings', { acct: org.slug, docket: ws }) },
       )
     }
     list.push(

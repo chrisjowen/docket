@@ -795,7 +795,13 @@ export const OPERATIONS = [
     params: withAcct({ docket: SLUG }),
     body: docketSettingsBody,
     needs: { capability: 'settings', on: 'docket', text: 'Change settings on the docket; Change settings on the account, for enrichment (as in the app)' },
-    response: PlaceSettings,
+    response: PlaceSettings.extend({
+      published: z
+        .object({ number: z.number().int(), added: z.array(z.string()) })
+        .nullable()
+        .optional()
+        .describe('What turning enrichment on published onto the ontology first, when the head lacked it: the new version and what it added'),
+    }),
     status: 200,
     mcpTool: 'admin_update_settings',
   }),

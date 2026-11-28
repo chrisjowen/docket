@@ -6,11 +6,14 @@
   import '@fontsource-variable/geist-mono/wght.css'
   import '$platform/../app.css'
 
+  import { redrawn } from '$lib/actions'
   import AppShell from '$platform/components/shell/app-shell.svelte'
 
   let { data, children } = $props()
 </script>
 
 <AppShell user={data.user} orgs={data.orgs} csrf={data.csrf} theme={data.theme}>
-  {@render children()}
+  {#key $redrawn}
+    {@render children()}
+  {/key}
 </AppShell>

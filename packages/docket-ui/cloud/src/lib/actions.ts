@@ -4,6 +4,7 @@ import { invalidateAll } from '$app/navigation'
 import type { ActionResult } from '@sveltejs/kit'
 import * as devalue from 'devalue'
 import { onMount } from 'svelte'
+import { writable } from 'svelte/store'
 
 import { ApiError } from './api'
 
@@ -92,6 +93,13 @@ function formDataOf(body: BodyInit | null | undefined): FormData {
   return data
 }
 
+/**
+ * Bumped when a plain form's post succeeds: the root layout draws the page afresh (`{#key}`), as the server's page
+ * was drawn again after a native post. Resetting the form instead would empty every field the page fills from its
+ * data, since the browser keeps a value set from script as no default to reset to.
+ */
+export const redrawn = writable(0)
+
 let installed = false
 
 /**
@@ -125,10 +133,11 @@ export function installActions(): void {
     event.preventDefault()
     const url = new URL(named || '', location.href)
     const result = await runAction(url, new FormData(form, submitter))
-    // As the server's page answered a native post: read again, then the result.
+    // As the server's page answered a native post: read again and drawn afresh - its fields as the page's data
+    // fills them, not as they were typed - then the result.
     if (result.type === 'success') {
-      HTMLFormElement.prototype.reset.call(form)
       await invalidateAll()
+      redrawn.update((count) => count + 1)
     }
     await applyAction(result)
   })

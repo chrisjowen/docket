@@ -1,17 +1,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { resolve } from '$app/paths'
   import { ArrowRight, BrainCog, CircleCheck, Database, FileText, Hourglass, RefreshCw, Search, Share2, TriangleAlert } from '@lucide/svelte'
   import { onMount } from 'svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import SettingsTabs from '$lib/components/settings-tabs.svelte'
-  import { STORES, ago, duration, storeName, timeline, triggersText, type StoreKey } from '$lib/how-it-works'
+  import { useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import SettingsTabs from '$platform/components/settings-tabs.svelte'
+  import { STORES, ago, duration, storeName, timeline, triggersText, type StoreKey } from '$platform/how-it-works'
 
   import type { PageData } from './$types'
 
   let { data, form } = $props()
+
+  // The page's one form, as the server's page posted it: dockets.sync.recheck, for an owner.
+  useActions({
+    recheck: async () => {
+      await call(fetch, 'dockets.sync.recheck', { params: { acct: data.org.slug, docket: data.workspace.slug } })
+      return { flash: 'Re-check requested: the worker compares each store with the documents and catches up anything missing.' }
+    },
+  })
 
   const CHANNELS: Record<string, string> = { mcp: 'MCP', ui: 'Web', cli: 'CLI', repo: 'Repo', ontology: 'Ontology' }
   const ACTIONS: Record<string, string> = {
@@ -55,8 +64,8 @@
   onMount(() => {
     const timer = setInterval(async () => {
       if (document.visibilityState !== 'visible') return
-      const response = await fetch(resolve('/a/[acct]/d/[docket]/settings/sync/status', { acct: data.org.slug, docket: data.workspace.slug })).catch(() => null)
-      if (response?.ok) polled = (await response.json()) as Polled
+      const standing = await call(fetch, 'dockets.sync.status', { params: { acct: data.org.slug, docket: data.workspace.slug } }).catch(() => null)
+      if (standing) polled = standing as unknown as Polled
     }, 15_000)
     return () => clearInterval(timer)
   })
@@ -148,7 +157,7 @@
       retry. It never clears a store.
       {#if live.outbox.pending > 0}{live.outbox.pending} change{live.outbox.pending === 1 ? ' is' : 's are'} waiting for the worker.{/if}
     </p>
-    {#if form?.flash}<p class="flash" role="status">{form.flash}</p>{/if}
+    {#if form && 'flash' in form}<p class="flash" role="status">{form.flash}</p>{/if}
   </div>
   {#if data.canRecheck}
     <form method="POST" action="?/recheck" use:enhance>

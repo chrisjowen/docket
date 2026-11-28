@@ -115,10 +115,8 @@ test('only an owner may ask for a re-check: the button, and the action around it
   await member.goto(`/a/${org}/d/acme/settings/sync`)
   await expect(member.getByTestId('recheck')).toHaveCount(0)
   await expect(member.getByText('Only owners can ask for a re-check.')).toBeVisible()
-  const refused = await member.request.post(`/a/${org}/d/acme/settings/sync?/recheck`, {
-    form: { csrf: await csrfOf(member) },
-    headers: { origin: new URL(member.url()).origin },
-  })
+  // The web UI asks through the API, which refuses a crafted call the same.
+  const refused = await member.request.post(`/api/v1/accounts/${org}/dockets/acme/sync/recheck`, { headers: { 'x-csrf-token': await csrfOf(member) } })
   expect(refused.status()).toBe(403)
 
   await owner.goto(`/a/${org}/d/acme/settings/sync`)

@@ -2,15 +2,89 @@
 <script lang="ts">
   import { Cpu, LayoutTemplate, Trash2 } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import CogneeSettings from '$lib/components/cognee-settings.svelte'
-  import EnrichmentSettings from '$lib/components/enrichment-settings.svelte'
-  import ModelSlots from '$lib/components/model-slots.svelte'
-  import SettingsTabs from '$lib/components/settings-tabs.svelte'
-  import { href } from '$lib/href'
+  import { fail, redirectTo, refusalOf, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { modelsOf } from '$lib/settings'
+  import Csrf from '$platform/components/csrf.svelte'
+  import CogneeSettings from '$platform/components/cognee-settings.svelte'
+  import EnrichmentSettings from '$platform/components/enrichment-settings.svelte'
+  import ModelSlots from '$platform/components/model-slots.svelte'
+  import SettingsTabs from '$platform/components/settings-tabs.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
   let confirm = $state('')
+
+  const where = () => ({ acct: data.org.slug, docket: data.workspace.slug })
+  const number = (form: FormData, name: string) => Number(String(form.get(name) ?? '').trim())
+
+  // Where each form says what went wrong, as the server's page answered.
+  const PROBLEM: Record<string, string> = {
+    models: 'modelsProblem',
+    saveTemplate: 'templateProblem',
+    enrichment: 'enrichmentProblem',
+    runEnrichment: 'enrichmentProblem',
+    retireRun: 'enrichmentProblem',
+    cognee: 'cogneeProblem',
+  }
+
+  // The page's forms, as the server's page posted them: dockets.settings.update for its models, enrichment and
+  // cognee; templates.create, dockets.enrichment.run and .retire, and dockets.delete.
+  useActions(
+    {
+      models: async (form) => {
+        const { models } = modelsOf(form, data.models.slots.map((slot) => slot.use))
+        await call(fetch, 'dockets.settings.update', { params: where(), body: { models } })
+        return { modelsFlash: `Saved ${data.workspace.name}'s models.` }
+      },
+      saveTemplate: async (form) => {
+        const saved = await call(fetch, 'templates.create', {
+          params: { acct: data.org.slug },
+          body: { name: text(form, 'name'), description: text(form, 'description'), tags: text(form, 'tags'), docket: data.workspace.slug },
+        })
+        return { templateFlash: `Saved as the "${saved.name}" template. New docket offers it now.` }
+      },
+      enrichment: async (form) => {
+        const enabled = form.get('enabled') === 'on'
+        const schedule = text(form, 'schedule')
+        const limit = number(form, 'limit')
+        if (schedule !== 'nightly' && schedule !== 'weekly') return fail(400, { enrichmentProblem: 'Choose nightly or weekly.' })
+        const saved = await call(fetch, 'dockets.settings.update', { params: where(), body: { enrichment: { enabled, schedule, monthly_limit_usd: limit } } })
+        const state = enabled ? `On, ${schedule}, up to $${limit.toFixed(2)} of AI a month.` : 'Off.'
+        const published = saved.published
+        return { enrichmentFlash: published ? `${state} Published ontology v${published.number} with ${published.added.join(', ')}.` : `Saved. ${state}` }
+      },
+      cognee: async (form) => {
+        const enabled = form.get('enabled') === 'on'
+        const floor = number(form, 'floor')
+        const limit = number(form, 'limit')
+        if (enabled && !data.cognee.available) return fail(400, { cogneeProblem: 'cognee does not run on this server, so it cannot be turned on.' })
+        await call(fetch, 'dockets.settings.update', { params: where(), body: { cognee: { enabled, floor, monthly_limit_usd: limit } } })
+        return {
+          cogneeFlash: enabled
+            ? `On: the worker files this docket into cognee within a minute, cognifying with up to $${limit.toFixed(2)} of AI a month; search keeps what is at least ${floor} similar.`
+            : 'Off: search no longer asks cognee, and the worker clears what it filed.',
+        }
+      },
+      runEnrichment: async () => {
+        await call(fetch, 'dockets.enrichment.run', { params: where() })
+        return { enrichmentFlash: 'Asked for a run: it starts within a minute.' }
+      },
+      retireRun: async (form) => {
+        const { retired } = await call(fetch, 'dockets.enrichment.retire', { params: { ...where(), id: text(form, 'run') } })
+        return { enrichmentFlash: `Retired ${retired} inferred ${retired === 1 ? 'document' : 'documents'}.` }
+      },
+      delete: async (form) => {
+        if (text(form, 'confirm').trim() !== data.workspace.slug) return fail(400, { problem: `Type ${data.workspace.slug} to delete this docket.` })
+        await call(fetch, 'dockets.delete', { params: where() })
+        return redirectTo(`${href('/a/[acct]', { acct: data.org.slug })}?deleted=${encodeURIComponent(data.workspace.slug)}`)
+      },
+    },
+    (cause, name) => {
+      const message = String(refusalOf(cause).problem)
+      return { [PROBLEM[name] ?? 'problem']: message }
+    },
+  )
 </script>
 
 <svelte:head>

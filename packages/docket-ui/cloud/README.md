@@ -21,6 +21,7 @@ components, so a visitor cannot tell which drew a page.
 | A docket's Schema and its history (`…/d/{docket}/ontology`, `…/ontology/history`) | B5 | `ontology.get`, `ontology.versions`, `ontology.export`, `ontology.drafts.create`, `ontology.drafts.update`, `ontology.drafts.delete`, `ontology.check`, `ontology.convert`, `ontology.score`, `ontology.publish`, `ontology.rollback`, `trust.people.update`, `trust.sources.register`, `trust.sources.unregister` |
 | A docket's Activity (`…/d/{docket}/activity`) | B5 | `activity.list` |
 | A docket's MCP tab (`…/d/{docket}/mcp`) | B5 | `dockets.credentials`, `dockets.tokens.create`, `dockets.tokens.revoke`, `dockets.connections.revoke` |
+| A docket's Settings: General, Sync and Queries (`…/d/{docket}/settings`, `…/settings/sync`, `…/settings/queries`) | B5 | `dockets.settings.overview`, `dockets.settings.update`, `dockets.enrichment.run`, `dockets.enrichment.retire`, `templates.create`, `dockets.delete`; `dockets.sync.overview`, `dockets.sync.status`, `dockets.sync.recheck`; `dockets.queries.overview` |
 | Users (`/a/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.resend`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
 | Settings (`/a/{account}/settings`) | B5 | `accounts.settings.overview`, `accounts.settings.update` |
 | Settings › Roles (`/a/{account}/settings/roles`) | B5 | `roles.list`, `roles.create`, `roles.update`, `roles.delete` |

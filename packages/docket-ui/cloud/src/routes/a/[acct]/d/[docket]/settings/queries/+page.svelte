@@ -1,13 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import type { TracedStore } from '@docket/platform-canonical-store'
+  import type { DocketQueriesPage } from '$platform/server/docket-settings'
   import { Bot, Search, Sparkles } from '@lucide/svelte'
 
-  import SettingsTabs from '$lib/components/settings-tabs.svelte'
-  import { cost, duration, queryLabel, storeName } from '$lib/how-it-works'
-  import { href } from '$lib/href'
+  import SettingsTabs from '$platform/components/settings-tabs.svelte'
+  import { cost, duration, queryLabel, storeName } from '$platform/how-it-works'
+  import { href } from '$platform/href'
 
   let { data } = $props()
+
+  type TracedStore = NonNullable<DocketQueriesPage['traces'][number]['detail']>['stores'][number]
 
   const ws = $derived({ acct: data.org.slug, docket: data.workspace.slug })
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
