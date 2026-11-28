@@ -4,7 +4,7 @@ import type { ResponseBody } from '@docket/api'
 import type { ProposalsQueue } from '$platform/server/proposals'
 
 import { call } from './api'
-import { text, type Action } from './forms'
+import { text, type PageAction } from './actions'
 
 /**
  * A docket's Proposals tab, as the server's page drew it (`$platform`'s
@@ -58,9 +58,9 @@ function flashOf(decision: 'confirm' | 'reject' | 'accept', outcome: ResponseBod
 }
 
 /** The Proposals component's forms (`?/confirm`, `?/reject`, `?/accept`), on the proposal shown in full. */
-export function decisionActions(target: () => { acct: string; docket: string; id: string | null }): Record<string, Action> {
+export function decisionActions(target: () => { acct: string; docket: string; id: string | null }): Record<string, PageAction> {
   const decide =
-    (decision: 'confirm' | 'reject' | 'accept'): Action =>
+    (decision: 'confirm' | 'reject' | 'accept'): PageAction =>
     async (data) => {
       const { acct, docket, id } = target()
       if (!id) return { decision, problem: 'Choose a proposal first.' }

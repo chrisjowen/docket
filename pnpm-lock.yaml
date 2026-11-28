@@ -482,6 +482,9 @@ importers:
       '@types/node':
         specifier: ^22.19.0
         version: 22.20.4
+      devalue:
+        specifier: 5.9.4
+        version: 5.9.4
       svelte:
         specifier: ^5.57.1
         version: 5.57.1

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { installActions } from '$lib/actions'
 import { call, checkCompatible, refused, useCsrf } from '$lib/api'
 import { sessionOf } from '$lib/views'
 import { THEME_COOKIE, themeOf, type Theme } from '$platform/theme'
@@ -13,6 +14,8 @@ const cookieTheme = (): Theme => themeOf(document.cookie.match(new RegExp(`(?:^|
 
 /** The signed-in user and their accounts (`me.get`), as the server's root layout gives its pages. */
 export const load: LayoutLoad = async ({ fetch, url }) => {
+  // The pages' forms post to actions this app answers itself, through the API.
+  installActions()
   const theme = cookieTheme()
   document.documentElement.dataset.theme = theme
   try {

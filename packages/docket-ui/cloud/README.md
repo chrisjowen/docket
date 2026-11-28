@@ -27,9 +27,13 @@ docket (`dockets.graph`, `activity.list` and the rest of `@docket/api`'s
 `dockets.ts`) for its pages.
 
 Every page that changes something draws the same forms the server's page
-drew, and makes each of their actions (`?/name`) an API call instead
-(`src/lib/forms.ts`): what the call answers becomes the page's `form`, as an
-action's result did.
+drew, posting to the same actions (`?/name`). Here a page declares those
+actions itself (`useActions`, `src/lib/actions.ts`), each an API call, and
+answers its forms' posts in the browser: an enhanced form's post as an
+`ActionResult`, so its `use:enhance` callbacks, the page's `form` and the
+reload run as they did on the server's page; a plain form's post caught
+before the browser sends it. Forms posting elsewhere (sign-out) are left
+alone.
 
 ## How it talks to the server
 
