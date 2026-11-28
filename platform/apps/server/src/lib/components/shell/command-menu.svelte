@@ -82,7 +82,7 @@
       { group: 'Pages', label: 'Your tokens & connections', meta: '', href: href('/a/[acct]/tokens', { acct: org.slug }) },
       { group: 'Pages', label: 'Audit log', meta: '', href: href('/a/[acct]/audit', { acct: org.slug }) },
     )
-    if (canAdminister) list.push({ group: 'Pages', label: 'Account settings', meta: '', href: resolve('/a/[acct]/settings', { acct: org.slug }) })
+    if (canAdminister) list.push({ group: 'Pages', label: 'Account settings', meta: '', href: href('/a/[acct]/settings', { acct: org.slug }) })
     if (canManageAccess) list.push({ group: 'Pages', label: 'System accounts', meta: '', href: href('/a/[acct]/settings/system-accounts', { acct: org.slug }) })
     for (const docket of dockets) {
       if (docket.slug !== workspace?.slug) {

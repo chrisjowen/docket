@@ -5,12 +5,14 @@ import { listWorkspaces } from '@docket/platform-canonical-store'
 import { TemplateError, VersionNotFound, deleteOrgTemplate, saveOrgTemplate, updateOrgTemplate } from '@docket/platform-ontology-service'
 import { describeServiceAccount } from '@docket/platform-tenancy'
 
+import { accountSettingsView } from '../account-settings'
 import { auditOverview } from '../audit-log'
 import { casebookOf } from '../casebook'
 import { describeDocket, newDocketView } from '../new-docket-page'
 import { placeNames, type PlaceNames } from '../grants'
 import { membersOverview } from '../members'
 import { readsDocket } from '../request'
+import { spaceSettingsView } from '../space-settings'
 import { spaceOfSlug, spaceOverview } from '../spaces'
 import { systemAccountDetail, systemAccountsOverview } from '../system-accounts'
 import { templatesOverview } from '../templates'
@@ -164,6 +166,22 @@ export const ACCOUNT_HANDLERS: Record<string, Handler> = {
         accountPlace: refOfKey(view.accountPlace, names),
       },
     }
+  },
+
+  'accounts.settings.overview': async (call) => {
+    const acct = await account(call)
+    if (!acct.can('settings')) refuse(`You cannot change ${acct.org.name}'s settings.`)
+    const view = await accountSettingsView(acct)
+    return { body: { ...view, models: view.models.map((slot) => ({ ...slot, choices: [...slot.choices], offers: [...slot.offers], allowed: [...slot.allowed] })) } }
+  },
+
+  'spaces.settings.overview': async (call) => {
+    const scope = await spaceOfSlug(await account(call), call.params.space ?? '')
+    if (!scope) throw new ApiFailure('not_found', 'Not found.')
+    if (!scope.caps.has('settings')) refuse('Changing settings here needs the Change settings capability on this space.')
+    const view = await spaceSettingsView(scope.access, scope.space)
+    const slots = view.models.map((slot) => ({ ...slot, choices: [...slot.choices], offers: [...slot.offers], allowed: [...slot.allowed] }))
+    return { body: { ...view, models: slots } }
   },
 
   'audit.overview': async (call) => {

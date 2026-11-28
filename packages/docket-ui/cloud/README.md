@@ -21,17 +21,19 @@ components, so a visitor cannot tell which drew a page.
 | A docket's Schema and its history (`…/d/{docket}/ontology`, `…/ontology/history`) | B5 | `ontology.get`, `ontology.versions`, `ontology.export`, `ontology.drafts.create`, `ontology.drafts.update`, `ontology.drafts.delete`, `ontology.check`, `ontology.convert`, `ontology.score`, `ontology.publish`, `ontology.rollback`, `trust.people.update`, `trust.sources.register`, `trust.sources.unregister` |
 | A docket's Activity (`…/d/{docket}/activity`) | B5 | `activity.list` |
 | A docket's MCP tab (`…/d/{docket}/mcp`) | B5 | `dockets.credentials`, `dockets.tokens.create`, `dockets.tokens.revoke`, `dockets.connections.revoke` |
-| Users (`/a/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
+| Users (`/a/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.resend`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
+| Settings (`/a/{account}/settings`) | B5 | `accounts.settings.overview`, `accounts.settings.update` |
 | Settings › Roles (`/a/{account}/settings/roles`) | B5 | `roles.list`, `roles.create`, `roles.update`, `roles.delete` |
 | Settings › System accounts (`…/settings/system-accounts`, `…/system-accounts/{id}`) | B5 | `system-accounts.overview`, `system-accounts.detail`, `system-accounts.create`, `system-accounts.update`, `system-accounts.delete`, `system-accounts.tokens.create`, `system-accounts.tokens.update`, `system-accounts.tokens.revoke`, the grants operations |
 | Your tokens & connections (`/a/{account}/tokens`) | B5 | `me.tokens.list`, `me.tokens.create`, `me.tokens.update`, `me.tokens.revoke`, `me.connections.list`, `me.connections.update`, `me.connections.revoke`, `dockets.list` |
 | The audit log (`/a/{account}/audit`) | B5 | `audit.overview` |
 | Templates (`/a/{account}/templates`) | B5 | `templates.overview`, `templates.create`, `templates.update`, `templates.delete` |
 | A space's Dockets and Users & system accounts (`/a/{account}/s/{space}`, `…/access`) | B5 | `spaces.get`, `spaces.overview`, `access.explain`, `access.who`, `grants.list`, `roles.list`, the grants operations, `invites.create` |
-| The casebook (`/a/{account}`) | B5 | `accounts.casebook` |
+| Home (`/a/{account}`) | B5 | `accounts.casebook` |
+| A space's Settings (`/a/{account}/s/{space}/settings`) | B5 | `spaces.settings.overview`, `spaces.settings.update`, `spaces.update` (its own key and Neo4j) |
 | New space (`/a/{account}/spaces/new`) | B5 | `spaces.create` |
 | New docket (`/a/{account}/s/{space}/new`) | B5 | `dockets.new`, `dockets.create`, `docket-drafts.create` |
-| Ask and a docket's Chat tab (`/a/{account}/ask`, `…/d/{docket}/ask`) | B5 | `chats.overview`, `chats.ask` (streamed), `chats.delete` |
+| Chat, the account's and a docket's (`/a/{account}/ask`, `…/d/{docket}/ask`) | B5 | `chats.overview`, `chats.ask` (streamed), `chats.delete` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

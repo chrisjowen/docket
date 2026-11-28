@@ -1,12 +1,28 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
-
-  import Csrf from '$lib/components/csrf.svelte'
-  import ModelSlots from '$lib/components/model-slots.svelte'
-  import OrgSettingsTabs from '$lib/components/org-settings-tabs.svelte'
+  import { fail, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { modelsOf } from '$lib/settings'
+  import Csrf from '$platform/components/csrf.svelte'
+  import ModelSlots from '$platform/components/model-slots.svelte'
+  import OrgSettingsTabs from '$platform/components/org-settings-tabs.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // The page's form, as the server's page posted it: accounts.settings.update, the cap for an owner alone.
+  useActions({
+    ai: async (form) => {
+      const { models, allowed } = modelsOf(form, data.models.map((slot) => slot.use))
+      if (Object.values(models).some((model) => !model)) return fail(400, { problem: 'Choose models from the list.' })
+      const cap = data.owner ? Number(String(form.get('cap') ?? '').trim()) : null
+      await call(fetch, 'accounts.settings.update', {
+        params: { acct: data.org.slug },
+        body: { models, allowed, ...(cap === null ? {} : { monthly_cap_usd: cap }) },
+      })
+      return { flash: cap === null ? `Saved ${data.org.name}'s models.` : `Saved: $${cap.toFixed(2)} a month.` }
+    },
+  })
 </script>
 
 <svelte:head>
@@ -17,8 +33,8 @@
 <OrgSettingsTabs org={data.org.slug} active="ai" />
 <p class="muted lede">Changes are recorded in the audit log.</p>
 
-{#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
-{#if form?.flash}<p class="flash" role="status">{form.flash}</p>{/if}
+{#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
+{#if form && 'flash' in form}<p class="flash" role="status">{form.flash}</p>{/if}
 
 <form method="POST" action="?/ai" class="card section stack">
   <Csrf token={data.csrf} />
@@ -52,9 +68,9 @@
       {#each data.overrides as row (row.kind + row.slug)}
         <li>
           {#if row.kind === 'space'}
-            <a href={resolve('/a/[acct]/s/[space]/settings', { acct: data.org.slug, space: row.slug })}>{row.name}</a> <span class="badge">space</span>
+            <a href={href('/a/[acct]/s/[space]/settings', { acct: data.org.slug, space: row.slug })}>{row.name}</a> <span class="badge">space</span>
           {:else}
-            <a href={resolve('/a/[acct]/d/[docket]/settings', { acct: data.org.slug, docket: row.slug })}>{row.name}</a> <span class="badge">docket</span>
+            <a href={href('/a/[acct]/d/[docket]/settings', { acct: data.org.slug, docket: row.slug })}>{row.name}</a> <span class="badge">docket</span>
           {/if}
           <span class="muted fine">
             {[row.models.length ? row.models.join(', ') : null, row.key, row.sliceUsd !== null ? `$${row.sliceUsd.toFixed(2)} a month` : null]

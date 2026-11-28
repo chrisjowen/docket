@@ -210,7 +210,7 @@
           {/if}
           {#if data.owner || data.accountAdmin || data.managesSystemAccounts || data.permissions?.settings}
             <li>
-              <a href={resolve('/a/[acct]/settings', { acct: org.slug })} aria-current={page.url.pathname.startsWith(orgPath('/settings')) ? 'page' : undefined}>
+              <a href={href('/a/[acct]/settings', { acct: org.slug })} aria-current={page.url.pathname.startsWith(orgPath('/settings')) ? 'page' : undefined}>
                 <Settings size={17} aria-hidden="true" /> Settings
               </a>
             </li>

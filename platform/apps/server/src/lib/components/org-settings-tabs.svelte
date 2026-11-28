@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
 
   import { href } from '$lib/href'
@@ -16,7 +15,7 @@
 
 <nav class="subtabs" aria-label="Settings">
   {#if data.permissions?.settings}
-    <a href={resolve('/a/[acct]/settings', { acct: org })} aria-current={active === 'ai' ? 'page' : undefined}>AI</a>
+    <a href={href('/a/[acct]/settings', { acct: org })} aria-current={active === 'ai' ? 'page' : undefined}>AI</a>
   {/if}
   <a href={href('/a/[acct]/settings/roles', { acct: org })} aria-current={active === 'roles' ? 'page' : undefined}>Roles</a>
   {#if data.owner || data.managesSystemAccounts}

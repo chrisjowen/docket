@@ -2,10 +2,60 @@
 <script lang="ts">
   import { Cpu, Database, KeyRound, Server, Wallet } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import ModelSlots from '$lib/components/model-slots.svelte'
+  import { fail, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { modelsOf, money } from '$lib/settings'
+  import Csrf from '$platform/components/csrf.svelte'
+  import ModelSlots from '$platform/components/model-slots.svelte'
 
   let { data, form } = $props()
+
+  const where = () => ({ acct: data.org.slug, space: data.space.slug })
+  const PROVIDERS = ['openrouter', 'anthropic', 'openai'] as const
+  type Provider = (typeof PROVIDERS)[number]
+  const providerLabel = (id: string) => data.providers.find((provider) => provider.id === id)?.label ?? id
+
+  // The page's forms, as the server's page posted them: spaces.settings.update for its models and slice,
+  // spaces.update for its own key and its own Neo4j.
+  useActions({
+    models: async (form) => {
+      const { models, allowed } = modelsOf(form, data.models.map((slot) => slot.use))
+      const rawSlice = String(form.get('slice') ?? '').trim()
+      const slice = rawSlice === '' ? null : Number(rawSlice)
+      if (slice !== null && !Number.isFinite(slice)) return fail(400, { problem: 'Give the monthly slice in US dollars, or leave it empty.' })
+      await call(fetch, 'spaces.settings.update', { params: where(), body: { models, allowed, slice_usd: slice } })
+      return { flash: slice === null ? `Saved ${data.space.name}'s models.` : `Saved ${data.space.name}'s models and its ${money(slice)} monthly slice.` }
+    },
+    setKey: async (form) => {
+      const provider = String(form.get('provider') ?? '')
+      if (!PROVIDERS.includes(provider as Provider)) return fail(400, { problem: 'Choose OpenRouter, Anthropic or OpenAI.' })
+      const key = String(form.get('key') ?? '')
+      await call(fetch, 'spaces.update', { params: where(), body: { ai_key: { provider: provider as Provider, key } } })
+      // Never the key: only its last four characters, as the server keeps it.
+      return { flash: `${data.space.name} now pays for AI with its own ${providerLabel(provider)} key (…${key.trim().slice(-4)}).` }
+    },
+    removeKey: async () => {
+      const had = data.key !== null
+      await call(fetch, 'spaces.update', { params: where(), body: { ai_key: null } })
+      return { flash: had ? `${data.space.name} pays for AI on ${data.org.name}'s key again.` : `${data.space.name} had no key of its own.` }
+    },
+    ownGraph: async () => {
+      if (data.storage.graph && data.storage.graph.status !== 'retiring') return { flash: `${data.space.name} already has its own Neo4j.` }
+      await call(fetch, 'spaces.update', { params: where(), body: { graph: 'own' } })
+      return {
+        flash: `Asked for ${data.space.name}'s own Neo4j. Its dockets move there, and are rebuilt from their records, once it is up - usually within a few minutes.`,
+      }
+    },
+    sharedGraph: async () => {
+      const own = data.storage.graph !== null && data.storage.graph.status !== 'retiring'
+      await call(fetch, 'spaces.update', { params: where(), body: { graph: 'account' } })
+      return {
+        flash: own
+          ? `${data.space.name}'s dockets go back to ${data.org.name}'s Neo4j and are rebuilt there; then its own pod is removed.`
+          : `${data.space.name} uses ${data.org.name}'s Neo4j already.`,
+      }
+    },
+  })
 
   const graphStatus: Record<string, { label: string; tone: string }> = {
     requested: { label: 'Asked for', tone: 'idle' },
@@ -15,7 +65,6 @@
     failed: { label: 'Failed', tone: 'red' },
     retiring: { label: 'Going back to the account’s', tone: 'warn' },
   }
-  const money = (value: number) => `$${value.toFixed(2)}`
   const ownGraph = $derived(data.storage.graph && data.storage.graph.status !== 'retiring' ? data.storage.graph : null)
 </script>
 

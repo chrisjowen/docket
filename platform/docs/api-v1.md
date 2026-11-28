@@ -49,7 +49,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | Roles | `GET/POST …/roles`, `PUT/DELETE …/roles/{id}` |
 | Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}` (rename; its own Neo4j or the account's with `graph`; its own provider key or the account's with `ai_key`), `GET …/spaces/{space}/overview` (its Dockets tab), `GET …/spaces/{space}/new-docket` (New docket), `POST …/spaces/{space}/docket-drafts` (an AI draft to review) |
 | Dockets | `GET/POST …/dockets`, `GET/PATCH/DELETE …/dockets/{docket}`, `GET …/dockets/{docket}/summary` |
-| Settings | `GET/PATCH …/settings` (the account's models, its limits on what spaces and dockets choose, and its monthly cap); `GET/PATCH …/spaces/{space}/settings` (a space's models, limits and slice of the cap); `GET/PATCH …/dockets/{docket}/settings` (a docket's models and background agents) |
+| Settings | `GET/PATCH …/settings` (the account's models, its limits on what spaces and dockets choose, and its monthly cap), `GET …/settings/overview` (its page); `GET/PATCH …/spaces/{space}/settings` (a space's models, limits and slice of the cap), `GET …/spaces/{space}/settings/overview` (its page); `GET/PATCH …/dockets/{docket}/settings` (a docket's models and background agents) |
 | System accounts | `GET/POST …/system-accounts`, `GET …/system-accounts/overview` and `…/{id}/overview` (their pages), `GET/PATCH/DELETE …/system-accounts/{id}`, `PATCH …/tokens/{token}`, `GET/POST …/system-accounts/{id}/tokens`, `DELETE …/tokens/{token}` |
 | Ask | `GET …/ask` (the page), `POST …/ask` (the question, answered as an NDJSON stream; sessions only), `DELETE …/chats/{id}` |
 | Templates | `GET/POST …/templates`, `PATCH/DELETE …/templates/{id}` |
