@@ -31,10 +31,22 @@ import { HANDLERS, recordCall, type ApiCall } from './handlers'
  */
 
 /**
- * Calls a minute per caller: a person's session, or one token or connection. `DOCKET_API_PER_MINUTE` overrides it
- * for local test runs, whose few people load every page through the API back to back.
+ * Calls a minute per token or connection (MCP or OAuth). `DOCKET_API_PER_MINUTE` overrides it for local test runs.
  */
 export const CALLS_PER_MINUTE = 240
+
+/**
+ * Calls a minute per person's own browser session, a bucket apart from their tokens': every page loads through the
+ * API, several calls each, so clicking quickly through pages must not reach it. `DOCKET_API_SESSION_PER_MINUTE`
+ * overrides it.
+ */
+export const SESSION_CALLS_PER_MINUTE = 1200
+
+/** An override of a per-minute limit, or the default when it is missing, not a number, or not positive. */
+export function callsPerMinute(raw: string | undefined, fallback: number): number {
+  const limit = Number(raw)
+  return Number.isInteger(limit) && limit > 0 ? limit : fallback
+}
 
 const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
   400: 'invalid_request',
@@ -217,7 +229,17 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
     }
     // A read-only token or connection reads, and nothing else (tenancy v2 §3.4).
     if (caller.credential && readsOnly(caller.credential) && !operation.readOnly) throw new ApiFailure('read_only', 'This token or connection is read-only.')
-    const decision = await runtime.limiter.check([{ scope: caller.credential ? 'token' : 'person', key: `api:${caller.credential?.tokenId ?? caller.user.id}`, rule: perMinute(env.DOCKET_API_PER_MINUTE ? Number(env.DOCKET_API_PER_MINUTE) : CALLS_PER_MINUTE) }])
+    const decision = await runtime.limiter.check([
+      {
+        scope: caller.credential ? 'token' : 'person',
+        key: caller.credential ? `api:${caller.credential.tokenId}` : `api-session:${caller.user.id}`,
+        rule: perMinute(
+          caller.credential
+            ? callsPerMinute(env.DOCKET_API_PER_MINUTE, CALLS_PER_MINUTE)
+            : callsPerMinute(env.DOCKET_API_SESSION_PER_MINUTE, SESSION_CALLS_PER_MINUTE),
+        ),
+      },
+    ])
     if (!decision.allowed) throw new ApiFailure('rate_limited', rateLimitMessage(decision), undefined, { 'retry-after': String(decision.retryAfterSeconds) })
 
     call.params = parsed('path', operation.params, found.params) as Record<string, string>
