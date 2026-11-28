@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { MailOpen } from '@lucide/svelte'
 
   import AuthFrame from '$lib/components/auth-frame.svelte'
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
 
   let { data, form } = $props()
 
   const until = $derived(data.invite ? data.invite.expiresAt.slice(0, 10) : '')
-  const signIn = $derived(`${resolve('/signin')}?next=${encodeURIComponent(data.next)}`)
+  const signIn = $derived(`${href('/signin')}?next=${encodeURIComponent(data.next)}`)
   const STATES = {
     accepted: 'This invite has been accepted already. An invite works once.',
     declined: 'This invite was declined.',

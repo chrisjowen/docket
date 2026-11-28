@@ -1,11 +1,35 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { DatabaseZap, Github, KeyRound, Lock, LogIn, ScrollText, Ticket } from '@lucide/svelte'
 
-  import AuthFrame from '$lib/components/auth-frame.svelte'
+  import { redirectTo, text, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
+  import AuthFrame from '$platform/components/auth-frame.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // Its forms, as the server's page posted them: auth.password and auth.demo set the session cookie; then on, the
+  // page read afresh as the signed-in user.
+  useActions(
+    {
+      password: async (form) => {
+        const login = text(form, 'login')
+        await call(fetch, 'auth.password', { body: { login, password: text(form, 'password') } }).catch((cause: unknown) => {
+          throw Object.assign(cause instanceof Error ? cause : new Error(String(cause)), { login })
+        })
+        return redirectTo(data.next)
+      },
+      demo: async () => {
+        await call(fetch, 'auth.demo', { body: { next: data.next } })
+        return redirectTo(data.next)
+      },
+    },
+    (cause, name) => {
+      const message = cause instanceof ApiError ? cause.message : 'Sign-in failed. Try again.'
+      return name === 'password' ? { passwordProblem: message, login: (cause as { login?: string }).login ?? '' } : { demoProblem: message }
+    },
+  )
   const query = $derived(data.next === '/' ? '' : `?next=${encodeURIComponent(data.next)}`)
   // GitHub is the hosted service's sign-in; a server with other providers says which, and may not offer GitHub at all.
   const others = $derived(data.oidc.length > 0 || data.password)
@@ -50,14 +74,14 @@
   {#each data.oidc as provider (provider.name)}
     <!-- A link, like GitHub's: a server route, so a full page load. -->
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-    <a class="button provider" href={`${resolve('/auth/oidc/[provider]', { provider: provider.name })}${query}`} data-sveltekit-reload>
+    <a class="button provider" href={`${href('/auth/oidc/[provider]', { provider: provider.name })}${query}`} data-sveltekit-reload>
       <LogIn size={16} aria-hidden="true" /> Continue with {provider.label}
     </a>
   {/each}
   {#if data.githubReady}
     <!-- A link, not a form: CSP form-action would refuse the redirect on to GitHub. It is a server route, so a full page load. -->
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-    <a class="button github" href={`${resolve('/auth/github')}${query}`} data-sveltekit-reload>
+    <a class="button github" href={`${href('/auth/github')}${query}`} data-sveltekit-reload>
       <Github size={16} aria-hidden="true" /> Continue with GitHub
     </a>
   {:else if !others}
@@ -67,13 +91,13 @@
     <form method="POST" action="?/password" class="password" data-testid="password-signin">
       <label>
         <span>Login</span>
-        <input name="login" autocomplete="username" required value={form?.login ?? ''} placeholder="jo.bloggs" />
+        <input name="login" autocomplete="username" required value={form && 'login' in form ? String(form.login) : ''} placeholder="jo.bloggs" />
       </label>
       <label>
         <span>Password</span>
         <input name="password" type="password" autocomplete="current-password" required />
       </label>
-      {#if form?.passwordProblem}<p class="alert" role="alert">{form.passwordProblem}</p>{/if}
+      {#if form && 'passwordProblem' in form}<p class="alert" role="alert">{form.passwordProblem}</p>{/if}
       <input type="hidden" name="next" value={data.next} />
       <button class="button primary" type="submit"><KeyRound size={16} aria-hidden="true" /> Sign in with password</button>
     </form>
@@ -81,7 +105,7 @@
   {#if data.demoLogin}
     <form method="POST" action="?/demo" class="demo" data-testid="demo-signin">
       <p class="demo-title"><strong>Local preview</strong>: no password, one click.</p>
-      {#if form?.demoProblem}<p class="alert" role="alert">{form.demoProblem}</p>{/if}
+      {#if form && 'demoProblem' in form}<p class="alert" role="alert">{form.demoProblem}</p>{/if}
       <input type="hidden" name="next" value={data.next} />
       <button class="button primary" type="submit">Sign in as demo user ({data.demoLogin})</button>
     </form>

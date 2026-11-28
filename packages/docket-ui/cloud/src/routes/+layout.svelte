@@ -12,8 +12,15 @@
   let { data, children } = $props()
 </script>
 
-<AppShell user={data.user} orgs={data.orgs} csrf={data.csrf} theme={data.theme}>
+{#if data.user}
+  <AppShell user={data.user} orgs={data.orgs} csrf={data.csrf} theme={data.theme}>
+    {#key $redrawn}
+      {@render children()}
+    {/key}
+  </AppShell>
+{:else}
+  <!-- Signed out (signing in): no shell, as the server's pages drew it. -->
   {#key $redrawn}
     {@render children()}
   {/key}
-</AppShell>
+{/if}

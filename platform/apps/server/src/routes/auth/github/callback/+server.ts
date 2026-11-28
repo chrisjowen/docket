@@ -101,8 +101,9 @@ export const GET: RequestHandler = async (event) => {
   event.locals.audited = true
 
   if (signedIn.kind === 'pending') {
+    // Read only by the waitlist's operations (auth.waitlist.*), which the invite-only screen calls.
     cookies.set(PENDING_COOKIE, signedIn.pending, {
-      path: '/signin',
+      path: '/api/v1/auth/waitlist',
       httpOnly: true,
       secure: secureCookies,
       sameSite: 'lax',

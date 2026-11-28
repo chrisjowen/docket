@@ -14,6 +14,7 @@ import { credentialInUrl, refusedCredentials } from '../bearer'
 import { clientAddress } from '../request'
 import { getRuntime } from '../runtime'
 import { ApiFailure, authenticate, readsOnly } from './caller'
+import { PUBLIC_HANDLERS } from './auth'
 import { HANDLERS, recordCall, type ApiCall } from './handlers'
 
 /**
@@ -132,6 +133,36 @@ async function bodyOf(event: RequestEvent, operation: Operation): Promise<unknow
   }
 }
 
+/**
+ * An operation that takes no credential (signing in: `auth: []`), before anyone is signed in. There is no session
+ * to carry a CSRF token yet, so a change must come from the server's own origin - its pages, or a web UI hosted
+ * apart that it names as its origin - which a browser always says on a cross-site post. Each handler records
+ * itself in the platform's audit log.
+ */
+async function publicCall(event: RequestEvent, operation: Operation, params: Record<string, string>): Promise<Response> {
+  const requestId = event.locals.requestId
+  const handler = PUBLIC_HANDLERS[operation.id]
+  if (!handler) return failure(new ApiFailure('server_error', 'The server failed to answer.'), requestId)
+  try {
+    if (credentialInUrl(event.url)) throw new ApiFailure('invalid_request', 'Send credentials only in the Authorization header, never in the URL.')
+    if (!operation.readOnly && event.request.headers.get('origin') !== getRuntime().origin) {
+      throw new ApiFailure('csrf', 'Sign in from this server’s own pages.')
+    }
+    const answer = await handler({
+      event,
+      params: parsed('path', operation.params, params) as Record<string, string>,
+      query: parsed('query', operation.query, Object.fromEntries(event.url.searchParams)),
+      body: parsed('body', operation.body, await bodyOf(event, operation)),
+    })
+    const status = answer.status ?? operation.status
+    return respond(status, status === 204 ? null : answer.body, requestId)
+  } catch (cause) {
+    const error = errorOf(cause)
+    if (error.code === 'server_error') console.error(`[${requestId}] api ${operation.id}: ${cause instanceof Error ? (cause.stack ?? cause.message) : String(cause)}`)
+    return failure(error, requestId)
+  }
+}
+
 export async function handleApiV1(event: RequestEvent): Promise<Response> {
   const runtime = getRuntime()
   const requestId = event.locals.requestId
@@ -144,6 +175,7 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
   if (!found) return failure(new ApiFailure('not_found', 'No such operation. GET /api/v1/openapi.json lists them.'), requestId)
   if ('allowed' in found) return failure(new ApiFailure('method_not_allowed', `This takes ${found.allowed.join(', ')}.`, undefined, { allow: found.allowed.join(', ') }), requestId)
   const { operation } = found
+  if (operation.auth.length === 0) return publicCall(event, operation, found.params)
   const handler = HANDLERS[operation.id]
   if (!handler) return failure(new ApiFailure('server_error', 'The server failed to answer.'), requestId)
 

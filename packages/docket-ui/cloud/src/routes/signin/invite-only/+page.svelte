@@ -1,11 +1,32 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Ticket } from '@lucide/svelte'
 
-  import AuthFrame from '$lib/components/auth-frame.svelte'
+  import { text, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
+  import AuthFrame from '$platform/components/auth-frame.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // Its form, as the server's page posted it: auth.waitlist.describe, from the browser that signed in.
+  const FIELDS: Record<string, string> = { 'body.email': 'email', 'body.team_name': 'team', 'body.team_size': 'size', 'body.note': 'note' }
+  let posted = { email: '', team: '', size: '', note: '' }
+  useActions(
+    {
+      default: async (form) => {
+        posted = { email: text(form, 'email'), team: text(form, 'team'), size: text(form, 'size'), note: text(form, 'note') }
+        await call(fetch, 'auth.waitlist.describe', { body: { email: posted.email, team_name: posted.team, team_size: posted.size, note: posted.note } })
+        return { sent: true }
+      },
+    },
+    (cause) => {
+      if (cause instanceof ApiError && cause.issues.length) {
+        return { problems: Object.fromEntries(cause.issues.map((issue) => [FIELDS[issue.path] ?? issue.path, issue.message])), values: posted }
+      }
+      return { problems: { email: cause instanceof Error ? cause.message : 'That could not be sent. Try again.' }, values: posted }
+    },
+  )
 
   const SIZES = [
     { value: '1', label: 'Just me' },
@@ -54,11 +75,10 @@
     </div>
   {/if}
 
-  {#if form?.sent || (data.described && !form)}
+  {#if (form && 'sent' in form) || (data.described && !form)}
     <p class="flash" role="status">Thanks: we have your team's details{data.teamName ? ` (${data.teamName})` : ''}.</p>
-  {:else if data.csrf && data.onList}
+  {:else if data.login && data.onList}
     <form method="POST" class="stack">
-      <input type="hidden" name="csrf" value={data.csrf} />
       <p class="muted">Tell us about your team, so we know who to invite first.</p>
       <label>
         Email
@@ -85,7 +105,7 @@
       <button class="button primary" type="submit">Send details</button>
     </form>
   {/if}
-  <p class="fine"><a href={resolve('/')}>Back to Docket Cloud</a> · <a href={resolve('/signin')}>Sign in</a></p>
+  <p class="fine"><a href={href('/')}>Back to Docket Cloud</a> · <a href={href('/signin')}>Sign in</a></p>
 </AuthFrame>
 
 <style>

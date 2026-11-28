@@ -34,6 +34,7 @@ import {
 import { acct, AUTH_ERRORS, caps, CREDENTIALS, name, op, SESSION, withAcct, type Credential } from './define.js'
 import { ACCOUNT_OPERATIONS } from './accounts.js'
 import { ASK_OPERATIONS } from './ask.js'
+import { AUTH_OPERATIONS } from './auth.js'
 import { REPO_OPERATIONS } from './repos.js'
 import { SETTINGS_PAGE_OPERATIONS } from './settings-pages.js'
 import { DOCKET_OPERATIONS } from './dockets.js'
@@ -72,8 +73,8 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** What a call needs, as data and as words. */
 export interface Needs {
-  /** A capability, held on `on`; or being signed in, a member, an owner, or on the beta list. */
-  capability: Capability | 'signed-in' | 'member' | 'owner' | 'allowlisted' | 'operator'
+  /** A capability, held on `on`; or nothing (anyone, no credential), being signed in, a member, an owner, or on the beta list. */
+  capability: Capability | 'anyone' | 'signed-in' | 'member' | 'owner' | 'allowlisted' | 'operator'
   /** Where it must be held: the account, the place the call names, a space, a docket, or a place a system account reaches. */
   on?: 'account' | 'place' | 'space' | 'docket' | 'system-account' | 'anywhere'
   text: string
@@ -931,6 +932,7 @@ export const OPERATIONS = [
   ...ASK_OPERATIONS,
   ...SETTINGS_PAGE_OPERATIONS,
   ...REPO_OPERATIONS,
+  ...AUTH_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']

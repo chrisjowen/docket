@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { installActions } from '$lib/actions'
-import { call, checkCompatible, refused, useCsrf } from '$lib/api'
+import { ApiError, call, checkCompatible, refused, useCsrf } from '$lib/api'
 import { sessionOf } from '$lib/views'
 import { THEME_COOKIE, themeOf, type Theme } from '$platform/theme'
 
@@ -9,6 +9,9 @@ import type { LayoutLoad } from './$types'
 // A single-page app: every page draws in the browser from the API.
 export const ssr = false
 export const prerender = false
+
+/** The screens drawn signed out: signing in, and the beta waitlist it can land on. */
+const SIGNED_OUT = new Set(['/signin', '/signin/invite-only'])
 
 const cookieTheme = (): Theme => themeOf(document.cookie.match(new RegExp(`(?:^|;\\s*)${THEME_COOKIE}=([^;]*)`))?.[1])
 
@@ -24,6 +27,7 @@ export const load: LayoutLoad = async ({ fetch, url }) => {
     useCsrf(me.csrf)
     return { ...sessionOf(me), theme }
   } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 401 && SIGNED_OUT.has(url.pathname)) return { user: null, orgs: [], csrf: null, theme }
     refused(cause, url)
   }
 }
