@@ -3,6 +3,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 
+import { OPERATIONS, pathOf, type Operation } from '@docket/api'
 import { newApiToken, tokenHash, tokenResolver, type ConsentRequest, type Scope } from '@docket/platform-auth'
 import { hashContent, insertWorkspace, listDocuments, liveSupersessions, putDocument, supersedeResource, writeResource, type Writer } from '@docket/platform-canonical-store'
 import { createTestOrg, readFixture, type TestOrg } from '@docket/platform-canonical-store/testing'
@@ -34,8 +35,32 @@ const { load: orgLayout } = await import('../../routes/o/[org]/+layout.server')
 const { load: docketLayout } = await import('../../routes/o/[org]/w/[ws]/+layout.server')
 const { GET: commandSearch } = await import('../../routes/o/[org]/search/+server')
 const consentPage = await import('../../routes/oauth/consent/[uid]/+page.server')
+const { handleApiV1 } = await import('./api/v1')
 
 const ROUTES = join(import.meta.dirname, '..', '..', 'routes')
+/**
+ * Every /api/v1 operation inside one docket - what the web UI's docket pages call - with a well-formed request,
+ * so its answer is the access check's and not its input's.
+ */
+const DOCKET_OPERATIONS = (OPERATIONS as readonly Operation[]).filter((each) => each.path.includes('/dockets/{docket}'))
+const SAMPLES: Record<string, { query?: (secret: string) => string; body?: unknown }> = {
+  'documents.get': { query: (secret) => `?path=${encodeURIComponent(secret)}` },
+  'documents.retire': { query: (secret) => `?path=${encodeURIComponent(secret)}` },
+  'records.search': { query: () => '?q=Secret' },
+  'records.explain': { query: () => '?id=service.shared' },
+  'proposals.decide': { body: { decision: 'confirm' } },
+  'documents.import': { body: { files: [{ name: 'x.md', text: 'x' }] } },
+  'records.write': { body: { id: 'service.shared', type: 'service', title: 'X' } },
+  'records.link': { body: { id: 'service.shared', rel: 'uses', target: 'service.shared' } },
+  'records.evidence': { body: { id: 'service.shared', evidence: [{ note: 'x' }] } },
+  'ontology.drafts.update': { body: { yaml: 'version: 1' } },
+  'ontology.publish': { body: { expected_head: 1 } },
+  'ontology.rollback': { body: { expected_head: 1 } },
+  'ontology.check': { body: { yaml: 'version: 1' } },
+  'ontology.convert': { body: { yaml: 'version: 1' } },
+  'ontology.score': { body: { yaml: 'version: 1', source: 'human' } },
+  'dockets.update': { body: { name: 'Renamed' } },
+}
 /** Every route that works on one docket, for a signed-in member or a bearer token: the docket is the `[ws]` in its path. */
 const DOCKET_TREES = [join(ROUTES, 'o', '[org]', 'w', '[ws]'), join(ROUTES, 'api', 'o', '[org]', 'w', '[ws]')]
 const HANDLERS = ['load', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
@@ -360,18 +385,33 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
           handlers.push({ route, name: `actions.${name}`, call: action as never, method: 'POST', body: 'form' })
         }
       }
-      // Every docket route is in the sweep: pages, actions and the workspace APIs.
-      expect(handlers.length).toBeGreaterThan(40)
+      // Every docket route the server still has is in the sweep: its pages, actions and the workspace APIs.
+      expect(handlers.length).toBeGreaterThan(20)
       expect(handlers.map((handler) => `${handler.route} ${handler.name}`)).toEqual(
         expect.arrayContaining([
           'o/[org]/w/[ws]/+layout.server.ts load',
-          'o/[org]/w/[ws]/documents/[...path]/+page.server.ts load',
-          'o/[org]/w/[ws]/proposals/[id]/+page.server.ts actions.accept',
           'o/[org]/w/[ws]/settings/+page.server.ts load',
-          'o/[org]/w/[ws]/mcp/+page.server.ts load',
           'api/o/[org]/w/[ws]/proposals/[id]/+server.ts POST',
         ]),
       )
+      // And every /api/v1 operation inside a docket, which the web UI's docket pages call instead.
+      expect(DOCKET_OPERATIONS.length).toBeGreaterThan(30)
+      expect(DOCKET_OPERATIONS.map((each) => each.id)).toEqual(expect.arrayContaining(['dockets.graph', 'documents.get', 'proposals.decide', 'ontology.publish', 'dockets.tokens.revoke']))
+      const apiEvent = (name: string, orgSlug: string, docketSlug: string, operation: Operation) => {
+        const sample = SAMPLES[operation.id] ?? {}
+        const path = pathOf(operation, { acct: orgSlug, docket: docketSlug, id: betaProposal, token: 'tok_none', number: '1' })
+        const url = new URL(`https://docket.example${path}${sample.query?.(betaSecretPath) ?? ''}`)
+        const body = operation.body ? { body: JSON.stringify(sample.body ?? {}), headers: { 'content-type': 'application/json' } } : {}
+        return {
+          url,
+          request: new Request(url, { method: operation.method, ...body }),
+          params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') },
+          route: { id: '/api/v1/[...path]' },
+          locals: { user: { ...users[name]!, name: null, avatarUrl: null, emails: [], allowlisted: false }, startedAt: performance.now(), requestId: randomUUID(), csrf: 'csrf' },
+          cookies: { get: () => undefined, delete: () => undefined },
+          getClientAddress: () => '192.0.2.40',
+        } as unknown as RequestEvent
+      }
 
       const params = { id: betaProposal, path: betaSecretPath, login: users.owner!.login }
       const request = (handler: (typeof handlers)[number]) => ({ method: handler.method, params, body: handler.body, path: '?id=service.shared&q=Secret' })
@@ -387,12 +427,22 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
           expected.push(`${member.name} ${handler.route} ${handler.name} ${refusalOnBeta(member)}`)
         }
       }
+      for (const member of GRANTED_ALPHA_ONLY) {
+        for (const operation of DOCKET_OPERATIONS) {
+          answers.push(`${member.name} api ${operation.id} ${(await handleApiV1(apiEvent(member.name, slug, 'beta', operation))).status}`)
+          expected.push(`${member.name} api ${operation.id} ${refusalOnBeta(member)}`)
+        }
+      }
       // Nobody in this account reaches the other account's Docket of the same name, nor its owner.
       for (const name of ['owner', 'admin', 'member-admin', 'guest-admin']) {
         for (const handler of handlers) {
           const event = sessionEvent(name, other.slug, 'alpha', request(handler))
           answers.push(`${name} elsewhere ${handler.route} ${handler.name} ${await statusOf(() => handler.call(event))}`)
           expected.push(`${name} elsewhere ${handler.route} ${handler.name} 404`)
+        }
+        for (const operation of DOCKET_OPERATIONS) {
+          answers.push(`${name} elsewhere api ${operation.id} ${(await handleApiV1(apiEvent(name, other.slug, 'alpha', operation))).status}`)
+          expected.push(`${name} elsewhere api ${operation.id} 404`)
         }
       }
       expect(answers).toEqual(expected)
