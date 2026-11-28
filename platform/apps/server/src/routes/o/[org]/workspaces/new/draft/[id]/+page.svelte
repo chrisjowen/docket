@@ -4,6 +4,7 @@
   import { ArrowLeft, Sparkles } from '@lucide/svelte'
 
   import SchemaEditor from '$lib/components/schema/schema-editor.svelte'
+  import { href } from '$lib/href'
 
   let { data, form } = $props()
   const here = $derived({ org: data.org.slug, id: data.pending.id })
@@ -26,7 +27,7 @@
   </div>
   <div class="toolbar">
     {#if data.pending.space}
-      <a class="button small" href={resolve('/o/[org]/s/[space]/new', { org: data.org.slug, space: data.pending.space.slug })}><ArrowLeft size={14} aria-hidden="true" /> New docket</a>
+      <a class="button small" href={href('/o/[org]/s/[space]/new', { org: data.org.slug, space: data.pending.space.slug })}><ArrowLeft size={14} aria-hidden="true" /> New docket</a>
     {:else}
       <a class="button small" href={resolve('/o/[org]/workspaces/new', { org: data.org.slug })}><ArrowLeft size={14} aria-hidden="true" /> New docket</a>
     {/if}

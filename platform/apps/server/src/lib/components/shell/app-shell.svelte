@@ -245,7 +245,7 @@
                 {#if space.create}
                   <a
                     class="add"
-                    href={resolve('/o/[org]/s/[space]/new', { org: org.slug, space: space.slug })}
+                    href={href('/o/[org]/s/[space]/new', { org: org.slug, space: space.slug })}
                     aria-label="New docket in {space.name}"
                     title="New docket in {space.name}"
                     data-testid="new-docket-in-{space.slug}"

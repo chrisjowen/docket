@@ -154,6 +154,29 @@ export const Casebook = z.object({
   members: z.number().int(),
 })
 
+/**
+ * New docket in a space, as its page offers it (`dockets.new`): the templates to start from (built-in and the
+ * account's own), the dockets whose ontology may be copied, the caller's AI drafts waiting for review there, and
+ * whom they may give initial access - beside everyone who reaches every docket in the space already.
+ */
+export const NewDocket = z.object({
+  catalogue: z.array(loose),
+  copyable: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
+  drafts: z.array(z.object({ id: z.string(), name: z.string(), slug: z.string(), updatedAt: timestamp })),
+  manageTemplates: z.boolean(),
+  maxDescription: z.number().int(),
+  full: z.boolean(),
+  limit: z.number().int(),
+  initialAccess: z.object({
+    gives: z.boolean(),
+    people: z.array(z.object({ id: z.string(), label: z.string() })),
+    roles: z.array(z.object({ id: z.string(), name: z.string() })),
+    already: z.array(z.object({ id: z.string(), name: z.string(), kind: z.string(), summary: z.string() })),
+  }),
+})
+
+const inSpace = withAcct({ space: z.string().min(1).max(40) })
+
 const systemAccount = withAcct({ id: z.string().min(1).max(80) })
 
 export const ACCOUNT_OPERATIONS = [
@@ -189,6 +212,34 @@ export const ACCOUNT_OPERATIONS = [
     needs: { capability: 'member', on: 'space', text: 'Seeing the space' },
     response: SpaceOverview,
     status: 200,
+  }),
+  op({
+    id: 'dockets.new',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/spaces/{space}/new-docket',
+    tag: 'Dockets',
+    summary: 'What New docket offers in a space: templates, dockets to copy, your AI drafts there, and whom you may give initial access.',
+    params: inSpace,
+    needs: { capability: 'create', on: 'space', text: 'Create dockets on the space' },
+    response: NewDocket,
+    status: 200,
+  }),
+  op({
+    id: 'docket-drafts.create',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/spaces/{space}/docket-drafts',
+    tag: 'Dockets',
+    summary: "Describe your domain: AI drafts a new docket's ontology from the closest template, kept as a draft to review before the docket is made.",
+    params: inSpace,
+    body: z.object({
+      name: z.string().trim().min(1).max(80),
+      slug: z.string().min(1).max(40),
+      description: z.string().max(4000),
+      grants: z.array(z.object({ who: z.string().min(1).max(80), role: z.string().min(1).max(80) })).max(50).optional(),
+    }),
+    needs: { capability: 'create', on: 'space', text: 'Create dockets on the space; Manage access there to give initial access' },
+    response: z.object({ id: z.string() }),
+    status: 201,
   }),
   op({
     id: 'templates.overview',

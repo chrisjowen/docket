@@ -1,15 +1,65 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { resolve } from '$app/paths'
   import { BookCopy, FileUp, LayoutTemplate, Plus, Search, Settings2, Sparkles, Users, X } from '@lucide/svelte'
   import { untrack } from 'svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import { href } from '$lib/href'
-  import { TYPES_SHOWN, catalogueTags, filterCatalogue, typeLabel, type CatalogueKind } from '$lib/ontology/catalogue'
+  import { fail, redirectTo, text, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
+  import { TYPES_SHOWN, catalogueTags, filterCatalogue, typeLabel, type CatalogueKind } from '$platform/ontology/catalogue'
 
   let { data, form } = $props()
+
+  /**
+   * Makes the docket (`dockets.create`: a template, a copy or a file, with its initial access) and opens its schema,
+   * or drafts one from a description (`docket-drafts.create`) and opens the draft for review, as the server's page
+   * did. A refusal comes back with what was entered, to fix and send again.
+   */
+  useActions({
+    default: async (form) => {
+      const access = form.getAll('access_who').map((who, index) => ({ who: String(who), roleId: String(form.getAll('access_role')[index] ?? '') }))
+      const values = { name: text(form, 'name').trim(), slug: text(form, 'slug').trim().toLowerCase(), start: text(form, 'start') || 'template', template: text(form, 'template'), access }
+      const grants = access.filter((row) => row.who).map((row) => ({ who: row.who, role: row.roleId }))
+      const where = { acct: data.org.slug, space: data.space.slug }
+      try {
+        if (values.start === 'describe') {
+          const description = text(form, 'description').trim()
+          if (!description) return fail(400, { ...values, description, problem: 'Describe what the docket should keep track of.' })
+          try {
+            const draft = await call(fetch, 'docket-drafts.create', { params: where, body: { name: values.name, slug: values.slug, description, grants } })
+            return redirectTo(href('/o/[org]/workspaces/new/draft/[id]', { org: data.org.slug, id: draft.id }))
+          } catch (cause) {
+            if (cause instanceof ApiError && cause.status === 400) return fail(400, { ...values, description, problem: cause.message })
+            throw cause
+          }
+        }
+        let start: { template: string } | { copy_from: string } | { inline_yaml: string }
+        if (values.start === 'import') {
+          const file = form.get('file')
+          const yaml = file instanceof File && file.size > 0 ? await file.text() : text(form, 'yaml')
+          if (!yaml.trim()) return fail(400, { ...values, problem: 'Choose an entities.yaml file, or paste one.' })
+          start = { inline_yaml: yaml }
+        } else if (values.start === 'copy') {
+          const from = data.copyable.find((docket) => docket.id === text(form, 'copyFrom'))
+          if (!from) return fail(400, { ...values, problem: 'Choose the docket to copy.' })
+          start = { copy_from: from.slug }
+        } else {
+          if (!values.template) return fail(400, { ...values, problem: 'Choose a template.' })
+          start = { template: values.template }
+        }
+        const made = await call(fetch, 'dockets.create', { body: { space: data.space.slug, name: values.name, slug: values.slug, ...start, grants }, params: { acct: data.org.slug } })
+        return redirectTo(href('/o/[org]/w/[ws]/ontology', { org: data.org.slug, ws: made.slug }))
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status !== 401) {
+          const diagnostics = cause.message === 'That is not a docket ontology.' ? cause.issues.map((issue) => issue.message) : undefined
+          return fail(cause.status, { ...values, problem: cause.message, ...(diagnostics?.length ? { diagnostics } : {}) })
+        }
+        throw cause
+      }
+    },
+  })
 
   const initial = untrack(() => (form && 'start' in form ? form : null))
   let name = $state(initial?.name ?? '')
@@ -100,7 +150,7 @@
     <ul>
       {#each data.drafts as draft (draft.id)}
         <li>
-          <a href={resolve('/o/[org]/workspaces/new/draft/[id]', { org: data.org.slug, id: draft.id })}>{draft.name}</a>
+          <a href={href('/o/[org]/workspaces/new/draft/[id]', { org: data.org.slug, id: draft.id })}>{draft.name}</a>
           <span class="muted mono small">/w/{draft.slug}</span>
           <span class="muted small">drafted {draft.updatedAt.slice(0, 16).replace('T', ' ')}</span>
         </li>

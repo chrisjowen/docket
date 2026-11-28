@@ -12,7 +12,6 @@ import type { Runtime } from '$lib/server/runtime'
 
 let runtime: Runtime
 vi.mock('$lib/server/runtime', () => ({ getRuntime: () => runtime }))
-const newDocket = await import('./new/+page.server')
 const oldNewDocket = await import('../../workspaces/new/+server')
 const orgLayout = await import('../../+layout.server')
 
@@ -88,58 +87,13 @@ describe.skipIf(!TEST_PG_URL)('spaces', () => {
   })
   afterAll(() => org?.drop())
 
-  // Making spaces is New space's, which the web UI draws: ui-account.int.test.ts drives spaces.create.
-
-  it('New docket takes Create dockets on its space, puts the docket there, and gives its initial access as the creator', async () => {
-    const eng = await org.withOrg(({ tx }) => insertSpace(tx, { name: 'Engineering', slug: 'engineering', description: 'Platform and payments', createdBy: `user:${users.admin!.id}` }))
-    // Lead is Admin on Engineering alone.
-    await grant('lead', 'space', eng.id, 'admin')
-    const at = (space: string) => ['/s/' + space + '/new', { space }] as const
-    expect((await outcome(() => newDocket.load(event('lead', ...at('engineering')) as never))).status).toBe(200)
-    expect((await outcome(() => newDocket.load(event('lead', ...at('general')) as never))).status).toBe(403)
-    expect((await outcome(() => newDocket.load(event('writer', ...at('engineering')) as never))).status).toBe(403)
-    expect((await outcome(() => newDocket.load(event('writer', ...at('nowhere')) as never))).status).toBe(404)
-
-    // Lead may give what they hold on Engineering, to people and to everyone.
-    const loaded = (await outcome(() => newDocket.load(event('lead', ...at('engineering')) as never))).data as {
-      initialAccess: { gives: boolean; people: { id: string }[]; roles: { id: string }[] }
-    }
-    expect(loaded.initialAccess.gives).toBe(true)
-    expect(loaded.initialAccess.people.map((person) => person.id)).toContain('everyone')
-    expect(loaded.initialAccess.roles.map((role) => role.id)).toEqual(['reader', 'writer', 'admin'])
-
-    const made = await outcome(() =>
-      newDocket.actions.default!(
-        event('lead', ...at('engineering'), { name: 'Payments', slug: 'payments', start: 'template', template: 'sdlc', access_who: [users.carol!.id], access_role: ['reader'] }) as never,
-      ),
-    )
-    expect(made).toEqual({ status: 303, location: `/o/${slug}/w/payments/ontology` })
-    const payments = (await org.withOrg(({ tx }) => listWorkspaces(tx))).find((each) => each.slug === 'payments')!
-    expect(payments.spaceId).toBe(eng.id)
-    const given = await org.router.withPlatform((tx) => listGrants(tx, org.orgId, { place: docketPlace(payments.id) }))
-    expect(given.map((each) => [each.who, each.role.id])).toEqual([[{ kind: 'user', id: users.carol!.id }, 'reader']])
-
-    // A role on the space covers the docket; General's grants do not; the initial grant adds Carol.
-    expect((await caps('lead', 'payments')).length).toBe(12)
-    expect(await caps('writer', 'payments')).toEqual([])
-    expect(await caps('carol', 'payments')).toEqual(['read'])
-    // Everyone reads General, by default; the lead too.
-    expect(await caps('dana', 'handbook')).toEqual(['read'])
-
-    // Nobody gives initial access they do not hold, nor to someone not offered.
-    const refused = await outcome(() =>
-      newDocket.actions.default!(
-        event('lead', ...at('engineering'), { name: 'Incidents', slug: 'incidents', start: 'template', template: 'sdlc', access_who: ['not-a-member'], access_role: ['reader'] }) as never,
-      ),
-    )
-    expect(refused.data).toMatchObject({ status: 400, data: { problem: 'Choose who gets access, and a role you can give them here.' } })
-    expect((await org.withOrg(({ tx }) => listWorkspaces(tx))).some((each) => each.slug === 'incidents')).toBe(false)
-  })
-
-  // A space's Dockets and Users & system accounts tabs are the web UI's now: ui-account.int.test.ts drives them
-  // through the API.
+  // Making spaces (New space), New docket and a space's Dockets and Users & system accounts tabs are the web
+  // UI's now: ui-account.int.test.ts drives them through the API.
 
   it('lists spaces for the sidebar, and keeps the old New docket address', async () => {
+    // Lead is Admin on Engineering alone.
+    const eng = await org.withOrg(({ tx }) => insertSpace(tx, { name: 'Engineering', slug: 'engineering', description: null, createdBy: `user:${users.admin!.id}` }))
+    await grant('lead', 'space', eng.id, 'admin')
     const layout = (await outcome(() => orgLayout.load(event('lead', '') as never))).data as {
       spaces: { slug: string; create: boolean }[]
       dockets: { slug: string; spaceId: string; open: boolean }[]

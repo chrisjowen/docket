@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { audit } from '@docket/platform-audit'
 import { renameApiToken } from '@docket/platform-auth'
 import { listWorkspaces } from '@docket/platform-canonical-store'
 import { TemplateError, VersionNotFound, deleteOrgTemplate, saveOrgTemplate, updateOrgTemplate } from '@docket/platform-ontology-service'
@@ -6,6 +7,7 @@ import { describeServiceAccount } from '@docket/platform-tenancy'
 
 import { auditOverview } from '../audit-log'
 import { casebookOf } from '../casebook'
+import { describeDocket, newDocketView } from '../new-docket-page'
 import { placeNames, type PlaceNames } from '../grants'
 import { membersOverview } from '../members'
 import { readsDocket } from '../request'
@@ -13,7 +15,7 @@ import { spaceOfSlug, spaceOverview } from '../spaces'
 import { systemAccountDetail, systemAccountsOverview } from '../system-accounts'
 import { templatesOverview } from '../templates'
 import { ApiFailure, type AccountCaller } from './caller'
-import { account, inPlatform, inTenant, reading, refuse, type ApiCall, type Handler } from './context'
+import { account, auditFields, inPlatform, inTenant, reading, refuse, type ApiCall, type Handler } from './context'
 
 /**
  * What the account's own pages read (`@docket/api`'s accounts.ts), with the
@@ -77,6 +79,40 @@ export const ACCOUNT_HANDLERS: Record<string, Handler> = {
     const scope = await spaceOfSlug(await account(call), call.params.space ?? '')
     if (!scope) throw new ApiFailure('not_found', 'Not found.')
     return { body: await spaceOverview(scope) }
+  },
+
+  'dockets.new': async (call) => {
+    const scope = await spaceOfSlug(await account(call), call.params.space ?? '')
+    if (!scope) throw new ApiFailure('not_found', 'Not found.')
+    if (!scope.caps.has('create')) refuse(`You cannot add dockets to ${scope.space.name}.`)
+    return { body: await newDocketView(scope, call.caller.actor) }
+  },
+
+  'docket-drafts.create': async (call) => {
+    const scope = await spaceOfSlug(await account(call), call.params.space ?? '')
+    if (!scope) throw new ApiFailure('not_found', 'Not found.')
+    call.audit.orgId = scope.access.org.id
+    if (!scope.caps.has('create')) refuse(`You cannot add dockets to ${scope.space.name}.`)
+    const slug = String(call.body.slug).trim().toLowerCase()
+    const done = await describeDocket(
+      scope,
+      {
+        name: String(call.body.name).trim(),
+        slug,
+        description: String(call.body.description ?? ''),
+        grants: (call.body.grants as { who: string; role: string }[] | undefined) ?? [],
+        actor: call.caller.actor,
+        userId: call.caller.user.id,
+      },
+      async (tx, id) => {
+        call.audit.target = [`docket-draft:${id}`, `space:${scope.space.id}`]
+        call.audit.args = { slug, space: scope.space.slug }
+        await audit(tx, auditFields(call, 'ok'))
+        call.audit.written = true
+      },
+    )
+    if ('problem' in done) throw new ApiFailure('invalid_request', done.problem)
+    return { status: 201, body: done }
   },
 
   'templates.overview': async (call) => ({ body: await templatesOverview(await account(call)) }),

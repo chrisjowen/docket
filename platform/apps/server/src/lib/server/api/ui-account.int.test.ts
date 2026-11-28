@@ -226,6 +226,44 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
 
   // As the space pages' own test did for these two tabs (it drove their server, which is gone).
   describe("a space's pages", () => {
+    // As the space pages' own test did for New docket (it drove the page's server, which is gone).
+    it('New docket (dockets.new, dockets.create): Create dockets on the space, the docket put there, its initial access as the creator', async () => {
+      expect((await f.api(f.as('admin'), 'POST', f.acct('/spaces'), { name: 'Legal', slug: 'legal' })).status).toBe(201)
+      const legal = (await f.api(f.as('admin'), 'GET', f.acct('/spaces/legal'))).body.id as string
+      await f.member('legallead', null)
+      await f.org.db.admin.query('INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id) VALUES ($1, $2, $3, $4, $5, $6)', [
+        `g_${randomUUID()}`,
+        f.org.orgId,
+        f.ids.legallead,
+        'space',
+        legal,
+        'admin',
+      ])
+      const offered = await f.api(f.as('legallead'), 'GET', f.acct('/spaces/legal/new-docket'))
+      expect(offered.status).toBe(200)
+      f.conforms('dockets.new', offered.body)
+      expect(offered.body.initialAccess.gives).toBe(true)
+      expect(offered.body.initialAccess.people.map((person: Body) => person.id)).toContain('everyone')
+      expect(offered.body.initialAccess.roles.map((role: Body) => role.id)).toEqual(['reader', 'writer', 'admin'])
+      expect(offered.body.catalogue.length).toBeGreaterThan(0)
+      expect(await f.api(f.as('legallead'), 'GET', f.acct('/spaces/general/new-docket'))).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('writer'), 'GET', f.acct('/spaces/legal/new-docket'))).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('legallead'), 'GET', f.acct('/spaces/nowhere/new-docket'))).toMatchObject({ status: 404 })
+
+      const made = await f.api(f.as('legallead'), 'POST', f.acct('/dockets'), { space: 'legal', name: 'Contracts', slug: 'contracts', template: 'sdlc', grants: [{ who: f.ids.carol, role: 'reader' }] })
+      expect(made).toMatchObject({ status: 201, body: { slug: 'contracts', space: { slug: 'legal' } } })
+      expect((await f.api(f.as('carol'), 'GET', f.acct('/dockets/contracts'))).body.caps).toEqual(['read'])
+      // Nobody gives initial access to someone not in the account; nothing is made then.
+      expect((await f.api(f.as('legallead'), 'POST', f.acct('/dockets'), { space: 'legal', name: 'Leases', slug: 'leases', template: 'sdlc', grants: [{ who: 'not-a-member', role: 'reader' }] })).status).toBeGreaterThanOrEqual(400)
+      expect(await f.api(f.as('legallead'), 'GET', f.acct('/dockets/leases'))).toMatchObject({ status: 404 })
+      // A description needs words before any AI is asked.
+      expect(await f.api(f.as('legallead'), 'POST', f.acct('/spaces/legal/docket-drafts'), { name: 'Vets', slug: 'vets', description: ' ' })).toMatchObject({
+        status: 400,
+        body: { error_description: 'Describe what the docket should keep track of.' },
+      })
+      expect(await f.api(f.as('writer'), 'POST', f.acct('/spaces/legal/docket-drafts'), { name: 'Vets', slug: 'vets', description: 'Pets' })).toMatchObject({ status: 403 })
+    })
+
     it('spaces.create (New space): admins on the account make spaces; nobody else does', async () => {
       expect(await f.api(f.as('writer'), 'POST', f.acct('/spaces'), { name: 'Sneaky', slug: 'sneaky' })).toMatchObject({ status: 403 })
       expect(await f.api(f.as('lead'), 'POST', f.acct('/spaces'), { name: 'Sneaky', slug: 'sneaky' })).toMatchObject({ status: 403 })
@@ -266,6 +304,8 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       // A role on the space covers its dockets.
       expect((await f.api(f.as('spacelead'), 'POST', f.acct('/grants'), { who: f.ids.carol, place: 'space:engineering', role: 'writer' })).status).toBe(201)
       expect((await f.api(f.as('carol'), 'GET', f.acct('/dockets/payments'))).body.caps).toEqual(['read', 'write', 'propose'])
+      // A guest holding only main does not reach it.
+      expect(await f.api(f.as('guest'), 'GET', f.acct('/dockets/payments'))).toMatchObject({ status: 404 })
       const invited = await f.api(f.as('spacelead'), 'POST', f.acct('/invites'), { to: 'newcomer', role: 'reader', place: 'space:engineering' })
       expect(invited).toMatchObject({ status: 201, body: { to: 'newcomer', role: { name: 'Reader' }, place: { ref: 'space:engineering' } } })
 
