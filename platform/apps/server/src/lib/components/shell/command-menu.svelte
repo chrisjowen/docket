@@ -79,7 +79,7 @@
     }
     list.push(
       { group: 'Pages', label: 'Users', meta: '', href: href('/o/[org]/members', { org: org.slug }) },
-      { group: 'Pages', label: 'Your tokens & connections', meta: '', href: resolve('/o/[org]/tokens', { org: org.slug }) },
+      { group: 'Pages', label: 'Your tokens & connections', meta: '', href: href('/o/[org]/tokens', { org: org.slug }) },
       { group: 'Pages', label: 'Audit log', meta: '', href: resolve('/o/[org]/audit', { org: org.slug }) },
     )
     if (canAdminister) list.push({ group: 'Pages', label: 'Casebook settings', meta: '', href: resolve('/o/[org]/settings', { org: org.slug }) })

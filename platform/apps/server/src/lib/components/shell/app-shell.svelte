@@ -190,7 +190,7 @@
             </a>
           </li>
           <li>
-            <a href={resolve('/o/[org]/tokens', { org: org.slug })} aria-current={current(orgPath('/tokens'))}>
+            <a href={href('/o/[org]/tokens', { org: org.slug })} aria-current={current(orgPath('/tokens'))}>
               <KeyRound size={17} aria-hidden="true" /> Tokens & connections
             </a>
           </li>

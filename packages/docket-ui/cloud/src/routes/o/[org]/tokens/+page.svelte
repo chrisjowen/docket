@@ -2,11 +2,47 @@
 <script lang="ts">
   import { KeyRound, Pencil, Plug } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import NewToken from '$lib/components/credentials/new-token.svelte'
-  import TokenForm from '$lib/components/credentials/token-form.svelte'
+  import { fail, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import NewToken from '$platform/components/credentials/new-token.svelte'
+  import TokenForm from '$platform/components/credentials/token-form.svelte'
 
   let { data, form } = $props()
+  const account = () => data.org.slug
+
+  // The page's forms, as the server's page posted them: the me.tokens.* and me.connections.* operations.
+  useActions({
+    createToken: async (form) => {
+      const all = form.get('reach') === 'all'
+      const chosen = form.getAll('docket').map(String)
+      const dockets = data.reachable.filter((docket) => chosen.includes(docket.id)).map((docket) => docket.slug)
+      if (!all && dockets.length === 0) return fail(400, { problem: 'Choose at least one docket, or every docket.' })
+      const issued = await call(fetch, 'me.tokens.create', {
+        body: { account: account(), name: text(form, 'name'), days: Number(text(form, 'days') || data.defaultDays), read_only: form.get('readOnly') === 'on', dockets: all ? null : dockets },
+      })
+      return { flash: `Created ${issued.prefix}… It is shown once: copy it now.`, created: { token: issued.token, prefix: issued.prefix, expiresAt: issued.expires_at } }
+    },
+    renameToken: async (form) => {
+      const id = text(form, 'token')
+      await call(fetch, 'me.tokens.update', { params: { id }, body: { name: text(form, 'name') } })
+      return { flash: `Renamed ${data.tokens.find((token) => token.id === id)?.prefix ?? id}….` }
+    },
+    revokeToken: async (form) => {
+      const id = text(form, 'token')
+      await call(fetch, 'me.tokens.revoke', { params: { id } })
+      return { flash: `Revoked ${data.tokens.find((token) => token.id === id)?.prefix ?? id}… — the next call with this token will fail.` }
+    },
+    renameConnection: async (form) => {
+      const renamed = await call(fetch, 'me.connections.update', { params: { id: text(form, 'connection') }, body: { account: account(), name: text(form, 'name') } })
+      return { flash: `Renamed to ‘${renamed.name}’.` }
+    },
+    revokeConnection: async (form) => {
+      const id = text(form, 'connection')
+      await call(fetch, 'me.connections.revoke', { params: { id }, query: { account: account() } })
+      return { flash: `Revoked ‘${data.connections.find((connection) => connection.id === id)?.name ?? id}’ — the next call through this connection will fail.` }
+    },
+  })
 
   const day = (value: string | null) => (value ? value.slice(0, 10) : '—')
   const when = (value: string | null) => (value ? value.replace('T', ' ').slice(0, 16) : 'Never')
