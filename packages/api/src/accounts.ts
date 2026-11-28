@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { acct, op, withAcct } from './define.js'
+import { acct, op, SESSION, withAcct } from './define.js'
 
 /**
  * The account's own pages - its users, settings, roles, system accounts,
@@ -217,6 +217,7 @@ export const ACCOUNT_OPERATIONS = [
     tag: 'Users',
     summary: 'The Users page: the people of the account with their grants, the invites you may manage, and where you may invite to.',
     params: acct,
+    auth: SESSION,
     needs: { capability: 'member', on: 'account', text: 'A member who is not a guest; invites and emails where you manage access' },
     response: MembersOverview,
     status: 200,
@@ -411,6 +412,7 @@ export const ACCOUNT_OPERATIONS = [
     tag: 'Oversight',
     summary: "The audit log page: everyone's entries and the chain's verdict for whoever sees audit on the account, your own otherwise.",
     params: acct,
+    auth: SESSION,
     query: z.object({ request: z.string().max(100).optional() }),
     needs: { capability: 'read', on: 'anywhere', text: 'Read somewhere in the account; See audit and usage on it for everyone’s' },
     response: AuditOverview,

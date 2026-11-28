@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { acct, op, withAcct } from './define.js'
+import { acct, op, SESSION, withAcct } from './define.js'
 
 /**
  * Ask - the casebook's and a docket's Chat tab: a member's questions to the
@@ -50,6 +50,7 @@ export const ASK_OPERATIONS = [
     tag: 'Ask',
     summary: 'The Ask page: the dockets you may ask, your chats and one in full, or the direct search over the chosen dockets.',
     params: acct,
+    auth: SESSION,
     query: z.object({
       docket: z.string().max(40).optional().describe("A docket's Chat tab: asks it alone"),
       chat: z.string().max(80).optional(),

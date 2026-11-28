@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 
 import { aiCaps } from '@docket/platform-ai'
 import { hashContent, insertWorkspace, recordQueryTrace } from '@docket/platform-canonical-store'
@@ -137,21 +137,56 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket settings over /api/v1", () =>
     expect(page.body.canRecheck).toBe(false)
     expect((await f.api(f.as('outsider'), 'GET', docket('/sync/status'))).status).toBe(404)
     expect((await f.api(null, 'GET', docket('/sync/status'))).status).toBe(401)
-    for (const name of ['admin', 'writer']) expect((await f.api(f.as(name), 'POST', docket('/sync/recheck'))).status, name).toBe(403)
+    for (const name of ['admin', 'writer', 'guest']) {
+      expect((await f.api(f.as(name), 'POST', docket('/sync/recheck'))).status, name).toBe(403)
+      expect((await f.api(f.as('owner'), 'GET', docket('/sync/status'))).body.outbox.recheckPending, name).toBe(false)
+    }
     expect((await f.api(f.as('owner'), 'POST', docket('/sync/recheck'))).status).toBe(204)
     expect((await f.api(f.as('owner'), 'GET', docket('/sync/status'))).body.outbox.recheckPending).toBe(true)
     const audited = await f.org.withOrg(({ tx }) => tx.query("SELECT outcome FROM audit_event WHERE action = 'api.dockets.sync.recheck' ORDER BY seq"))
-    expect(audited.rows.map((row) => row.outcome)).toEqual(['denied', 'denied', 'ok'])
+    expect(audited.rows.map((row) => row.outcome)).toEqual(['denied', 'denied', 'denied', 'ok'])
   })
 
-  it('keeps a docket whose credentials cannot be revoked, so no grant outlives it; deletes it once they can', async () => {
-    await f.org.withOrg(({ tx }) => insertWorkspace(tx, { name: 'Doomed', slug: 'doomed', createdBy: f.org.userId }))
+  it('keeps a docket whose credentials cannot be revoked, so no grant outlives it; deletes it with its grants and webhook routes once they can', async () => {
+    const doomed = await f.org.withOrg(({ tx }) => insertWorkspace(tx, { name: 'Doomed', slug: 'doomed', createdBy: f.org.userId }))
+    // An MCP client's grant on its address, and a repo it syncs with the webhook route GitHub's pushes take.
+    const resource = `https://docket.example/mcp/${f.slug()}/doomed`
+    const grantId = randomUUID()
+    const connectionId = `c${randomUUID().replace(/-/g, '').slice(0, 20)}`
+    const installationId = randomInt(1, 2 ** 31)
+    await f.org.db.admin.query(
+      `INSERT INTO platform.oauth_store (model, id_hash, payload, grant_id, account_id, client_id, resource, expires_at)
+       VALUES ('Grant', $1, '{}', $2, $3, 'client', $4, now() + interval '1 day')`,
+      [randomUUID(), grantId, f.org.userId, resource],
+    )
+    await f.org.db.admin.query(
+      `INSERT INTO platform.github_installations (installation_id, org_id, account_login, account_type, linked_by) VALUES ($1, $2, 'acme', 'Organization', $3)`,
+      [installationId, f.org.orgId, f.org.userId],
+    )
+    await f.org.withOrg(({ tx }) =>
+      tx.query(
+        `INSERT INTO repo_connections (id, workspace_id, installation_id, repo_id, repo_full_name, branch, path, created_by)
+         VALUES ($1, $2, $3, 2, 'acme/doomed', 'main', '.docket/', $4)`,
+        [connectionId, doomed.id, installationId, f.org.userId],
+      ),
+    )
+    await f.org.db.admin.query(
+      `INSERT INTO platform.repo_routes (connection_id, org_id, installation_id, repo_id, repo_full_name, branch) VALUES ($1, $2, $3, 2, 'acme/doomed', 'main')`,
+      [connectionId, f.org.orgId, installationId],
+    )
+    const grants = async () => (await f.org.db.admin.query('SELECT 1 FROM platform.oauth_store WHERE grant_id = $1', [grantId])).rowCount
+    const routes = async () => (await f.org.db.admin.query('SELECT 1 FROM platform.repo_routes WHERE connection_id = $1', [connectionId])).rowCount
+
     revokeFails = true
     expect((await f.api(f.as('owner'), 'DELETE', docket('', 'doomed'))).status).toBe(500)
     expect((await f.api(f.as('owner'), 'GET', docket('', 'doomed'))).status).toBe(200)
+    expect(await grants()).toBe(1)
+    expect(await routes()).toBe(1)
     revokeFails = false
     expect((await f.api(f.as('writer'), 'DELETE', docket('', 'doomed'))).status).toBe(403)
     expect((await f.api(f.as('owner'), 'DELETE', docket('', 'doomed'))).status).toBe(204)
     expect((await f.api(f.as('owner'), 'GET', docket('', 'doomed'))).status).toBe(404)
+    expect(await grants()).toBe(0)
+    expect(await routes()).toBe(0)
   })
 })

@@ -7,6 +7,7 @@ import { joinWaitlistWithGitHub, upsertGitHubUser } from '@docket/platform-tenan
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { memoryMailer } from '../mail'
 import type { Runtime } from '../runtime'
 import { uiFixture, type Body, type UiFixture } from './ui-harness'
 
@@ -72,8 +73,29 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(f.as('guest'), 'GET', f.acct('/members/overview'))).toMatchObject({ status: 404 })
       expect(await f.api(f.as('outsider'), 'GET', f.acct('/members/overview'))).toMatchObject({ status: 404 })
       expect(await f.api(null, 'GET', f.acct('/members/overview'))).toMatchObject({ status: 401 })
-      const writer = await f.api(f.bearer('writer'), 'GET', f.acct('/members/overview'))
+      const writer = await f.api(f.as('writer'), 'GET', f.acct('/members/overview'))
       expect(writer).toMatchObject({ status: 200, body: { manage: false, invites: [], invitePlaces: [] } })
+      // The Users page is the browser's: never a token or connection, one limited to some dockets least of all.
+      for (const token of ['writer', 'writerMain', 'writerOAuth', 'admin']) {
+        expect(await f.api(f.bearer(token), 'GET', f.acct('/members/overview')), token).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      }
+    })
+
+    it("never shows the address on file of someone invited by GitHub login, and shows an invite's own address", async () => {
+      runtime.mailer = memoryMailer()
+      const login = `onfile${f.org.orgId.slice(0, 6)}`
+      const secret = `${login}@private.example`
+      await f.org.router.withPlatform((tx) => upsertGitHubUser(tx, { id: 6_000_101, login, name: null, avatarUrl: null, emails: [secret] }))
+      const byLogin = await f.api(f.as('lead'), 'POST', f.acct('/invites'), { to: login, role: 'reader', place: 'docket:main' })
+      expect(byLogin).toMatchObject({ status: 201, body: { emailed: true, emailed_to: null } })
+      expect(await f.api(f.as('lead'), 'POST', f.acct('/invites'), { to: 'shown@example.com', role: 'reader', place: 'docket:main' })).toMatchObject({ status: 201 })
+
+      for (const name of ['lead', 'owner']) {
+        const page = await f.api(f.as(name), 'GET', f.acct('/members/overview'))
+        expect(JSON.stringify(page.body), name).not.toContain(secret)
+        expect(page.body.invites.find((invite: Body) => invite.githubLogin === login), name).toMatchObject({ emailed: true, emailedTo: null })
+        expect(page.body.invites.find((invite: Body) => invite.email === 'shown@example.com'), name).toMatchObject({ emailed: true, emailedTo: 'shown@example.com' })
+      }
     })
   })
 
@@ -189,6 +211,10 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(f.as('guest'), 'GET', f.acct('/ask?docket=other'))).toMatchObject({ status: 404 })
       expect(await f.api(f.as('writer'), 'GET', f.acct('/ask?chat=00000000-0000-0000-0000-000000000000'))).toMatchObject({ status: 404 })
       expect(await f.api(f.as('nobody'), 'GET', f.acct('/ask'))).toMatchObject({ status: 403 })
+      // A member's chats are theirs in their browser: never read by a token or connection, one limited to some dockets least of all.
+      for (const token of ['writer', 'writerMain', 'writerOAuth']) {
+        expect(await f.api(f.bearer(token), 'GET', f.acct('/ask')), token).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      }
     })
 
     it('chats.ask: a stream from your own session, saying why there is no answer', async () => {
@@ -218,7 +244,7 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(listed.body.invites).toEqual([expect.objectContaining({ id: made.body.id, account: { name: expect.any(String), slug: f.slug() }, role: 'Writer' })])
       // Never by a token, and never someone else's.
       expect((await f.api(f.bearer('admin'), 'GET', '/api/v1/me/invites')).status).toBe(403)
-      expect((await f.api(f.as('writer'), 'POST', `/api/v1/me/invites/${made.body.id}/accept`)).status).toBeGreaterThanOrEqual(400)
+      expect(await f.api(f.as('writer'), 'POST', `/api/v1/me/invites/${made.body.id}/accept`)).toMatchObject({ status: 404, body: { error: 'not_found' } })
       const joined = await f.api(f.as('joiner'), 'POST', `/api/v1/me/invites/${made.body.id}/accept`)
       expect(joined).toMatchObject({ status: 200, body: { account: f.slug(), landing: `/a/${f.slug()}` } })
       expect((await f.api(f.as('joiner'), 'GET', '/api/v1/me/invites')).body.invites).toEqual([])
@@ -271,6 +297,10 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       // Whoever reads nothing in the account is refused; an outsider is not told it exists.
       expect(await f.api(f.as('nobody'), 'GET', f.acct('/audit/overview'))).toMatchObject({ status: 403 })
       expect(await f.api(f.as('outsider'), 'GET', f.acct('/audit/overview'))).toMatchObject({ status: 404 })
+      // The audit log page is the browser's: never a token or connection.
+      for (const token of ['writer', 'writerMain', 'writerOAuth', 'admin']) {
+        expect(await f.api(f.bearer(token), 'GET', f.acct('/audit/overview')), token).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      }
     })
   })
 
