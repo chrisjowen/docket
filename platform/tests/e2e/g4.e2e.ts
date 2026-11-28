@@ -220,12 +220,11 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   await page.getByRole('button', { name: 'Save draft' }).click()
   await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible()
 
-  // Around the UI: the server refuses the publish.
+  // Around the UI: the API refuses the publish.
   const draft = new URL(page.url()).searchParams.get('draft') ?? ''
-  const refused = await page.request.post(`/o/${slug}/w/roles/ontology?/publish`, {
-    form: { csrf: await page.locator('input[name="csrf"]').first().inputValue(), draft, expectedHead: '1' },
-    headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
-    maxRedirects: 0,
+  const refused = await page.request.post(`/api/v1/accounts/${slug}/dockets/roles/ontology/drafts/${draft}/publish`, {
+    data: { expected_head: 1 },
+    headers: { 'x-csrf-token': await page.locator('input[name="csrf"]').first().inputValue() },
   })
   expect(refused.status()).toBe(403)
 
