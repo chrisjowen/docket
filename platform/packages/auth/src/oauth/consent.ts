@@ -5,7 +5,7 @@ import type Provider from 'oidc-provider'
 
 import { SCOPES, parseScopeString, type Scope } from '../scopes.js'
 import { isLocalRedirect, isMetadataClientId, redirectHost } from './cimd.js'
-import { CLI_CLIENT_ID } from './provider.js'
+import { CLI_CLIENT_ID, consentCookieName } from './provider.js'
 
 /**
  * The consent step of the MCP OAuth flow (§8.2 step 4). The authorization
@@ -15,26 +15,25 @@ import { CLI_CLIENT_ID } from './provider.js'
  * names it, picks the dockets it reaches and whether it only reads.
  */
 
-/** The interaction cookie `oidc-provider` sets for `/oauth/consent/{uid}`, and its signature cookie. */
-export const INTERACTION_COOKIE = '_interaction'
-
 /**
- * Whether this browser started the interaction: it holds the provider's
- * signed `_interaction` cookie naming `uid` (Keygrip's HMAC-SHA1, as Koa signs
- * cookies). A link to someone else's consent page shows nothing.
+ * Whether this browser started the interaction: it holds the signed consent
+ * cookie the provider set for `uid` when the interaction started
+ * (`consentCookieName`; Keygrip's HMAC-SHA1, as Koa signs cookies). A link to
+ * someone else's consent page shows nothing.
  */
 export function interactionCookieValid(
   cookies: { get(name: string): string | undefined },
   uid: string,
   keys: readonly string[],
 ): boolean {
-  const value = cookies.get(INTERACTION_COOKIE)
-  const signature = cookies.get(`${INTERACTION_COOKIE}.sig`)
-  if (value !== uid || !signature) return false
+  const name = consentCookieName(uid)
+  const value = cookies.get(name)
+  const signature = cookies.get(`${name}.sig`)
+  if (!uid || value !== uid || !signature) return false
   const given = Buffer.from(signature)
   return keys.some((key) => {
     const expected = Buffer.from(
-      createHmac('sha1', key).update(`${INTERACTION_COOKIE}=${value}`).digest('base64').replace(/\/|\+|=/g, (c) => ({ '/': '_', '+': '-', '=': '' })[c] ?? ''),
+      createHmac('sha1', key).update(`${name}=${value}`).digest('base64').replace(/\/|\+|=/g, (c) => ({ '/': '_', '+': '-', '=': '' })[c] ?? ''),
     )
     return expected.length === given.length && timingSafeEqual(expected, given)
   })

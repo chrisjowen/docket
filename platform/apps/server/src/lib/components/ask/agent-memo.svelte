@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Renderer } from '@openuidev/svelte-lang'
 
   import { resolveRef, sourceKey } from '$lib/ask/agent'
   import type { AgentAnswer, AnswerSource } from '$lib/ask/model'
   import { typeCode } from '$lib/docket'
+  import { href } from '$lib/href'
 
   import { setAnswerContext } from './answer/context'
   import { answerLibrary } from './answer/library'
@@ -70,7 +70,7 @@
       class="src"
       class:uncited={no === null}
       class:on={lit === sourceKey(source)}
-      href="{resolve('/a/[acct]/d/[docket]/graph', { acct: org, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
+      href="{href('/a/[acct]/d/[docket]/graph', { acct: org, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
       onmouseenter={() => (lit = sourceKey(source))}
       onmouseleave={() => (lit = null)}
       onfocus={() => (lit = sourceKey(source))}

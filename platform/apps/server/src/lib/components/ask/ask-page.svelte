@@ -2,7 +2,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { ArrowRight, Check, ChevronDown, History, Plus, Trash2 } from '@lucide/svelte'
   import { tick } from 'svelte'
@@ -14,7 +13,7 @@
   import CardGraph, { type CardLink, type CardNode } from '$lib/components/graph/card-graph.svelte'
   import Csrf from '$lib/components/csrf.svelte'
   import DocketMark from '$lib/components/shell/docket-mark.svelte'
-  import { handoff } from '$lib/ask/handoff.svelte'
+  import { clearHandoff, handedOff, handoff } from '$lib/ask/handoff.svelte'
   import {
     colourIn,
     isAgentAnswer,
@@ -30,19 +29,22 @@
   import { ASK_SCOPE_COOKIE, remember, scopeKind, scopeLabel } from '$lib/ask/scope'
   import { typeCode } from '$lib/docket'
   import { layoutCards } from '$lib/graph/cards'
+  import { href } from '$lib/href'
 
-  import type { ActionData, PageData } from '../../../routes/a/[acct]/ask/$types'
+  import type { AskView } from '$lib/server/ask-page'
 
   /**
    * The Ask page, shared by the casebook's Ask and a docket's Chat tab: the
    * conversation, its saved chats, and the scope chip choosing the dockets
    * asked. On a Chat tab (`data.docket`) the scope is that docket alone.
    */
-  let { data, form }: { data: PageData; form: ActionData } = $props()
+  /** The page's data: the Ask view (`chats.overview`) and the account's, from its layouts. */
+  type AskData = AskView & { org: { slug: string; name: string }; csrf: string | null }
+  let { data, form }: { data: AskData; form: { problem?: string; question?: string } | null | undefined } = $props()
 
   /** This page's address: the docket's Chat tab, or the casebook's Ask. */
   const base = $derived(
-    data.docket ? resolve('/a/[acct]/d/[docket]/ask', { acct: data.org.slug, docket: data.docket.slug }) : resolve('/a/[acct]/ask', { acct: data.org.slug }),
+    data.docket ? href('/a/[acct]/d/[docket]/ask', { acct: data.org.slug, docket: data.docket.slug }) : href('/a/[acct]/ask', { acct: data.org.slug }),
   )
 
   const me = $derived((page.data.user as { login: string; name: string | null } | null) ?? null)
@@ -172,12 +174,17 @@
       pending = null
     }
     try {
-      const response = await fetch(resolve('/a/[acct]/ask/stream', { acct: data.org.slug }), {
+      // `chats.ask`: the answer streamed, one JSON object a line.
+      const chat = String(form.get('chat') ?? '')
+      const response = await fetch(`/api/v1/accounts/${encodeURIComponent(data.org.slug)}/ask`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-csrf-token': data.csrf ?? '' },
-        body: JSON.stringify({ question: text, chat: form.get('chat') ?? '', ws: form.getAll('ws') }),
+        body: JSON.stringify({ question: text, ...(chat ? { chat } : {}), ws: form.getAll('ws').map(String) }),
       })
-      if (!response.ok || !response.body) return finish((await response.text()) || 'The question could not be asked just now.')
+      if (!response.ok || !response.body) {
+        const refused = (await response.json().catch(() => null)) as { error_description?: string } | null
+        return finish(refused?.error_description ?? 'The question could not be asked just now.')
+      }
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       let buffered = ''
       for (;;) {
@@ -214,9 +221,10 @@
 
   // The command menu's "Ask: …" lands here with the question to send.
   $effect(() => {
-    const question = handoff.question
+    void handoff.question
+    const question = handedOff()
     if (question === null || data.mode !== 'chat' || !composer) return
-    handoff.question = null
+    clearHandoff()
     void send(question)
   })
 
@@ -318,7 +326,7 @@
     <div class="scope" data-testid="scope" data-kind="one">
       <input type="hidden" name="ws" value={data.docket.slug} />
       <span class="scope-chip fixed">asking <b>{data.docket.name}</b> only</span>
-      <a class="widen" href="{resolve('/a/[acct]/ask', { acct: data.org.slug })}?ws={encodeURIComponent(data.docket.slug)}" data-testid="widen">Chat across dockets</a>
+      <a class="widen" href="{href('/a/[acct]/ask', { acct: data.org.slug })}?ws={encodeURIComponent(data.docket.slug)}" data-testid="widen">Chat across dockets</a>
     </div>
   {:else}
     <details class="scope" data-testid="scope" data-kind={kind} bind:open={picking} bind:this={picker}>
@@ -390,7 +398,7 @@
       <b>{pickedNode.node.title}</b>
       <span class="mono muted">{pickedNode.node.id}</span>
       <span class="muted">{pickedNode.match ? 'matches the search' : 'linked to a match'} · {pickedNode.workspace.name}</span>
-      <a href="{resolve('/a/[acct]/d/[docket]/graph', { acct: data.org.slug, docket: pickedNode.workspace.slug })}?focus={encodeURIComponent(pickedNode.node.id)}"
+      <a href="{href('/a/[acct]/d/[docket]/graph', { acct: data.org.slug, docket: pickedNode.workspace.slug })}?focus={encodeURIComponent(pickedNode.node.id)}"
         >Open the case file <ArrowRight size={13} aria-hidden="true" /></a
       >
     </p>
@@ -651,7 +659,7 @@
                   class:lit={lit === `${source.workspace}/${source.id}`}
                   class:dim={lit !== null && lit !== `${source.workspace}/${source.id}`}
                   style="--c: {colourOf(source.workspace, source.type)}"
-                  href="{resolve('/a/[acct]/d/[docket]/graph', { acct: data.org.slug, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
+                  href="{href('/a/[acct]/d/[docket]/graph', { acct: data.org.slug, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
                   onmouseenter={() => (lit = `${source.workspace}/${source.id}`)}
                   onmouseleave={() => (lit = null)}
                 >

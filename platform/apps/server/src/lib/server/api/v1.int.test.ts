@@ -10,7 +10,7 @@ import { postgresProvisioner } from '@docket/platform-provisioner'
 import { upsertGitHubUser } from '@docket/platform-tenancy'
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
 import type { RequestEvent } from '@sveltejs/kit'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { logMailer, memoryMailer } from '../mail'
 import { rateLimiter as addressLimiter } from '../rate-limit'
@@ -19,6 +19,9 @@ import type { Runtime } from '../runtime'
 let runtime: Runtime
 const mailer = memoryMailer()
 vi.mock('../runtime', () => ({ getRuntime: () => runtime, initRuntime: () => undefined, RuntimeUnavailable: class extends Error {} }))
+// The process's own environment, with each test free to set the API's limit overrides.
+const env: Record<string, string | undefined> = { ...process.env, DOCKET_API_PER_MINUTE: undefined, DOCKET_API_SESSION_PER_MINUTE: undefined }
+vi.mock('$env/dynamic/private', () => ({ env }))
 const { handle } = await import('../../../hooks.server')
 const { handleApiV1 } = await import('./v1')
 
@@ -166,6 +169,60 @@ describe.skipIf(!TEST_PG_URL)('the /api/v1 contract, by browser session and by b
     const account = await api(asToken('writer'), 'GET', `/api/v1/accounts/${slug()}`)
     conforms('accounts.get', account.body)
     expect(account.body).toMatchObject({ caps: ['read', 'write', 'propose'], mcp_url: `https://docket.example/mcp/${slug()}` })
+  })
+
+  describe('rate limits', () => {
+    afterEach(() => {
+      env.DOCKET_API_PER_MINUTE = undefined
+      env.DOCKET_API_SESSION_PER_MINUTE = undefined
+    })
+
+    /** How many of `count` back-to-back calls (with the clock stopped) answer before the first refusal, and that refusal. */
+    async function burst(as: Credential, count: number) {
+      for (let n = 1; n <= count; n++) {
+        const answer = await api(as, 'GET', '/api/v1/me')
+        if (answer.status !== 200) return { answered: n - 1, refusal: answer }
+      }
+      return { answered: count, refusal: null }
+    }
+
+    // The limits are the product's decision: 240 calls a minute per token or connection, and a separate, larger
+    // 1200 a minute for a person's own browser session, whose every page loads through the API.
+    it("lets a browser session browse past a token's limit, in a bucket apart from its tokens'", async () => {
+      expect(await burst(asSession('reader'), 300)).toEqual({ answered: 300, refusal: null })
+      // The same person's token still has its whole minute.
+      const { answered, refusal } = await burst(asToken('reader'), 241)
+      expect(answered).toBe(240)
+      expect(refusal?.status).toBe(429)
+      expect(refusal?.body).toMatchObject({ error: 'rate_limited' })
+      expect(refusal?.body?.error_description).toContain('at most 240 calls a minute')
+      expect(Number(refusal?.headers.get('retry-after'))).toBeGreaterThan(0)
+    }, 60_000)
+
+    it('limits a browser session too, at 1200 calls a minute', async () => {
+      const { answered, refusal } = await burst(asSession('writer'), 1201)
+      expect(answered).toBe(1200)
+      expect(refusal?.status).toBe(429)
+      expect(refusal?.body?.error_description).toContain('at most 1200 calls a minute')
+      expect(Number(refusal?.headers.get('retry-after'))).toBeGreaterThan(0)
+    }, 60_000)
+
+    it('takes a positive whole override, and keeps the default for one that is not a number or not positive', async () => {
+      env.DOCKET_API_PER_MINUTE = '3'
+      env.DOCKET_API_SESSION_PER_MINUTE = '5'
+      expect((await burst(asToken('admin'), 4)).answered).toBe(3)
+      expect((await burst(asSession('admin'), 6)).answered).toBe(5)
+      env.DOCKET_API_PER_MINUTE = 'lots'
+      env.DOCKET_API_SESSION_PER_MINUTE = '-5'
+      const token = await burst(asToken('guest'), 241)
+      expect(token.answered).toBe(240)
+      expect(token.refusal?.status).toBe(429)
+      expect((await burst(asSession('guest'), 300)).answered).toBe(300)
+      env.DOCKET_API_PER_MINUTE = '0'
+      env.DOCKET_API_SESSION_PER_MINUTE = ''
+      expect((await burst(asToken('engAdmin'), 241)).answered).toBe(240)
+      expect((await burst(asSession('engAdmin'), 300)).answered).toBe(300)
+    }, 60_000)
   })
 
   it('asks for credentials, and refuses an unknown token', async () => {

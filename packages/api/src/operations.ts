@@ -31,6 +31,19 @@ import {
   Usage,
   type ApiErrorCode,
 } from './schemas.js'
+import { acct, AUTH_ERRORS, caps, CREDENTIALS, name, op, SESSION, withAcct, type Credential } from './define.js'
+import { ACCOUNT_OPERATIONS } from './accounts.js'
+import { ASK_OPERATIONS } from './ask.js'
+import { AUTH_OPERATIONS } from './auth.js'
+import { CONSENT_OPERATIONS } from './consent.js'
+import { JOINING_OPERATIONS } from './joining.js'
+import { SIGNUP_OPERATIONS } from './signup.js'
+import { REPO_OPERATIONS } from './repos.js'
+import { SETTINGS_PAGE_OPERATIONS } from './settings-pages.js'
+import { DOCKET_OPERATIONS } from './dockets.js'
+import { ONTOLOGY_OPERATIONS } from './ontology.js'
+
+export { CREDENTIALS, type Credential }
 
 /**
  * Every `/api/v1` operation (tenancy v2 §3.5; open-source plan §1): the one
@@ -50,7 +63,7 @@ import {
  * Every `/api/v1` answer carries it (`X-Docket-Api-Version`), as does the OpenAPI document; a client built for
  * another major, or a newer minor, says so rather than call what is not there.
  */
-export const API_VERSION = '1.3'
+export const API_VERSION = '1.4'
 
 /** Whether a client built for API `wanted` can use a server answering `served`: the same major, and no newer minor. */
 export function compatible(wanted: string, served: string): boolean {
@@ -59,18 +72,12 @@ export function compatible(wanted: string, served: string): boolean {
   return wantMajor === haveMajor && (wantMinor ?? 0) <= (haveMinor ?? 0)
 }
 
-/** How a call may authenticate: a browser session cookie, an API token, or an OAuth access token from a named connection. */
-export type Credential = 'session' | 'token' | 'oauth'
-export const CREDENTIALS: readonly Credential[] = ['session', 'token', 'oauth']
-const ANY: readonly Credential[] = CREDENTIALS
-const SESSION: readonly Credential[] = ['session']
-
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** What a call needs, as data and as words. */
 export interface Needs {
-  /** A capability, held on `on`; or being signed in, a member, an owner, or on the beta list. */
-  capability: Capability | 'signed-in' | 'member' | 'owner' | 'allowlisted' | 'operator'
+  /** A capability, held on `on`; or nothing (anyone, no credential), being signed in, a member, an owner, or on the beta list. */
+  capability: Capability | 'anyone' | 'signed-in' | 'member' | 'owner' | 'allowlisted' | 'operator'
   /** Where it must be held: the account, the place the call names, a space, a docket, or a place a system account reaches. */
   on?: 'account' | 'place' | 'space' | 'docket' | 'system-account' | 'anywhere'
   text: string
@@ -96,19 +103,11 @@ export interface Operation {
   status: 200 | 201 | 204
   errors: readonly ApiErrorCode[]
   /** For a streamed answer: its content type and each event's shape. */
-  stream?: { contentType: 'text/event-stream'; event: z.ZodType }
+  stream?: { contentType: 'text/event-stream' | 'application/x-ndjson'; event: z.ZodType }
   /** The opt-in MCP management tool that makes the same call, at the account's MCP address. */
   mcpTool?: string
 }
 
-const AUTH_ERRORS = ['unauthenticated', 'invalid_token', 'rate_limited', 'server_error'] as const satisfies readonly ApiErrorCode[]
-const READ_ERRORS = [...AUTH_ERRORS, 'not_found'] as const
-const WRITE_ERRORS = [...READ_ERRORS, 'invalid_request', 'csrf', 'forbidden', 'read_only', 'conflict'] as const
-
-const acct = z.object({ acct: SLUG })
-const withAcct = <T extends z.ZodRawShape>(shape: T) => acct.extend(shape)
-const name = z.string().trim().min(1).max(80)
-const caps = z.array(Capability).max(12)
 const tokenInput = {
   name: z.string().max(80).optional().describe('What it is for: "CI", "laptop"'),
   days: z.number().int().min(1).max(365).optional().describe('Days until it expires: at most 90 for a personal token, 365 for a system account'),
@@ -146,14 +145,6 @@ const docketSettingsBody = z
     .describe("The cognee projection: on or off (where it runs), its search floor, and cognify's monthly AI limit (at most the account's cap)"),
 })
   .strict()
-
-type Definition = Omit<Operation, 'readOnly' | 'errors' | 'auth'> & { auth?: readonly Credential[]; errors?: readonly ApiErrorCode[] }
-
-/** An operation: GETs are read-only and answer the read errors; anything else may also be refused or invalid. */
-function op<const D extends Definition>(definition: D): D & Pick<Operation, 'readOnly' | 'errors' | 'auth'> {
-  const readOnly = definition.method === 'GET'
-  return { auth: ANY, errors: readOnly ? READ_ERRORS : WRITE_ERRORS, readOnly, ...definition }
-}
 
 export const OPERATIONS = [
   // --- Who you are -------------------------------------------------------------
@@ -285,6 +276,52 @@ export const OPERATIONS = [
     status: 200,
   }),
 
+  op({
+    id: 'operator.waitlist.list',
+    method: 'GET',
+    path: '/api/v1/operator/waitlist',
+    tag: 'Operator',
+    summary: 'The beta waitlist: who asked to join, from which team, and whether they were let in.',
+    auth: SESSION,
+    query: z.object({ status: z.enum(['waiting', 'invited', 'all']).optional().describe('Default: waiting') }),
+    needs: { capability: 'operator', text: 'A platform operator (DOCKET_PLATFORM_ADMINS), in their own browser session' },
+    response: z.object({
+      filter: z.enum(['waiting', 'invited', 'all']),
+      /** How many are waiting, whatever the filter. */
+      waiting: z.number().int(),
+      platform: z.object({ live: z.number().int(), max: z.number().int() }),
+      entries: z.array(
+        z.object({
+          id: z.string(),
+          via: z.string(),
+          email: z.string().nullable(),
+          team_name: z.string().nullable(),
+          team_size: z.string().nullable(),
+          github_login: z.string().nullable(),
+          github_verified: z.boolean(),
+          note: z.string().nullable(),
+          status: z.string(),
+          allowlisted: z.boolean(),
+          created_at: z.iso.datetime({ offset: true }),
+          invited_at: z.iso.datetime({ offset: true }).nullable(),
+          invited_by: z.string().nullable(),
+        }),
+      ),
+    }),
+    status: 200,
+  }),
+  op({
+    id: 'operator.waitlist.invite',
+    method: 'POST',
+    path: '/api/v1/operator/waitlist/{id}/invite',
+    tag: 'Operator',
+    summary: "Lets a waitlist entry into the beta through the beta's own invite: its verified GitHub account joins the allowlist.",
+    auth: SESSION,
+    params: z.object({ id: z.string().min(1).max(100) }),
+    needs: { capability: 'operator', text: 'A platform operator (DOCKET_PLATFORM_ADMINS), in their own browser session' },
+    response: z.object({ who: z.string(), github_login: z.string().nullable() }),
+    status: 200,
+  }),
   // --- Accounts ----------------------------------------------------------------
   op({
     id: 'accounts.list',
@@ -809,7 +846,13 @@ export const OPERATIONS = [
     params: withAcct({ docket: SLUG }),
     body: docketSettingsBody,
     needs: { capability: 'settings', on: 'docket', text: 'Change settings on the docket; Change settings on the account, for enrichment (as in the app)' },
-    response: PlaceSettings,
+    response: PlaceSettings.extend({
+      published: z
+        .object({ number: z.number().int(), added: z.array(z.string()) })
+        .nullable()
+        .optional()
+        .describe('What turning enrichment on published onto the ontology first, when the head lacked it: the new version and what it added'),
+    }),
     status: 200,
     mcpTool: 'admin_update_settings',
   }),
@@ -930,6 +973,18 @@ export const OPERATIONS = [
     status: 200,
     mcpTool: 'admin_usage',
   }),
+
+  // --- Inside a docket: its overview, records, documents, ontology and proposals (dockets.ts) ---
+  ...DOCKET_OPERATIONS,
+  ...ONTOLOGY_OPERATIONS,
+  ...ACCOUNT_OPERATIONS,
+  ...ASK_OPERATIONS,
+  ...SETTINGS_PAGE_OPERATIONS,
+  ...REPO_OPERATIONS,
+  ...AUTH_OPERATIONS,
+  ...CONSENT_OPERATIONS,
+  ...JOINING_OPERATIONS,
+  ...SIGNUP_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']

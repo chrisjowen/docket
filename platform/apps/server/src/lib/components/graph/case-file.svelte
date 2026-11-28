@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import type { Explained } from '@docket/platform-canonical-store'
   import { AlertCircle, GitPullRequestArrow, X } from '@lucide/svelte'
@@ -14,6 +13,7 @@
   import { railOf, type FactNote } from '$lib/graph/notes'
   import { docketText } from '$lib/graph/sheet'
   import { recordBand, sourcesOf, standingOf, weightOf } from '$lib/graph/standing'
+  import { href } from '$lib/href'
   import { BAND_LABELS, BAND_STAMP, type Band } from '$lib/trust/bands'
 
   import Value from './value.svelte'
@@ -47,9 +47,11 @@
     actions?: Snippet
     /** Whether the reader may open the schema editor, for the policy chips in "Why". */
     canEditSchema?: boolean
+    /** A record's confidence explained (`records.explain`), for its "Why". */
+    explain: (id: string, signal: AbortSignal) => Promise<Explained>
   }
 
-  let { graph, entity, id, colourOf, exhibits, entries, findings, onfinding, onfindings, onselect, onclose, onexhibit, actions, canEditSchema = false }: Props = $props()
+  let { graph, entity, id, colourOf, exhibits, entries, findings, onfinding, onfindings, onselect, onclose, onexhibit, actions, canEditSchema = false, explain }: Props = $props()
 
   /** What the cloud carries about a record's trust beside docket's own view: its pending proposals. */
   interface Pending {
@@ -81,8 +83,7 @@
     const record = entity?.id
     if (!key || !record) return
     const controller = new AbortController()
-    fetch(`${resolve('/a/[acct]/d/[docket]/graph/explain', ws)}?id=${encodeURIComponent(record)}`, { signal: controller.signal })
-      .then(async (response) => (response.ok ? ((await response.json()) as { explained: Explained }).explained : Promise.reject(new Error(String(response.status)))))
+    explain(record, controller.signal)
       .then((explained) => (why = { id: record, explained, failed: false }))
       .catch(() => {
         if (!controller.signal.aborted) why = { id: record, explained: null, failed: true }
@@ -174,7 +175,7 @@
         <GitPullRequestArrow size={16} aria-hidden="true" />
         <span>
           {@render record(trust.pending.by)} proposes to replace it: its evidence scores <b class="mono">{trust.pending.score.toFixed(2)}</b> of the <b class="mono">{trust.pending.threshold.toFixed(2)}</b> it needs{trust.pending.stale ? ', and the record has changed since' : ''}. Until it is proven, this record stands.
-          <a href={resolve('/a/[acct]/d/[docket]/proposals/[id]', { ...ws, id: trust.pending.proposal })}>Review the proposal</a>
+          <a href={href('/a/[acct]/d/[docket]/proposals/[id]', { ...ws, id: trust.pending.proposal })}>Review the proposal</a>
         </span>
       </div>
     {/if}
@@ -183,7 +184,7 @@
         <GitPullRequestArrow size={16} aria-hidden="true" />
         <span>
           Proposes to replace {@render record(proposes.replaces)}: <b class="mono">{proposes.score.toFixed(2)}</b> of <b class="mono">{proposes.threshold.toFixed(2)}</b> so far.
-          <a href={resolve('/a/[acct]/d/[docket]/proposals/[id]', { ...ws, id: proposes.proposal })}>Review the proposal</a>
+          <a href={href('/a/[acct]/d/[docket]/proposals/[id]', { ...ws, id: proposes.proposal })}>Review the proposal</a>
         </span>
       </div>
     {/each}
@@ -224,7 +225,7 @@
       <section style="--i: 3" aria-labelledby="case-why" data-testid="evidence">
         <h3 class="label" id="case-why"><span>Why {weight !== null ? weight.toFixed(2) : ''}</span><span>{sources.length} source{sources.length === 1 ? '' : 's'}</span></h3>
         {#if explained}
-          <Why {explained} scored={false} policiesUrl={canEditSchema ? `${resolve('/a/[acct]/d/[docket]/ontology', ws)}?tab=policies` : null} />
+          <Why {explained} scored={false} policiesUrl={canEditSchema ? `${href('/a/[acct]/d/[docket]/ontology', ws)}?tab=policies` : null} />
         {:else if why?.failed && why.id === entity.id}
           <p class="muted small">Could not explain the confidence just now.</p>
         {:else}

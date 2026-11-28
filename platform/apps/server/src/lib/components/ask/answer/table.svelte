@@ -5,6 +5,7 @@
 
   import { sourceKey } from '$lib/ask/agent'
   import { typeCode } from '$lib/docket'
+  import { href } from '$lib/href'
 
   import CitedText from './cited-text.svelte'
   import { answerContext } from './context'
@@ -33,7 +34,7 @@
           <th scope="row">
             {#if source}
               <a
-                href="{resolve('/a/[acct]/d/[docket]/graph', { acct: ctx.org, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
+                href="{href('/a/[acct]/d/[docket]/graph', { acct: ctx.org, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
                 style="--c: {ctx.colourOf(source.workspace, source.type)}"
                 data-testid="answer-record"
                 data-id={source.id}

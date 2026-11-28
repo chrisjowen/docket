@@ -7,7 +7,10 @@ import { inWorkspace } from '$lib/server/workspace'
 
 import type { RequestHandler } from './$types'
 
-/** The published head, or `?v=<n>`, as `entities.yaml` with its docket-cloud header (§13.4). */
+/**
+ * The published head, or `?v=<n>`, as `entities.yaml` with its docket-cloud header (§13.4): a download
+ * address kept for links and scripts; the web UI's Export reads `ontology.export`.
+ */
 export const GET: RequestHandler = async (event) => {
   const v = event.url.searchParams.get('v')
   return inWorkspace(event, async ({ access, workspace, ctx }) => {

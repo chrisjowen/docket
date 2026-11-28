@@ -71,7 +71,9 @@ test('documents open from the workspace in one click: frontmatter, body and ever
   await expect(page.getByRole('status')).toContainText('Revision 1 of 2')
   await expect(page.getByTestId('document-frontmatter')).toHaveText(original)
 
-  expect((await page.goto(`/a/${org}/d/acme/documents/.docket/resources/service/nope.md`))?.status()).toBe(404)
+  // The web UI draws the refusal: a document that is not there is the error page's Not found.
+  await page.goto(`/a/${org}/d/acme/documents/.docket/resources/service/nope.md`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
   await page.context().close()
 })
 
@@ -98,21 +100,16 @@ test('an owner deletes a workspace by typing its slug; an editor cannot', async 
   await bobPage.getByRole('button', { name: `Accept and join Delete ${suffix}` }).click()
   await bobPage.goto(`/a/${org}/d/acme/settings`)
   await expect(bobPage.getByRole('heading', { name: 'Delete this docket' })).toHaveCount(0)
-  const refused = await bobPage.request.post(`/a/${org}/d/acme/settings?/delete`, {
-    form: { csrf: await csrfOf(bobPage), confirm: 'acme' },
-    headers: { origin: new URL(bobPage.url()).origin },
-  })
+  // The web UI deletes through the API, which refuses a crafted call the same.
+  const refused = await bobPage.request.delete(`/api/v1/accounts/${org}/dockets/acme`, { headers: { 'x-csrf-token': await csrfOf(bobPage) } })
   expect(refused.status()).toBe(403)
 
   // The owner must type the slug; the button waits for it, and a wrong one is refused.
   await alice.goto(`/a/${org}/d/acme/settings`)
   const button = alice.getByRole('button', { name: 'Delete docket' })
   await expect(button).toBeDisabled()
-  const wrong = await alice.request.post(`/a/${org}/d/acme/settings?/delete`, {
-    form: { csrf: await csrfOf(alice), confirm: 'kept' },
-    headers: { origin: new URL(alice.url()).origin },
-  })
-  expect(await wrong.text()).toContain('Type acme to delete this docket.')
+  await alice.getByLabel('Type acme to confirm').fill('kept')
+  await expect(button).toBeDisabled()
   await alice.getByLabel('Type acme to confirm').fill('acme')
   await button.click()
   await expect(alice).toHaveURL(new RegExp(`/a/${org}\\?deleted=acme$`))
@@ -129,7 +126,9 @@ test('an owner deletes a workspace by typing its slug; an editor cannot', async 
 
   // The org's audit log keeps the deletion.
   await alice.goto(`/a/${org}/audit`)
-  await expect(alice.getByRole('cell', { name: 'workspace.delete', exact: true })).toBeVisible()
+  // As the API call that made it; the editor's refused one is there too.
+  await expect(alice.getByRole('row').filter({ hasText: 'api.dockets.delete' }).filter({ hasText: 'ok' })).toHaveCount(1)
+  await expect(alice.getByRole('row').filter({ hasText: 'api.dockets.delete' }).filter({ hasText: 'denied' })).toHaveCount(1)
   await expect(alice.getByTestId('chain')).toContainText('Chain verified')
 
   const state = await superuser(async (client) => {

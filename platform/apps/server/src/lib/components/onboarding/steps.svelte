@@ -23,6 +23,8 @@
 
 <style>
   .steps {
+    /* Holds its visually hidden labels (absolutely placed) in the row it scrolls, not beside the page. */
+    position: relative;
     overflow-x: auto;
     margin: 0 0 1.5rem;
     padding-bottom: 0.25rem;

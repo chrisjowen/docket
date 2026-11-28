@@ -40,25 +40,34 @@ test.describe('isolation (Postgres)', () => {
     await carol.getByRole('button', { name: 'Create docket' }).click()
     await expect(carol).toHaveURL(new RegExp(`/a/${orgB}/d/secret/ontology$`))
     const workspace = `/a/${orgB}/d/secret`
-    for (const path of [
-      `/a/${orgB}`,
-      `/a/${orgB}/members`,
-      `/a/${orgB}/audit`,
-      workspace,
-      `${workspace}/ontology`,
-      `${workspace}/ontology/history`,
-      `${workspace}/ontology/export`,
-      `${workspace}/documents`,
-      `/a/${orgA}/d/secret/ontology`,
-    ]) {
+    for (const path of [workspace]) {
       const page = await alice.request.get(path)
       expect(page.status(), path).toBe(404)
     }
+    // The pages the web UI draws read the API, which answers the same.
+    const docketApi = `/api/v1/accounts/${orgB}/dockets/secret`
+    for (const path of [
+      `/api/v1/accounts/${orgB}/casebook`,
+      `/api/v1/accounts/${orgB}/members/overview`,
+      `/api/v1/accounts/${orgB}/audit/overview`,
+      `${docketApi}/ontology`,
+      `${docketApi}/ontology/versions`,
+      `${docketApi}/ontology/export`,
+      `${docketApi}/documents`,
+      `${docketApi}/graph`,
+      `/api/v1/accounts/${orgA}/dockets/secret/ontology`,
+    ]) {
+      expect((await alice.request.get(path)).status(), path).toBe(404)
+    }
+    await alice.goto(`${workspace}/ontology`)
+    await expect(alice.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
     expect((await alice.request.get(`/api/o/${orgB}/w/secret/proposals`)).status()).toBe(404)
     const csrf = { 'x-csrf-token': await alice.locator('input[name="csrf"]').first().inputValue() }
     expect((await alice.request.put(`/api/o/${orgB}/people/carol`, { data: { attributes: { role: 'lead' } }, headers: csrf })).status()).toBe(404)
     expect((await alice.request.put(`/api/o/${orgB}/sources`, { data: { source: 'document', instance: 'x', attributes: {} }, headers: csrf })).status()).toBe(404)
-    const check = await alice.request.post(`${workspace}/ontology/check`, {
+    expect((await alice.request.put(`/api/v1/accounts/${orgB}/people/carol`, { data: { attributes: { role: 'lead' } }, headers: csrf })).status()).toBe(404)
+    expect((await alice.request.put(`/api/v1/accounts/${orgB}/sources`, { data: { source: 'document', instance: 'x' }, headers: csrf })).status()).toBe(404)
+    const check = await alice.request.post(`${docketApi}/ontology/check`, {
       data: { yaml: 'version: 1\n' },
       headers: { 'x-csrf-token': await alice.locator('input[name="csrf"]').first().inputValue() },
     })

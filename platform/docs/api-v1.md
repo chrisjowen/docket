@@ -42,17 +42,28 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 
 | Area | Operations |
 | --- | --- |
-| You | `GET /me`; `GET/POST /me/tokens`, `PATCH/DELETE /me/tokens/{id}`; `GET /me/connections`, `PATCH/DELETE /me/connections/{id}` |
-| Accounts | `GET/POST /accounts`; `GET/PATCH/DELETE /accounts/{acct}` (rename, transfer ownership with `{ owner }`, delete: owners only); `GET …/navigation` (the app's sidebar), `GET …/search` (the command menu's direct search) |
-| Users | `GET …/members`, `PATCH/DELETE …/members/{user}`; `GET/POST …/invites`, `POST …/invites/{id}/resend`, `DELETE …/invites/{id}` |
+| Signing in (no credential; each change from the server's own origin) | `GET /auth/methods`; `POST /auth/password`, `POST /auth/demo` (set the session cookie); `GET/PUT /auth/waitlist` (the beta waitlist a GitHub sign-in off the list joined). GitHub and OIDC sign-in stay redirects through the server (`/auth/github`, `/auth/oidc/{provider}`) |
+| An invite's link | `GET /invite-links/{link}` (no credential: anyone holding it), `POST /invite-links/{link}/accept`, `POST /invite-links/{link}/decline` (sessions only) |
+| An MCP client's consent | `GET /oauth/consent/{uid}`, `POST /oauth/consent/{uid}/approve`, `POST /oauth/consent/{uid}/deny` (sessions only, from the browser that started the request) |
+| You | `GET /me`; `GET /me/invites`, `POST /me/invites/{id}/accept`, `POST /me/invites/{id}/decline` (the invites waiting for you); `GET/POST /me/tokens`, `PATCH/DELETE /me/tokens/{id}`; `GET /me/connections`, `PATCH/DELETE /me/connections/{id}` |
+| Signing up | `GET /signup` (steps 1 and 2; the account is `POST /accounts`); `GET …/setup`, `PUT …/setup/spaces`, `POST …/setup/invites` (steps 3, 5 and 6, all or none, for an admin of the whole account) |
+| Accounts | `GET/POST /accounts`; `GET/PATCH/DELETE /accounts/{acct}` (rename, transfer ownership with `{ owner }`, delete: owners only); `GET …/navigation` (the app's sidebar), `GET …/casebook` (its home page), `GET …/search` (the command menu's direct search) |
+| Users | `GET …/members`, `GET …/members/overview` (the Users page; sessions only), `PATCH/DELETE …/members/{user}`; `GET/POST …/invites`, `POST …/invites/{id}/resend`, `DELETE …/invites/{id}` |
 | Access | `GET …/access?place=`, `GET …/access/who?place=`; `GET/POST …/grants`, `PUT/PATCH/DELETE …/grants/{id}` |
 | Roles | `GET/POST …/roles`, `PUT/DELETE …/roles/{id}` |
-| Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}` (rename; its own Neo4j or the account's with `graph`; its own provider key or the account's with `ai_key`) |
+| Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}` (rename; its own Neo4j or the account's with `graph`; its own provider key or the account's with `ai_key`), `GET …/spaces/{space}/overview` (its Dockets tab), `GET …/spaces/{space}/new-docket` (New docket), `POST …/spaces/{space}/docket-drafts` (an AI draft to review); `GET/PUT/DELETE …/docket-drafts/{id}`, `POST …/docket-drafts/{id}/accept` (Create docket), dry runs `POST …/docket-drafts/{id}/check`, `…/convert`, `…/score` |
 | Dockets | `GET/POST …/dockets`, `GET/PATCH/DELETE …/dockets/{docket}`, `GET …/dockets/{docket}/summary` |
-| Settings | `GET/PATCH …/settings` (the account's models, its limits on what spaces and dockets choose, and its monthly cap); `GET/PATCH …/spaces/{space}/settings` (a space's models, limits and slice of the cap); `GET/PATCH …/dockets/{docket}/settings` (a docket's models and background agents) |
-| System accounts | `GET/POST …/system-accounts`, `GET/DELETE …/system-accounts/{id}`, `GET/POST …/system-accounts/{id}/tokens`, `DELETE …/tokens/{token}` |
-| Oversight | `GET …/audit`, `GET …/usage` |
-| Operator | `GET /operator/accounts`, `PATCH /operator/accounts/{acct}` |
+| Settings | `GET/PATCH …/settings` (the account's models, its limits on what spaces and dockets choose, and its monthly cap), `GET …/settings/overview` (its page); `GET/PATCH …/spaces/{space}/settings` (a space's models, limits and slice of the cap), `GET …/spaces/{space}/settings/overview` (its page); `GET/PATCH …/dockets/{docket}/settings` (a docket's models and background agents), `GET …/dockets/{docket}/settings/overview` (its Settings tab), `POST …/enrichment/runs`, `POST …/enrichment/runs/{id}/retire`; `GET …/dockets/{docket}/sync/overview` and `…/sync/status`, `POST …/sync/recheck`; `GET …/dockets/{docket}/queries/overview` |
+| System accounts | `GET/POST …/system-accounts`, `GET …/system-accounts/overview` and `…/{id}/overview` (their pages), `GET/PATCH/DELETE …/system-accounts/{id}`, `PATCH …/tokens/{token}`, `GET/POST …/system-accounts/{id}/tokens`, `DELETE …/tokens/{token}` |
+| Ask | `GET …/ask` (the page; sessions only), `POST …/ask` (the question, answered as an NDJSON stream; sessions only), `DELETE …/chats/{id}` |
+| Templates | `GET/POST …/templates`, `PATCH/DELETE …/templates/{id}` |
+| Oversight | `GET …/audit`, `GET …/audit/overview` (the audit log page; sessions only), `GET …/usage` |
+| Inside a docket | `GET …/dockets/{docket}/graph` (its records and how they connect), `GET …/dockets/{docket}/activity`; `GET …/dockets/{docket}/proposals`, `POST …/proposals/{id}/decision`; `GET/POST …/dockets/{docket}/documents`, `GET/DELETE …/dockets/{docket}/document?path=`; `GET …/records/vocabulary`, `…/records/history`, `…/records/search`, `…/records/explain`, `POST …/records`, `…/records/links`, `…/records/evidence`, `POST …/dockets/{docket}/rebuild` |
+| A docket's MCP tab | `GET …/dockets/{docket}/credentials`; `POST …/dockets/{docket}/tokens`, `DELETE …/tokens/{id}`, `DELETE …/connections/{id}` (sessions only) |
+| A docket's schema | `GET …/dockets/{docket}/ontology`, `…/ontology/versions`, `…/ontology/export`; `POST …/ontology/drafts`, `PUT/DELETE …/ontology/drafts/{id}`, `POST …/ontology/drafts/{id}/publish`, `POST …/ontology/versions/{n}/rollback`; dry runs `POST …/ontology/check`, `…/convert`, `…/score` |
+| A docket's repos | `GET …/dockets/{docket}/repos/overview` (its Repos tab); `POST …/repos`, `PATCH/DELETE …/repos/{id}`, `POST …/repos/{id}/sync`, `…/repos/{id}/export` |
+| What the account attests | `PUT …/people/{login}`; `PUT/DELETE …/sources` |
+| Operator | `GET /operator/accounts`, `PATCH /operator/accounts/{acct}`; `GET /operator/waitlist`, `POST /operator/waitlist/{id}/invite` (the beta waitlist) |
 
 The web UI ([`packages/docket-ui/cloud`](../../packages/docket-ui/cloud))
 draws its pages from these operations alone; `navigation`, `search`,

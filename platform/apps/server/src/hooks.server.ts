@@ -22,8 +22,8 @@ export const init: ServerInit = initRuntime
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 /** Routes that answer without the runtime: probes, and the sign-in page's static parts. */
 const PROBES = new Set(['/healthz', '/readyz'])
-/** The sign-in flow, rate limited per client address (§19). */
-const SIGN_IN = /^\/(?:signin(?:\/|$)|auth\/(?:github|oidc)(?:\/|$))/
+/** The sign-in flow, rate limited per client address (§19): its pages, its redirects and its API operations. */
+const SIGN_IN = /^\/(?:signin(?:\/|$)|auth\/(?:github|oidc)(?:\/|$)|api\/v1\/auth\/)/
 /**
  * The body a route takes. The server's BODY_SIZE_LIMIT is GitHub's 25 MB
  * payload cap, for its webhook alone: a push that deletes or renames many

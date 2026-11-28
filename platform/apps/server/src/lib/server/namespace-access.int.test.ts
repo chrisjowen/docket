@@ -13,11 +13,12 @@ import type { Runtime } from './runtime'
 let runtime: Runtime
 vi.mock('$lib/server/runtime', () => ({ getRuntime: () => runtime }))
 const { load: orgLayout } = await import('../../routes/a/[acct]/+layout.server')
-const { load: casebook } = await import('../../routes/a/[acct]/+page.server')
+// The casebook the web UI draws (accounts.casebook) answers from casebookOf, as the page's load did.
+const { casebookOf } = await import('./casebook')
+const { orgAccess } = await import('./request')
 const { load: docketLayout } = await import('../../routes/a/[acct]/d/[docket]/+layout.server')
 const { GET: proposalsApi } = await import('../../routes/api/o/[acct]/w/[docket]/proposals/+server')
 const { inWorkspace } = await import('./workspace')
-const { orgAccess } = await import('./request')
 const { orgWorkspaces } = await import('./ask-runtime')
 
 /** What each kind of member may do inside a docket they reach. */
@@ -155,7 +156,7 @@ describe.skipIf(!TEST_PG_URL)('namespace access in the web app', () => {
 
   it('keeps the casebook and Ask to the dockets each member reaches', async () => {
     const asked = async (name: string) => (await orgWorkspaces(await orgAccess(event(name)))).map((workspace) => workspace.slug)
-    const filed = async (name: string) => ((await casebook(event(name) as never)) as { casebook: { slug: string }[] }).casebook.map((entry) => entry.slug)
+    const filed = async (name: string) => (await casebookOf(await orgAccess(event(name) as never))).casebook.map((entry) => entry.slug)
     for (const name of ['owner', 'developer']) {
       expect(await asked(name)).toEqual(['alpha', 'beta'])
       expect(await filed(name)).toEqual(['alpha', 'beta'])

@@ -33,7 +33,8 @@ try {
 
   const org = 'acme-corp'
   const graph = `${base}/a/${org}/d/platform/graph`
-  if ((await page.goto(graph))?.status() === 200) {
+  // The web UI draws every page with 200, so ask the API whether the docket is there.
+  if ((await page.request.get(`${base}/api/v1/accounts/${org}/dockets/platform`)).status() === 200) {
     console.log(`seed-demo: already seeded: ${graph}`)
   } else {
     await page.goto(`${base}/start`)

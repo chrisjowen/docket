@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Mail, Plus } from '@lucide/svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
 
   interface Props {
     data: {
@@ -61,14 +61,14 @@
     <div class="row">
       <h2>Your accounts</h2>
       {#if data.user?.allowlisted}
-        <a class="button primary" href={resolve('/start')}><Plus size={16} aria-hidden="true" /> New account</a>
+        <a class="button primary" href={href('/start')}><Plus size={16} aria-hidden="true" /> New account</a>
       {/if}
     </div>
     {#if data.orgs.length}
       <ul class="cards">
         {#each data.orgs as org (org.slug)}
           <li>
-            <a class="card org" href={resolve('/a/[acct]', { acct: org.slug })}>
+            <a class="card org" href={href('/a/[acct]', { acct: org.slug })}>
               <span class="org-mark">{org.name.slice(0, 2).toUpperCase()}</span>
               <strong class="grow">{org.name}</strong>
               <span class="badge" class:owner={org.role === 'owner'}>{org.role}</span>
@@ -79,7 +79,7 @@
     {:else if data.user?.allowlisted}
       <div class="card start" data-testid="start-signup">
         <p><strong>You are not in an account yet.</strong> Create one for your team: a first space, a first docket, an AI client and your people, in a few steps.</p>
-        <a class="button primary" href={resolve('/start')}>Create your account</a>
+        <a class="button primary" href={href('/start')}>Create your account</a>
       </div>
     {:else}
       <p class="muted">You are not in an account yet. Ask a team admin to invite you.</p>

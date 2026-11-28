@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { env } from '$env/dynamic/private'
 import { API_VERSION, ERROR_STATUS, matchOperation, type ApiErrorCode, type Operation } from '@docket/api'
 import { CapError, ProviderKeyError, SettingsError } from '@docket/platform-ai'
 import { ApiTokenError, ConnectionError, TokenRevocationError } from '@docket/platform-auth'
@@ -7,13 +8,15 @@ import { EnrichmentSettingsError, NoOntology } from '@docket/platform-enrichment
 import { perMinute, rateLimitMessage } from '@docket/platform-limits'
 import { OntologyBreakingChange, OntologyInvalid, OntologyNarrowingChange, StaleDraft, VersionNotFound } from '@docket/platform-ontology-service'
 import { TenancyError } from '@docket/platform-tenancy'
-import type { RequestEvent } from '@sveltejs/kit'
+import { isHttpError, type RequestEvent } from '@sveltejs/kit'
 import type { z } from 'zod'
 
 import { credentialInUrl, refusedCredentials } from '../bearer'
 import { clientAddress } from '../request'
 import { getRuntime } from '../runtime'
 import { ApiFailure, authenticate, readsOnly } from './caller'
+import { PUBLIC_HANDLERS } from './auth'
+import { JOINING_PUBLIC_HANDLERS } from './joining'
 import { HANDLERS, recordCall, type ApiCall } from './handlers'
 
 /**
@@ -27,8 +30,32 @@ import { HANDLERS, recordCall, type ApiCall } from './handlers'
  * refused credentials are limited per address like MCP's.
  */
 
-/** Calls a minute per caller: a person's session, or one token or connection. */
+/**
+ * Calls a minute per token or connection (MCP or OAuth). `DOCKET_API_PER_MINUTE` overrides it for local test runs.
+ */
 export const CALLS_PER_MINUTE = 240
+
+/**
+ * Calls a minute per person's own browser session, a bucket apart from their tokens': every page loads through the
+ * API, several calls each, so clicking quickly through pages must not reach it. `DOCKET_API_SESSION_PER_MINUTE`
+ * overrides it.
+ */
+export const SESSION_CALLS_PER_MINUTE = 1200
+
+/** An override of a per-minute limit, or the default when it is missing, not a number, or not positive. */
+export function callsPerMinute(raw: string | undefined, fallback: number): number {
+  const limit = Number(raw)
+  return Number.isInteger(limit) && limit > 0 ? limit : fallback
+}
+
+const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
+  400: 'invalid_request',
+  401: 'unauthenticated',
+  403: 'forbidden',
+  404: 'not_found',
+  409: 'conflict',
+  429: 'rate_limited',
+}
 
 /** What a refusal from the stores reads as on the API. */
 export function errorOf(cause: unknown): ApiFailure {
@@ -64,6 +91,11 @@ export function errorOf(cause: unknown): ApiFailure {
   if (cause instanceof StaleDraft) return new ApiFailure('conflict', 'The ontology changed while this was saved: try again.')
   if (cause instanceof OntologyBreakingChange || cause instanceof OntologyNarrowingChange) {
     return new ApiFailure('conflict', 'Adding what enrichment needs to the ontology would change how existing documents validate: publish it from the Ontology tab instead.')
+  }
+  // A refusal from the checks the app's pages share with the API (`authorise`, `namespaceAccess`...).
+  if (isHttpError(cause)) {
+    const code = HTTP_CODES[cause.status]
+    if (code) return new ApiFailure(code, cause.body.message)
   }
   return new ApiFailure('server_error', 'The server failed to answer.')
 }
@@ -118,6 +150,36 @@ async function bodyOf(event: RequestEvent, operation: Operation): Promise<unknow
   }
 }
 
+/**
+ * An operation that takes no credential (signing in: `auth: []`), before anyone is signed in. There is no session
+ * to carry a CSRF token yet, so a change must come from the server's own origin - its pages, or a web UI hosted
+ * apart that it names as its origin - which a browser always says on a cross-site post. Each handler records
+ * itself in the platform's audit log.
+ */
+async function publicCall(event: RequestEvent, operation: Operation, params: Record<string, string>): Promise<Response> {
+  const requestId = event.locals.requestId
+  const handler = PUBLIC_HANDLERS[operation.id] ?? JOINING_PUBLIC_HANDLERS[operation.id]
+  if (!handler) return failure(new ApiFailure('server_error', 'The server failed to answer.'), requestId)
+  try {
+    if (credentialInUrl(event.url)) throw new ApiFailure('invalid_request', 'Send credentials only in the Authorization header, never in the URL.')
+    if (!operation.readOnly && event.request.headers.get('origin') !== getRuntime().origin) {
+      throw new ApiFailure('csrf', 'Sign in from this server’s own pages.')
+    }
+    const answer = await handler({
+      event,
+      params: parsed('path', operation.params, params) as Record<string, string>,
+      query: parsed('query', operation.query, Object.fromEntries(event.url.searchParams)),
+      body: parsed('body', operation.body, await bodyOf(event, operation)),
+    })
+    const status = answer.status ?? operation.status
+    return respond(status, status === 204 ? null : answer.body, requestId)
+  } catch (cause) {
+    const error = errorOf(cause)
+    if (error.code === 'server_error') console.error(`[${requestId}] api ${operation.id}: ${cause instanceof Error ? (cause.stack ?? cause.message) : String(cause)}`)
+    return failure(error, requestId)
+  }
+}
+
 export async function handleApiV1(event: RequestEvent): Promise<Response> {
   const runtime = getRuntime()
   const requestId = event.locals.requestId
@@ -130,6 +192,7 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
   if (!found) return failure(new ApiFailure('not_found', 'No such operation. GET /api/v1/openapi.json lists them.'), requestId)
   if ('allowed' in found) return failure(new ApiFailure('method_not_allowed', `This takes ${found.allowed.join(', ')}.`, undefined, { allow: found.allowed.join(', ') }), requestId)
   const { operation } = found
+  if (operation.auth.length === 0) return publicCall(event, operation, found.params)
   const handler = HANDLERS[operation.id]
   if (!handler) return failure(new ApiFailure('server_error', 'The server failed to answer.'), requestId)
 
@@ -151,6 +214,7 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
         userAgent: event.request.headers.get('user-agent'),
         startedAt: event.locals.startedAt,
         csrf: event.locals.csrf,
+        cookies: event.cookies,
       },
       params: {},
       query: {},
@@ -165,7 +229,17 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
     }
     // A read-only token or connection reads, and nothing else (tenancy v2 §3.4).
     if (caller.credential && readsOnly(caller.credential) && !operation.readOnly) throw new ApiFailure('read_only', 'This token or connection is read-only.')
-    const decision = await runtime.limiter.check([{ scope: caller.credential ? 'token' : 'person', key: `api:${caller.credential?.tokenId ?? caller.user.id}`, rule: perMinute(CALLS_PER_MINUTE) }])
+    const decision = await runtime.limiter.check([
+      {
+        scope: caller.credential ? 'token' : 'person',
+        key: caller.credential ? `api:${caller.credential.tokenId}` : `api-session:${caller.user.id}`,
+        rule: perMinute(
+          caller.credential
+            ? callsPerMinute(env.DOCKET_API_PER_MINUTE, CALLS_PER_MINUTE)
+            : callsPerMinute(env.DOCKET_API_SESSION_PER_MINUTE, SESSION_CALLS_PER_MINUTE),
+        ),
+      },
+    ])
     if (!decision.allowed) throw new ApiFailure('rate_limited', rateLimitMessage(decision), undefined, { 'retry-after': String(decision.retryAfterSeconds) })
 
     call.params = parsed('path', operation.params, found.params) as Record<string, string>
@@ -174,6 +248,13 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
     const answer = await handler(call)
     const status = answer.status ?? operation.status
     await recordCall(call, 'ok')
+    // A stream audits itself as it ends (the answer and its event are saved together).
+    if (answer.stream && operation.stream) {
+      return new Response(answer.stream, {
+        status,
+        headers: { 'content-type': `${operation.stream.contentType}; charset=utf-8`, 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-request-id': requestId, 'x-docket-api-version': API_VERSION },
+      })
+    }
     return respond(status, status === 204 ? null : answer.body, requestId)
   } catch (cause) {
     const error = errorOf(cause)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { call, checkCompatible, refused, useCsrf } from '$lib/api'
+import { installActions } from '$lib/actions'
+import { ApiError, call, checkCompatible, refused, useCsrf } from '$lib/api'
 import { sessionOf } from '$lib/views'
 import { THEME_COOKIE, themeOf, type Theme } from '$platform/theme'
 
@@ -9,10 +10,16 @@ import type { LayoutLoad } from './$types'
 export const ssr = false
 export const prerender = false
 
+/** The screens drawn signed out: signing in, the beta waitlist it can land on, and an invite's link. */
+const SIGNED_OUT = new Set(['/signin', '/signin/invite-only'])
+const signedOut = (path: string) => SIGNED_OUT.has(path) || path.startsWith('/invite/')
+
 const cookieTheme = (): Theme => themeOf(document.cookie.match(new RegExp(`(?:^|;\\s*)${THEME_COOKIE}=([^;]*)`))?.[1])
 
 /** The signed-in user and their accounts (`me.get`), as the server's root layout gives its pages. */
 export const load: LayoutLoad = async ({ fetch, url }) => {
+  // The pages' forms post to actions this app answers itself, through the API.
+  installActions()
   const theme = cookieTheme()
   document.documentElement.dataset.theme = theme
   try {
@@ -21,6 +28,7 @@ export const load: LayoutLoad = async ({ fetch, url }) => {
     useCsrf(me.csrf)
     return { ...sessionOf(me), theme }
   } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 401 && signedOut(url.pathname)) return { user: null, orgs: [], csrf: null, theme }
     refused(cause, url)
   }
 }

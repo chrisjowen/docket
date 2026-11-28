@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { FileText, Search } from '@lucide/svelte'
 
   import { ACTION_LABELS, CHANNEL_LABELS, ORIGIN_LABELS } from '$lib/activity'
@@ -8,6 +7,7 @@
   import { evidenceTrails, filterTrails, type ActivityEntry, type DocumentOrigin, type TrailFilter } from '$lib/graph/browse'
   import type { UiGraph } from '$lib/graph/model'
   import { standingOf } from '$lib/graph/standing'
+  import { href } from '$lib/href'
 
   /**
    * The Exhibits: each document with the numbered exhibits it holds - what
@@ -115,7 +115,7 @@
           <p class="muted small origin" style="--i: 1">
             {#if open.document.originRef}<span class="mono">{open.document.originRef}</span> ·{/if}
             first written by {open.document.createdBy} on {when(open.document.createdAt)} ·
-            <a href={resolve('/a/[acct]/d/[docket]/documents/[...path]', { ...ws, path: open.path })}>open the document</a>
+            <a href={href('/a/[acct]/d/[docket]/documents/[...path]', { ...ws, path: open.path })}>open the document</a>
           </p>
         {/if}
         {#if open.entities.length}

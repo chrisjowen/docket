@@ -29,6 +29,7 @@ export type Match =
  */
 export function matchOperation(method: string, pathname: string): Match {
   const allowed: Method[] = []
+  let best: { operation: Operation; found: RegExpExecArray; names: string[] } | null = null
   for (const { operation, pattern, names } of COMPILED) {
     const found = pattern.exec(pathname)
     if (!found) continue
@@ -36,19 +37,21 @@ export function matchOperation(method: string, pathname: string): Match {
       allowed.push(operation.method)
       continue
     }
-    const params: Record<string, string> = {}
-    for (const [index, name] of names.entries()) {
-      let value: string
-      try {
-        value = decodeURIComponent(found[index + 1] as string)
-      } catch {
-        return null
-      }
-      params[name] = value
-    }
-    return { operation, params }
+    // The most literal path wins: `/system-accounts/overview` is that page's, not `/system-accounts/{id}`.
+    if (!best || names.length < best.names.length) best = { operation, found, names }
   }
-  return allowed.length ? { allowed } : null
+  if (!best) return allowed.length ? { allowed } : null
+  const params: Record<string, string> = {}
+  for (const [index, name] of best.names.entries()) {
+    let value: string
+    try {
+      value = decodeURIComponent(best.found[index + 1] as string)
+    } catch {
+      return null
+    }
+    params[name] = value
+  }
+  return { operation: best.operation, params }
 }
 
 /** An operation's path with its parameters filled in: what a client calls. */

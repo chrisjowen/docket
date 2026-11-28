@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { ArrowDown } from '@lucide/svelte'
 
   import { CHANNEL_LABELS } from '$lib/activity'
@@ -8,6 +7,7 @@
   import { SHEET_KINDS, docketSheet, supersessions, timelineOf, type ActivityEntry, type TimelineKind } from '$lib/graph/browse'
   import { evidenceLocation, type UiGraph } from '$lib/graph/model'
   import { docketText } from '$lib/graph/sheet'
+  import { href } from '$lib/href'
 
   /**
    * The docket sheet: everything dated, as a numbered court-style table,
@@ -122,7 +122,7 @@
                   {#if entry.change}
                     Entered by {entry.change.actorLabel} via {CHANNEL_LABELS[entry.change.channel] ?? entry.change.channel}
                     {#if entry.change.outcome !== 'ok'}· <span class="stamp red">{entry.change.outcome}</span>{/if}
-                    · <a href="{resolve('/a/[acct]/audit', { acct: org })}?request={encodeURIComponent(entry.change.requestId)}">audit event</a>
+                    · <a href="{href('/a/[acct]/audit', { acct: org })}?request={encodeURIComponent(entry.change.requestId)}">audit event</a>
                   {:else if entry.evidence}
                     Entered{typeof entry.evidence.observedBy === 'string' ? ` by ${entry.evidence.observedBy}` : ''}{typeof entry.evidence.source === 'string' ? ` via ${entry.evidence.source}` : ''}
                   {:else}

@@ -13,9 +13,12 @@ test('the operator console suspends and resumes an account, and sets its limits,
   await signIn(carol, 'carol')
   const name = `Suspend me ${unique()}`
   const slug = await createOrg(carol, name)
-  // Not an operator: there is no such page.
-  expect((await carol.goto('/admin'))?.status()).toBe(404)
-  expect((await carol.goto('/admin/accounts'))?.status()).toBe(404)
+  // Not an operator: there is no such page, and the API refuses.
+  for (const path of ['/admin', '/admin/accounts']) {
+    await carol.goto(path)
+    await expect(carol.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
+  }
+  expect((await carol.request.get('/api/v1/operator/accounts')).status()).toBe(403)
 
   const alice = await (await browser.newContext()).newPage()
   await signIn(alice, 'alice')
@@ -40,7 +43,8 @@ test('the operator console suspends and resumes an account, and sets its limits,
   await alice.locator(`tr[data-account="${slug}"]`).getByRole('button', { name: `Suspend ${name}` }).click()
   await expect(alice.getByRole('status')).toContainText(`Suspended ${name}.`)
   await expect(alice.locator(`tr[data-account="${slug}"]`)).toContainText('by @alice: e2e')
-  expect((await carol.goto(`/a/${slug}`))?.status()).toBe(404)
+  // The web UI reads the API, which answers as if there were no such account.
+  expect((await carol.request.get(`/api/v1/accounts/${slug}/casebook`)).status()).toBe(404)
 
   await alice.locator(`tr[data-account="${slug}"]`).getByText('Change').click()
   await alice.locator(`tr[data-account="${slug}"]`).getByRole('button', { name: `Resume ${name}` }).click()

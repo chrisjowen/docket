@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { capOf, placeAiSettings, saveAiSettings, setCap, type PlaceAiSettings, type Provider } from '@docket/platform-ai'
-import { audit, listAudit, type Outcome } from '@docket/platform-audit'
+import { audit, listAudit } from '@docket/platform-audit'
 import {
   issueApiToken,
   listApiTokens,
@@ -26,7 +26,6 @@ import {
   updateSpace,
   updateWorkspace,
   WorkspaceError,
-  type StoreContext,
 } from '@docket/platform-canonical-store'
 import { enrichmentSettings, ensureEnrichmentOntology, saveSettings as saveEnrichmentSettings } from '@docket/platform-enrichment'
 import { dropRoutes } from '@docket/platform-github'
@@ -48,6 +47,8 @@ import {
   listSystemAccounts,
   mayCreateSpace,
   mayGrant,
+  inviteFromWaitlist,
+  listWaitlist,
   membershipsOf,
   newTenantId,
   openInvitesOf,
@@ -65,13 +66,13 @@ import {
   slugProblem,
   spacePlace,
   discardUnprovisionedOrg,
+  countLiveOrgs,
   type Access,
   type Capability,
   type Grantee,
   type GrantView,
   type IssuedInvite,
   type Place,
-  type Tx,
 } from '@docket/platform-tenancy'
 
 import { placeLabel, placeNames, type PlaceNames } from '../grants'
@@ -81,11 +82,22 @@ import { changeAccount, operatorAccountView, operatorOverview } from '../operato
 import { becauseLabel, placeAccess } from '../place-access'
 import { askOwnGraph, giveUpOwnGraph, setSpaceKey, spaceKeys } from '../place-settings'
 import { isPlatformAdmin, type SignedIn } from '../request'
-import { getRuntime } from '../runtime'
 import { accountShell, commandSearch, docketFacts } from '../shell'
 import { mayChangeAccount, mayManageSystemAccounts } from '../system-accounts'
 import { actorNames, docketLimitOf, inOrg } from '../workspace'
-import { accountCaller, ApiFailure, readsOnly, type AccountCaller, type Caller } from './caller'
+import { accountCaller, ApiFailure, readsOnly, type AccountCaller } from './caller'
+import { account, auditFields, inPlatform, inPlatformThenTenant, inTenant, platform, reading, recordCall, refuse, runtime, str, type Answer, type ApiCall, type Handler } from './context'
+import { ACCOUNT_HANDLERS } from './accounts'
+import { ASK_HANDLERS } from './ask'
+import { CONSENT_HANDLERS } from './consent'
+import { JOINING_HANDLERS } from './joining'
+import { SIGNUP_HANDLERS } from './signup'
+import { DOCKET_DRAFT_HANDLERS } from './docket-drafts'
+import { DOCKET_SETTINGS_HANDLERS } from './docket-settings'
+import { REPO_HANDLERS } from './repos'
+import { DOCKET_HANDLERS } from './dockets'
+import { ONTOLOGY_HANDLERS } from './ontology'
+import { RECORD_HANDLERS } from './records'
 import { mergedModels, requireChange, settingsView } from './settings'
 import {
   accountView,
@@ -103,6 +115,8 @@ import {
   tokenView,
 } from './views'
 
+export { recordCall, type ApiCall, type CallMeta } from './context'
+
 /**
  * What each `/api/v1` operation does (tenancy v2 §3.5), whatever carried the
  * call: the API route, or an `admin_*` tool at an account's MCP address. Each
@@ -112,134 +126,12 @@ import {
  * the transaction that made its change.
  */
 
-export interface CallMeta {
-  requestId: string
-  ip: string | null
-  userAgent: string | null
-  startedAt: number
-  /** The session's CSRF token, for `me.get`. */
-  csrf: string | null
-}
-
-export interface ApiCall {
-  caller: Caller
-  meta: CallMeta
-  params: Record<string, string>
-  query: Record<string, unknown>
-  body: Record<string, unknown>
-  /** What the call's audit event says: set as the handler finds out; `written` once it is in the log. */
-  audit: { orgId: string | null; workspaceId?: string; target: string[]; args?: unknown; written: boolean }
-  /** The action it is audited as: `api.<operation id>`, or `mcp.tools/call <tool>`. */
-  action: string
-}
-
-export interface Answer {
-  status?: number
-  body: unknown
-}
-
-export type Handler = (call: ApiCall) => Promise<Answer>
-
-const runtime = () => getRuntime()
-
-/** The account the call names, once: its audit event goes to that account's log. */
-async function account(call: ApiCall, slug = call.params.acct ?? ''): Promise<AccountCaller> {
-  const found = await accountCaller(call.caller, slug)
-  call.audit.orgId = found.org.id
-  return found
-}
-
-function auditFields(call: ApiCall, outcome: Outcome) {
-  return {
-    orgId: call.audit.orgId,
-    ...(call.audit.workspaceId ? { workspaceId: call.audit.workspaceId } : {}),
-    actor: call.caller.actor as `user:${string}`,
-    ip: call.meta.ip,
-    userAgent: call.meta.userAgent,
-    action: call.action,
-    target: call.audit.target,
-    ...(call.audit.args !== undefined ? { args: call.audit.args } : {}),
-    outcome,
-    latencyMs: performance.now() - call.meta.startedAt,
-    requestId: call.meta.requestId,
-  }
-}
-
-/** Records the call's audit event on its own: a read, or a refusal after the change rolled back. */
-export async function recordCall(call: ApiCall, outcome: Outcome): Promise<void> {
-  if (call.audit.written) return
-  const write = (tx: Tx) => audit(tx, auditFields(call, outcome))
-  if (call.audit.orgId) await runtime().router.withTenant(call.audit.orgId, write)
-  else await runtime().router.withPlatform(write)
-  call.audit.written = true
-}
-
-/** A change to the platform's records, with its audit event in the account's log in the same transaction (§10). */
-async function inPlatform<T>(call: ApiCall, acct: AccountCaller, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  const { router } = runtime()
-  const value = await router.withPlatform(async (tx) => {
-    const done = await fn(tx)
-    await router.enterTenant(tx, acct.org.id)
-    await audit(tx, auditFields(call, 'ok'))
-    return done
-  })
-  call.audit.written = true
-  return value
-}
-
-/**
- * A change to the platform's records and then to the account's own schema,
- * in one transaction with its audit event: the platform part runs first,
- * since the account's role cannot reach the platform's tables.
- */
-async function inPlatformThenTenant<P, T>(
-  call: ApiCall,
-  acct: AccountCaller,
-  first: (tx: Tx) => Promise<P>,
-  then: (ctx: StoreContext, before: P) => Promise<T>,
-): Promise<T> {
-  const { router, keyring } = runtime()
-  const keys = await keyring.forOrg(acct.org.id)
-  const value = await router.withPlatform(async (tx) => {
-    const before = await first(tx)
-    await router.enterTenant(tx, acct.org.id)
-    const done = await then({ tx, keys }, before)
-    await audit(tx, auditFields(call, 'ok'))
-    return done
-  })
-  call.audit.written = true
-  return value
-}
-
-/** A change to the account's own schema, with its audit event in the same transaction. */
-async function inTenant<T>(call: ApiCall, acct: AccountCaller, fn: (ctx: StoreContext) => Promise<T>): Promise<T> {
-  const { router, keyring } = runtime()
-  const keys = await keyring.forOrg(acct.org.id)
-  const value = await router.withTenant(acct.org.id, async (tx) => {
-    const done = await fn({ tx, keys })
-    await audit(tx, auditFields(call, 'ok'))
-    return done
-  })
-  call.audit.written = true
-  return value
-}
-
-const reading = <T>(acct: AccountCaller, fn: (tx: Tx) => Promise<T>) => runtime().router.withTenant(acct.org.id, fn)
-const platform = <T>(fn: (tx: Tx) => Promise<T>) => runtime().router.withPlatform(fn)
-
 /** The platform operator making the call, in their own browser session (`DOCKET_PLATFORM_ADMINS`); anyone else is refused. */
 function mustOperate(call: ApiCall): SignedIn {
   const session = call.caller.session
   if (!session || !isPlatformAdmin(session)) refuse('Only a platform operator can do that.')
   return session
 }
-
-function refuse(message = 'You do not have access to that.'): never {
-  throw new ApiFailure('forbidden', message)
-}
-
-const str = (value: unknown) => (typeof value === 'string' ? value : undefined)
-
 /** A member a request names, by login (a person's or a system account's name) or id; `everyone` for everyone. */
 async function granteeFrom(acct: AccountCaller, ref: string): Promise<{ who: Grantee; kind: 'human' | 'service' | 'everyone'; login: string }> {
   if (ref === 'everyone') return { who: { kind: 'everyone' }, kind: 'everyone', login: 'everyone' }
@@ -487,6 +379,50 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   // --- The platform operator -------------------------------------------------------
+  'operator.waitlist.list': async (call) => {
+    mustOperate(call)
+    const filter = (call.query.status as 'waiting' | 'invited' | 'all' | undefined) ?? 'waiting'
+    const [entries, waiting, live] = await platform(async (tx) =>
+      Promise.all([listWaitlist(tx, filter === 'all' ? {} : { status: filter }), listWaitlist(tx, { status: 'waiting' }).then((rows) => rows.length), countLiveOrgs(tx)]),
+    )
+    call.audit.target = ['operator:waitlist']
+    return {
+      body: {
+        filter,
+        waiting,
+        platform: { live, max: runtime().maxOrgs },
+        entries: entries.map((entry) => ({
+          id: entry.id,
+          via: entry.via,
+          email: entry.email,
+          team_name: entry.teamName,
+          team_size: entry.teamSize,
+          github_login: entry.githubLogin,
+          github_verified: entry.githubVerified,
+          note: entry.note,
+          status: entry.status,
+          allowlisted: entry.allowlisted,
+          created_at: entry.createdAt.toISOString(),
+          invited_at: entry.invitedAt?.toISOString() ?? null,
+          invited_by: entry.invitedByLogin,
+        })),
+      },
+    }
+  },
+
+  // Lets a waitlist entry in through the beta's own invite: its verified GitHub account joins the allowlist.
+  'operator.waitlist.invite': async (call) => {
+    const operator = mustOperate(call)
+    const invited = await platform(async (tx) => {
+      const entry = await inviteFromWaitlist(tx, { id: call.params.id ?? '', invitedBy: operator.id })
+      call.audit.target = [`waitlist:${entry.id}`, `github:${entry.githubLogin}`]
+      await audit(tx, auditFields({ ...call, action: 'waitlist.invite' }, 'ok'))
+      call.audit.written = true
+      return entry
+    })
+    return { body: { who: invited.teamName ?? invited.email ?? `@${invited.githubLogin}`, github_login: invited.githubLogin } }
+  },
+
   'operator.accounts.list': async (call) => {
     mustOperate(call)
     const { accounts, defaults, platform: box } = await operatorOverview()
@@ -678,15 +614,20 @@ export const HANDLERS: Record<string, Handler> = {
     const acct = await account(call)
     const { who, kind } = await granteeFrom(acct, call.params.user ?? '')
     if (who.kind !== 'user') throw new ApiFailure('not_found', 'No such member.')
-    await inPlatform(call, acct, async (tx) => {
+    // One transaction: the membership and its grants, then - as the account - what the directory said about them
+    // (no policy trusts a role they no longer hold here) and the audit event. Not inPlatform, which would enter
+    // the account a second time.
+    const { router } = runtime()
+    await router.withPlatform(async (tx) => {
       const removed = await removeMember(tx, { orgId: acct.org.id, userId: who.id, actor: acct.principal })
       if (kind === 'service') await notifyRevoked(tx, `user:${who.id}`)
       call.audit.target = [`user:${who.id}`]
       call.audit.args = removed
-      await runtime().router.enterTenant(tx, acct.org.id)
-      // What the directory said about them goes too: no policy trusts a role they no longer hold here.
+      await router.enterTenant(tx, acct.org.id)
       if (await removeMemberAttributes({ tx }, who.id)) await trustChanged(tx)
+      await audit(tx, auditFields(call, 'ok'))
     })
+    call.audit.written = true
     return { status: 204, body: null }
   },
 
@@ -1071,6 +1012,7 @@ export const HANDLERS: Record<string, Handler> = {
     if (enrichment && !acct.capsAt(ACCOUNT).has('settings')) refuse(`Changing ${workspace.name}'s enrichment needs Change settings on the account.`)
     if (cognee?.enabled === true && !runtime().cognee) throw new ApiFailure('invalid_request', 'cognee does not run on this server, so it cannot be turned on.')
     const by = `user:${call.caller.user.id}`
+    let published: { number: number; added: string[] } | null = null
     await inPlatformThenTenant(
       call,
       acct,
@@ -1093,11 +1035,12 @@ export const HANDLERS: Record<string, Handler> = {
             monthlyLimitUsd: enrichment.monthly_limit_usd ?? current.monthlyLimitUsd,
           }
           // Turning it on first publishes what it writes with onto the ontology, if the head lacks it.
-          const published = next.enabled
+          const done = next.enabled
             ? await ensureEnrichmentOntology(ctx, workspace.id, { actor: call.caller.actor, login: call.caller.user.login, requestId: call.meta.requestId })
             : null
+          if (done) published = { number: done.number, added: [...done.added] }
           await saveEnrichmentSettings(ctx.tx, workspace.id, { ...next, capUsd, by })
-          args.enrichment = { ...next, ontology: published?.number ?? null }
+          args.enrichment = { ...next, ontology: done?.number ?? null }
         }
         if (cognee) {
           const current = await cogneeSettings(ctx.tx, workspace.id)
@@ -1109,7 +1052,7 @@ export const HANDLERS: Record<string, Handler> = {
         call.audit.args = args
       },
     )
-    return { body: await settingsView(acct.org, { kind: 'docket', id: workspace.id }, names) }
+    return { body: { ...(await settingsView(acct.org, { kind: 'docket', id: workspace.id }, names)), ...(enrichment ? { published } : {}) } }
   },
 
   // --- System accounts ---------------------------------------------------------
@@ -1276,6 +1219,19 @@ export const HANDLERS: Record<string, Handler> = {
       },
     }
   },
+
+  // --- Inside a docket (dockets.ts) ---------------------------------------------
+  ...DOCKET_HANDLERS,
+  ...RECORD_HANDLERS,
+  ...ONTOLOGY_HANDLERS,
+  ...ACCOUNT_HANDLERS,
+  ...ASK_HANDLERS,
+  ...DOCKET_SETTINGS_HANDLERS,
+  ...REPO_HANDLERS,
+  ...DOCKET_DRAFT_HANDLERS,
+  ...CONSENT_HANDLERS,
+  ...JOINING_HANDLERS,
+  ...SIGNUP_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

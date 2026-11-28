@@ -29,7 +29,7 @@ export class ApiFailure extends Error {
   constructor(
     readonly code: ApiErrorCode,
     message: string,
-    readonly issues?: { path: string; message: string }[],
+    readonly issues?: { path: string; message: string; code?: string }[],
     readonly headers: Record<string, string> = {},
   ) {
     super(message)

@@ -81,14 +81,15 @@ test('a docket saved as a template is offered by New docket, managed by owners a
   await signIn(bob, bobLogin)
   await bob.getByRole('button', { name: /^Accept and join/ }).click()
   await expect(bob.getByTestId('my-role')).toHaveText('Writer on General')
-  expect((await bob.request.get(`/a/${org}/templates`)).status()).toBe(403)
+  expect((await bob.request.get(`/api/v1/accounts/${org}/templates`)).status()).toBe(403)
   await bob.goto(`/a/${org}/d/sales/settings`)
   await expect(bob.getByTestId('save-template')).toHaveCount(0)
-  const refused = await bob.request.post(`/a/${org}/d/sales/settings?/saveTemplate`, {
-    form: { csrf: await csrfOf(bob), name: 'Sneaky' },
-    headers: { origin: new URL(bob.url()).origin, 'x-sveltekit-action': 'true' },
+  // The web UI saves through the API, which refuses a crafted call the same.
+  const refused = await bob.request.post(`/api/v1/accounts/${org}/templates`, {
+    data: { name: 'Sneaky', docket: 'sales' },
+    headers: { 'x-csrf-token': await csrfOf(bob) },
   })
-  expect(await refused.text()).not.toContain('Saved as the')
+  expect(refused.status()).toBe(403)
   expect((await bob.request.get(`/a/${org}/dockets/new`)).status()).toBe(403)
 
   // Deleting it leaves the docket started from it as it was.
@@ -122,7 +123,7 @@ test("another org never sees an org's templates", async ({ browser }) => {
   await expect(carol.getByTestId('template-catalogue')).not.toContainText(`Secret template ${suffix}`)
   await carol.goto(`/a/${orgB}/templates`)
   await expect(carol.getByText(`Secret template ${suffix}`)).toHaveCount(0)
-  expect((await carol.request.get(`/a/${orgA}/templates`)).status()).toBe(404)
+  expect((await carol.request.get(`/api/v1/accounts/${orgA}/templates`)).status()).toBe(404)
 })
 
 test('describing the domain says plainly when AI cannot draft, and creates nothing', async ({ page }) => {
@@ -137,7 +138,9 @@ test('describing the domain says plainly when AI cannot draft, and creates nothi
   await page.getByRole('button', { name: 'Draft with AI' }).click()
   await expect(page.getByRole('alert')).toContainText('AI is not set up for this account yet')
   await expect(page.getByLabel('What should this docket keep track of?')).toHaveValue('Pets, their owners, appointments and treatments at our vet clinic.')
-  expect((await page.request.get(`/a/${org}/d/vets/ontology`)).status()).toBe(404)
+  expect((await page.request.get(`/api/v1/accounts/${org}/dockets/vets`)).status()).toBe(404)
   // Another member's draft, or one that never was, is not found.
-  expect((await page.request.get(`/a/${org}/dockets/new/draft/00000000-0000-0000-0000-000000000000`)).status()).toBe(404)
+  expect((await page.request.get(`/api/v1/accounts/${org}/docket-drafts/00000000-0000-0000-0000-000000000000`)).status()).toBe(404)
+  await page.goto(`/a/${org}/dockets/new/draft/00000000-0000-0000-0000-000000000000`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
 })

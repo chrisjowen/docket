@@ -62,16 +62,15 @@ test.describe('the beta waitlist', () => {
     await signIn(page, 'carol')
     await expect(page.getByRole('heading', { name: /^Welcome/ })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Operator console' })).toHaveCount(0)
-    expect((await page.goto('/admin/waitlist'))?.status()).toBe(404)
-    expect((await page.goto('/admin/accounts'))?.status()).toBe(404)
     const csrf = await page.locator('input[name="csrf"]').first().inputValue()
+    for (const path of ['/admin/waitlist', '/admin/accounts']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
+    }
     const [row] = await entry({ login })
-    const forbidden = await page.request.post('/admin/waitlist?/invite', {
-      form: { csrf, entry: row.id },
-      headers: { origin: new URL(page.url()).origin },
-      maxRedirects: 0,
-    })
-    expect(forbidden.status()).toBe(404)
+    // The web UI lets an entry in through the API, which refuses anyone but an operator.
+    const forbidden = await page.request.post(`/api/v1/operator/waitlist/${row.id}/invite`, { headers: { 'x-csrf-token': csrf } })
+    expect(forbidden.status()).toBe(403)
     expect((await entry({ login }))[0]).toMatchObject({ status: 'waiting' })
 
     const admin = await (await browser.newContext()).newPage()

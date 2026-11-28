@@ -14,19 +14,30 @@ import { ConnectionError, createConnection } from './connections.js'
 import { DEVICE_CODE_GRANT, PAGE_CSP, createOAuthServer, oauthCookieKeys, type OAuthEndpoint, type OAuthServer } from './provider.js'
 import { authorizationServerMetadata } from './resource-metadata.js'
 
-/** Just enough of a cookie jar for one browser: names to values, paths ignored. */
+/** Just enough of a cookie jar for one browser: a cookie is sent where its path covers the request's, as a browser does. */
 function jar() {
-  const cookies = new Map<string, string>()
+  const cookies = new Map<string, { name: string; value: string; path: string }>()
   return {
     take(response: Response) {
       for (const line of response.headers.getSetCookie()) {
-        const [pair] = line.split(';')
+        const [pair, ...attributes] = line.split(';')
         const at = pair?.indexOf('=') ?? -1
-        if (pair && at > 0) cookies.set(pair.slice(0, at), pair.slice(at + 1))
+        if (!pair || at <= 0) continue
+        const path = attributes.map((attribute) => attribute.trim()).find((attribute) => attribute.toLowerCase().startsWith('path='))?.slice(5) || '/'
+        const name = pair.slice(0, at)
+        const value = pair.slice(at + 1)
+        if (value) cookies.set(`${path} ${name}`, { name, value, path })
+        else cookies.delete(`${path} ${name}`)
       }
     },
-    header: () => [...cookies].map(([name, value]) => `${name}=${value}`).join('; '),
-    get: (name: string) => cookies.get(name),
+    header: (url: string) => {
+      const { pathname } = new URL(url)
+      return [...cookies.values()]
+        .filter(({ path }) => pathname === path || pathname.startsWith(path.endsWith('/') ? path : `${path}/`))
+        .map(({ name, value }) => `${name}=${value}`)
+        .join('; ')
+    },
+    get: (name: string) => [...cookies.values()].find((cookie) => cookie.name === name)?.value,
   }
 }
 
@@ -150,9 +161,8 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
     return body.client_id
   }
 
-  /** The browser's part: authorize, consent, resume; returns the code. */
-  async function authorize(clientId: string, resource: string, verifier: string) {
-    const browser = jar()
+  /** The browser starts a request: it is sent to the consent screen, holding that request's consent cookie. Returns its uid. */
+  async function begin(browser: ReturnType<typeof jar>, clientId: string, resource: string, verifier: string) {
     const challenge = createHash('sha256').update(verifier).digest('base64url')
     const query = new URLSearchParams({
       client_id: clientId,
@@ -164,7 +174,8 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
       resource,
       state: 'st',
     })
-    const start = await fetch(`${origin}/oauth/authorize?${query}`, { redirect: 'manual' })
+    const at = `${origin}/oauth/authorize?${query}`
+    const start = await fetch(at, { redirect: 'manual', headers: { cookie: browser.header(at) } })
     browser.take(start)
     const consentAt = new URL(start.headers.get('location') ?? '', origin)
     expect(consentAt.pathname).toMatch(/^\/oauth\/consent\/[\w-]+$/)
@@ -173,21 +184,46 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
     expect(interactionCookieValid({ get: browser.get }, uid, keys)).toBe(true)
     expect(interactionCookieValid({ get: browser.get }, 'someone-else', keys)).toBe(false)
     expect(interactionCookieValid({ get: browser.get }, uid, oauthCookieKeys(randomBytes(32)))).toBe(false)
+    return uid
+  }
 
+  /** The consent screen allows request `uid` and the browser resumes it; returns the code. */
+  async function finish(browser: ReturnType<typeof jar>, uid: string, clientId: string, resource: string) {
+    expect(interactionCookieValid({ get: browser.get }, uid, keys)).toBe(true)
     const consent = await describeConsent(oauth.provider, uid)
     expect(consent).toMatchObject({ clientName: 'Test client', redirectHost: '127.0.0.1:9', localApp: true, resource, requested: ['docket:read', 'docket:write'] })
     // As the consent page does: the named connection, here one that reads only, is written before the grant it names.
     const grantId = newGrantId()
     await platform((tx) => createConnection(tx, { grantId, orgId: 'orga', userId: 'u-1', clientId, name: 'Test client — Mac', readOnly: true, dockets: ['ws1'] }))
     const { continueTo: returnTo } = await approveConsent(oauth.provider, uid, { accountId: 'u-1', resource, grantId })
-    const resumed = await fetch(returnTo, { redirect: 'manual', headers: { cookie: browser.header() } })
+    const resumed = await fetch(returnTo, { redirect: 'manual', headers: { cookie: browser.header(returnTo) } })
+    browser.take(resumed)
     expect(resumed.status).toBe(303)
     const back = new URL(resumed.headers.get('location') ?? '', origin)
     expect(back.origin + back.pathname, back.toString()).toBe('http://127.0.0.1:9/callback')
-    expect(back.origin + back.pathname).toBe('http://127.0.0.1:9/callback')
     expect(back.searchParams.get('state')).toBe('st')
+    // The request is over: its consent cookie goes with it.
+    expect(interactionCookieValid({ get: browser.get }, uid, keys)).toBe(false)
     return back.searchParams.get('code') as string
   }
+
+  /** The browser's part: authorize, consent, resume; returns the code. */
+  async function authorize(clientId: string, resource: string, verifier: string) {
+    const browser = jar()
+    return finish(browser, await begin(browser, clientId, resource, verifier), clientId, resource)
+  }
+
+  it('lets two requests started side by side in one browser both finish, each with its own consent cookie', async () => {
+    const clientId = await register()
+    const browser = jar()
+    const first = await begin(browser, clientId, `${origin}/mcp/acme/platform`, randomBytes(32).toString('base64url'))
+    const second = await begin(browser, clientId, `${origin}/mcp/acme/data`, randomBytes(32).toString('base64url'))
+    expect(second).not.toBe(first)
+
+    expect(await finish(browser, first, clientId, `${origin}/mcp/acme/platform`)).toEqual(expect.any(String))
+    expect(interactionCookieValid({ get: browser.get }, second, keys)).toBe(true)
+    expect(await finish(browser, second, clientId, `${origin}/mcp/acme/data`)).toEqual(expect.any(String))
+  })
 
   it('issues an opaque token for one workspace only, through code + PKCE + resource', async () => {
     const clientId = await register()
@@ -271,7 +307,7 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
     // As the consent page does: the connection is written under this id before the grant that will carry it exists.
     await platform((tx) => createConnection(tx, { grantId, orgId: 'orga', userId: 'u-1', clientId, name: 'Pre-written', readOnly: true, dockets: ['ws1'] }))
     const { continueTo } = await approveConsent(oauth.provider, uid, { accountId: 'u-1', resource, grantId })
-    const resumed = await fetch(continueTo, { redirect: 'manual', headers: { cookie: browser.header() } })
+    const resumed = await fetch(continueTo, { redirect: 'manual', headers: { cookie: browser.header(continueTo) } })
     const code = new URL(resumed.headers.get('location') ?? '', origin).searchParams.get('code') as string
     const exchanged = await fetch(`${origin}/oauth/token`, form({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: 'http://127.0.0.1:9/callback', code_verifier: verifier, resource }))
     const tokens = (await exchanged.json()) as { access_token: string }
@@ -493,20 +529,21 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
 
     /** The browser's part: the code entry page, its confirmation, and on to the consent screen; returns the interaction uid. */
     async function enterCode(browser: ReturnType<typeof jar>, userCode: string): Promise<string> {
-      const opened = await fetch(`${origin}/oauth/device?${new URLSearchParams({ user_code: userCode })}`, { headers: { cookie: browser.header() } })
+      const entry = `${origin}/oauth/device?${new URLSearchParams({ user_code: userCode })}`
+      const opened = await fetch(entry, { headers: { cookie: browser.header(entry) } })
       browser.take(opened)
       // The pages this server renders itself carry the web app's CSP (§19); this one's auto-submit script by its hash.
       expect(opened.headers.get('content-security-policy')).toMatch(/script-src 'self' 'sha256-[\w+/=]+'/)
       const xsrf = field(await opened.text(), 'xsrf')
       expect(xsrf).not.toBe('')
-      const confirm = await fetch(`${origin}/oauth/device`, { ...form({ xsrf, user_code: userCode }), headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: browser.header() } })
+      const confirm = await fetch(`${origin}/oauth/device`, { ...form({ xsrf, user_code: userCode }), headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: browser.header(`${origin}/oauth/device`) } })
       browser.take(confirm)
       expect(confirm.headers.get('content-security-policy')).toBe(PAGE_CSP)
       const page = await confirm.text()
       expect(page).toContain(userCode)
       const confirmed = await fetch(`${origin}/oauth/device`, {
         ...form({ xsrf: field(page, 'xsrf'), user_code: userCode, confirm: 'yes' }),
-        headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: browser.header() },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: browser.header(`${origin}/oauth/device`) },
         redirect: 'manual',
       })
       browser.take(confirmed)
@@ -540,7 +577,7 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
       const grantId = newGrantId()
       await platform((tx) => createConnection(tx, { grantId, orgId: 'orga', userId: 'u-1', clientId: 'docket-cli', name: 'docket CLI', readOnly: false, dockets: ['ws1'] }))
       const { continueTo: returnTo } = await approveConsent(oauth.provider, uid, { accountId: 'u-1', resource: resource(), grantId })
-      const resumed = await fetch(returnTo, { headers: { cookie: browser.header() } })
+      const resumed = await fetch(returnTo, { headers: { cookie: browser.header(returnTo) } })
       expect(resumed.status).toBe(200)
       expect(await resumed.text()).toContain('Your terminal is signed in')
 
@@ -565,14 +602,16 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
       const browser = jar()
       const uid = await enterCode(browser, started.user_code)
       const returnTo = await denyConsent(oauth.provider, uid)
-      await fetch(returnTo, { headers: { cookie: browser.header() } })
+      expect(interactionCookieValid({ get: browser.get }, uid, keys)).toBe(true)
+      browser.take(await fetch(returnTo, { headers: { cookie: browser.header(returnTo) } }))
+      expect(interactionCookieValid({ get: browser.get }, uid, keys)).toBe(false)
       expect(await (await poll(started.device_code)).json()).toMatchObject({ error: 'access_denied' })
 
       const opened = await fetch(`${origin}/oauth/device`)
       browser.take(opened)
       const wrong = await fetch(`${origin}/oauth/device`, {
         ...form({ xsrf: field(await opened.text(), 'xsrf'), user_code: 'BBBB-BBBB' }),
-        headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: browser.header() },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: browser.header(`${origin}/oauth/device`) },
       })
       expect(await wrong.text()).toContain('not one this server issued')
     })

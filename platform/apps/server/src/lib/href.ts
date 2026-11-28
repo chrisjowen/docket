@@ -7,5 +7,8 @@
  * `resolve` does not know. Neither app has a base path.
  */
 export function href(route: string, params: Record<string, string> = {}): string {
-  return route.replace(/\[(\w+)\]/g, (_, name: string) => encodeURIComponent(params[name] ?? ''))
+  // A rest parameter (`[...path]`) keeps its slashes.
+  return route.replace(/\[(\.\.\.)?(\w+)\]/g, (_, rest: string | undefined, name: string) =>
+    rest ? (params[name] ?? '').split('/').map(encodeURIComponent).join('/') : encodeURIComponent(params[name] ?? ''),
+  )
 }

@@ -339,7 +339,7 @@ A `docket-server.yaml` with `version: 1` and `mode: multi-tenant` selects it:
 ```bash
 docket serve --config docket-server.yaml          # an install: production unless the file says otherwise
 docket open  --config docket-server.yaml          # a local preview: development, and opens the browser
-docket serve --config docket-server.yaml --no-ui  # headless: the API, MCP, OAuth and sign-in, no product pages
+docket serve --config docket-server.yaml --no-ui  # headless: the API, MCP and OAuth, no pages (host the web UI apart)
 docket serve --config docket-server.yaml --no-worker  # the API without the worker in this process
 docket serve worker --config docket-server.yaml   # the worker alone, as a separate process
 ```
@@ -561,12 +561,6 @@ rebuilds from Postgres.
 
 ### Not yet
 
-- **The UI as its own deployment, for every page.** The web UI's pages can be
-  hosted on their own, in front of the server
-  ([`packages/docket-ui/cloud`](../packages/docket-ui/cloud/README.md)), but
-  only a docket's Access tab has moved there so far; the server still renders
-  the rest, so the host passes them through. `--no-ui` turns every product
-  page off, the web UI's included.
 - **Linking identities.** A person who signs in with a second provider is a
   second user until an account settings page can link the two.
 - **Password changes** happen in the config. There is no page for changing

@@ -176,6 +176,7 @@ test('a schema in the old evidence form converts to sources and policies, every 
   await workspace('Legacy', LEGACY)
   await page.goto(`/a/${org}/d/legacy/ontology`)
   await page.getByRole('button', { name: 'Start a draft' }).click()
+  await expect(page).toHaveURL(/\?draft=/)
   await page.getByRole('tab', { name: /^Policies/ }).click()
   await page.getByRole('button', { name: 'Convert to sources & policies' }).click()
   await expect(page.locator('tr[data-policy="code evidence"]')).toBeVisible()

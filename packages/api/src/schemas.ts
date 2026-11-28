@@ -437,8 +437,8 @@ export const ApiError = z.object({
   error: z.enum(API_ERROR_CODES),
   error_description: z.string(),
   request_id: z.string(),
-  /** For `invalid_request`: what in the request was wrong, by path. */
-  issues: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
+  /** For `invalid_request`: what in the request was wrong, by path, and for a refused write the validator's code. */
+  issues: z.array(z.object({ path: z.string(), message: z.string(), code: z.string().optional() })).optional(),
 })
 export type ApiError = z.infer<typeof ApiError>
 
