@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { docket, op } from './define.js'
+import { docket, op, withDocket } from './define.js'
 
 /**
  * The operations inside one docket - what its pages read and change: its
@@ -69,6 +69,45 @@ export const Activity = z.object({
   events: z.array(ActivityEvent),
 })
 
+export const PROPOSAL_STATUSES = ['pending', 'accepted', 'rejected'] as const
+
+/** One replacement awaiting proof, or decided: which record it would replace, by which, and how far its evidence goes. */
+export const ProposalRow = z.object({
+  id: z.string(),
+  status: z.enum(PROPOSAL_STATUSES),
+  /** The record it would replace, and the one replacing it, by id and (while they exist) title. */
+  resource: z.string(),
+  resource_title: z.string().nullable(),
+  by: z.string(),
+  by_title: z.string().nullable(),
+  score: z.number().nullable(),
+  threshold: z.number().nullable(),
+  /** Its score was taken before the evidence last changed. */
+  stale: z.boolean(),
+  recorded_at: timestamp,
+})
+
+/**
+ * A docket's proposals (`proposals.list`): one status's queue, how many each
+ * status holds, and one proposal in full - the one asked for, or the first in
+ * the queue - with its evidence explained (as `/api/o/.../proposals/{id}`
+ * shows a proposal), what a confirmation from the caller would be worth, and
+ * what an agent that proposed it was told (`docket_supersede`'s answer).
+ */
+export const Proposals = z.object({
+  status: z.enum([...PROPOSAL_STATUSES, 'all']),
+  counts: z.object({ pending: z.number().int(), accepted: z.number().int(), rejected: z.number().int(), all: z.number().int() }),
+  proposals: z.array(ProposalRow),
+  detail: loose.nullable(),
+})
+
+/** A decision on a proposal (`proposals.decide`): the proposal as it now stands. */
+export const ProposalDecision = z.object({
+  decision: z.enum(['confirm', 'reject', 'accept']),
+  changed: z.boolean(),
+  proposal: z.object({ status: z.enum(PROPOSAL_STATUSES), score: z.number(), threshold: z.number() }).loose().nullable(),
+})
+
 export const DOCKET_OPERATIONS = [
   op({
     id: 'dockets.graph',
@@ -95,6 +134,38 @@ export const DOCKET_OPERATIONS = [
     }),
     needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
     response: Activity,
+    status: 200,
+  }),
+  op({
+    id: 'proposals.list',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/proposals',
+    tag: 'Proposals',
+    summary: "A docket's proposals - replacements awaiting proof - by status, with one in full.",
+    params: docket,
+    query: z.object({
+      status: z.enum([...PROPOSAL_STATUSES, 'all']).optional().describe('Default: pending, or all with `id`'),
+      id: z.string().min(1).max(100).optional().describe('The proposal to show in full; default: the first listed'),
+    }),
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: Proposals,
+    status: 200,
+  }),
+  op({
+    id: 'proposals.decide',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/proposals/{id}/decision',
+    tag: 'Proposals',
+    summary:
+      'Decides on a pending proposal: confirm it (first-hand evidence from you, scored like any other), reject it (the older record stays current; both are kept), or accept it regardless of its score (an override).',
+    params: withDocket({ id: z.string().min(1).max(100) }),
+    body: z.object({
+      decision: z.enum(['confirm', 'reject', 'accept']),
+      note: z.string().max(2000).optional().describe('With confirm: what you saw'),
+      reason: z.string().max(2000).optional().describe('With reject or accept: why (required)'),
+    }),
+    needs: { capability: 'write', on: 'docket', text: 'Write on the docket to confirm or reject; Decide on proposals to accept regardless' },
+    response: ProposalDecision,
     status: 200,
   }),
 ] as const

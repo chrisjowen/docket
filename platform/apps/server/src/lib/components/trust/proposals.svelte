@@ -7,7 +7,8 @@
   import Csrf from '$lib/components/csrf.svelte'
   import Why from '$lib/components/trust/why.svelte'
   import { typeCode } from '$lib/docket'
-  import type { loadProposals } from '$lib/server/proposals'
+  import { href } from '$lib/href'
+  import type { ProposalsQueue } from '$lib/server/proposals'
 
   /**
    * Replacements awaiting proof (trust design §6.3): the queue of supersede
@@ -15,7 +16,7 @@
    * has got and what would carry it, the decisions, its evidence explained,
    * what search and the agent are told meanwhile, and its history.
    */
-  type Loaded = Awaited<ReturnType<typeof loadProposals>>
+  type Loaded = ProposalsQueue
   interface Props {
     data: Loaded & {
       org: { slug: string }
@@ -94,7 +95,7 @@
 
 <nav class="filters seg" aria-label="Proposals by status">
   {#each FILTERS as filter (filter.status)}
-    <a href="{resolve('/o/[org]/w/[ws]/proposals', ws)}?status={filter.status}" aria-current={data.status === filter.status ? 'page' : undefined}
+    <a href="{href('/o/[org]/w/[ws]/proposals', ws)}?status={filter.status}" aria-current={data.status === filter.status ? 'page' : undefined}
       >{filter.label} <span class="count">{data.counts[filter.status]}</span></a
     >
   {/each}
@@ -105,7 +106,7 @@
     {#each data.queue as item (item.id)}
       <li>
         <a
-          href="{resolve('/o/[org]/w/[ws]/proposals/[id]', { ...ws, id: item.id })}?status={data.status}"
+          href="{href('/o/[org]/w/[ws]/proposals/[id]', { ...ws, id: item.id })}?status={data.status}"
           aria-current={detail?.id === item.id ? 'page' : undefined}
           data-proposal={item.id}
         >

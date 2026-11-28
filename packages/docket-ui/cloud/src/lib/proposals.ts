@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import type { ResponseBody } from '@docket/api'
+
+import type { ProposalsQueue } from '$platform/server/proposals'
+
+import { call } from './api'
+import { text, type Action } from './forms'
+
+/**
+ * A docket's Proposals tab, as the server's page drew it (`$platform`'s
+ * `Proposals`): the queue from `proposals.list`, the decisions through
+ * `proposals.decide`.
+ */
+
+type Listed = ResponseBody<'proposals.list'>
+
+/** The queue as the Proposals component reads it; what the caller may decide comes from the docket's capabilities. */
+export function queueOf(listed: Listed, here: { write: boolean; decide: boolean }): ProposalsQueue {
+  return {
+    status: listed.status,
+    counts: listed.counts,
+    queue: listed.proposals.map((row) => ({
+      id: row.id,
+      status: row.status,
+      resource: row.resource,
+      by: row.by,
+      score: row.score,
+      threshold: row.threshold,
+      stale: row.stale,
+      recordedAt: row.recorded_at,
+      byTitle: row.by_title,
+      resourceTitle: row.resource_title,
+    })),
+    detail: listed.detail as unknown as ProposalsQueue['detail'],
+    canDecide: here.write,
+    canOverride: here.decide,
+  }
+}
+
+const statusOf = (url: URL) => {
+  const status = url.searchParams.get('status')
+  return status === 'pending' || status === 'accepted' || status === 'rejected' || status === 'all' ? status : undefined
+}
+
+/** One load of the tab: `id` is the proposal shown in full (the first listed when null). */
+export async function loadQueue(fetcher: typeof fetch, params: { org: string; ws: string }, url: URL, here: { write: boolean; decide: boolean }, id: string | null) {
+  const listed = await call(fetcher, 'proposals.list', { params: { acct: params.org, docket: params.ws }, query: { status: statusOf(url), id: id ?? undefined } })
+  return queueOf(listed, here)
+}
+
+/** What a decision came to, in the words the server's page used. */
+function flashOf(decision: 'confirm' | 'reject' | 'accept', outcome: ResponseBody<'proposals.decide'>['proposal']): string {
+  if (decision === 'reject') return 'Rejected. The older record stays current; both are kept.'
+  if (decision === 'accept') return 'Accepted regardless, recorded as an override. Search now answers with the replacement.'
+  return outcome?.status === 'accepted'
+    ? `Confirmed, and that carried it: ${outcome.score.toFixed(2)} clears ${outcome.threshold.toFixed(2)}. Search now answers with the replacement.`
+    : `Confirmed. It now scores ${outcome?.score.toFixed(2) ?? '?'} of the ${outcome?.threshold.toFixed(2) ?? '?'} it needs.`
+}
+
+/** The Proposals component's forms (`?/confirm`, `?/reject`, `?/accept`), on the proposal shown in full. */
+export function decisionActions(target: () => { acct: string; docket: string; id: string | null }): Record<string, Action> {
+  const decide =
+    (decision: 'confirm' | 'reject' | 'accept'): Action =>
+    async (data) => {
+      const { acct, docket, id } = target()
+      if (!id) return { decision, problem: 'Choose a proposal first.' }
+      const words = text(data, decision === 'confirm' ? 'note' : 'reason')
+      const done = await call(fetch, 'proposals.decide', {
+        params: { acct, docket, id },
+        body: decision === 'confirm' ? { decision, note: words } : { decision, reason: words },
+      })
+      return { decision, flash: flashOf(decision, done.proposal) }
+    }
+  return { confirm: decide('confirm'), reject: decide('reject'), accept: decide('accept') }
+}

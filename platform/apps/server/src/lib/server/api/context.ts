@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { audit, type Outcome } from '@docket/platform-audit'
-import { workspaceBySlug, type StoreContext, type Workspace } from '@docket/platform-canonical-store'
+import { actsFor, principalLabel } from '@docket/platform-auth'
+import { workspaceBySlug, type StoreContext, type Workspace, type Writer } from '@docket/platform-canonical-store'
 import { docketPlace, type Capability, type Tx } from '@docket/platform-tenancy'
 
 import { namespaceAccess, seesDocket, type NamespaceAccess } from '../request'
@@ -148,3 +149,16 @@ export async function inDocket<T>(
   return value
 }
 
+/**
+ * Who a change to a docket's knowledge is recorded as: a browser session as the app's own forms record it (the
+ * member, through the web); a token or connection as MCP names it (its owner, with which credential), through
+ * the API (`cli`) or, for a connection, its client (`mcp`).
+ */
+export async function writerOf(call: ApiCall, workspaceId: string): Promise<Writer> {
+  const { caller } = call
+  const base = { workspaceId, actor: caller.actor, requestId: call.meta.requestId }
+  const credential = caller.credential
+  if (!credential) return { ...base, label: `${caller.user.login} (web)`, channel: 'ui', principal: caller.user.login }
+  const { label, person } = await platform(async (tx) => ({ label: await principalLabel(tx, credential), person: await actsFor(tx, credential.userId) }))
+  return { ...base, label, channel: credential.via === 'oauth' ? 'mcp' : 'cli', ...(person ? { principal: person } : {}) }
+}

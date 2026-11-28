@@ -14,6 +14,7 @@
   import { railOf, type FactNote } from '$lib/graph/notes'
   import { docketText } from '$lib/graph/sheet'
   import { recordBand, sourcesOf, standingOf, weightOf } from '$lib/graph/standing'
+  import { href } from '$lib/href'
   import { BAND_LABELS, BAND_STAMP, type Band } from '$lib/trust/bands'
 
   import Value from './value.svelte'
@@ -174,7 +175,7 @@
         <GitPullRequestArrow size={16} aria-hidden="true" />
         <span>
           {@render record(trust.pending.by)} proposes to replace it: its evidence scores <b class="mono">{trust.pending.score.toFixed(2)}</b> of the <b class="mono">{trust.pending.threshold.toFixed(2)}</b> it needs{trust.pending.stale ? ', and the record has changed since' : ''}. Until it is proven, this record stands.
-          <a href={resolve('/o/[org]/w/[ws]/proposals/[id]', { ...ws, id: trust.pending.proposal })}>Review the proposal</a>
+          <a href={href('/o/[org]/w/[ws]/proposals/[id]', { ...ws, id: trust.pending.proposal })}>Review the proposal</a>
         </span>
       </div>
     {/if}
@@ -183,7 +184,7 @@
         <GitPullRequestArrow size={16} aria-hidden="true" />
         <span>
           Proposes to replace {@render record(proposes.replaces)}: <b class="mono">{proposes.score.toFixed(2)}</b> of <b class="mono">{proposes.threshold.toFixed(2)}</b> so far.
-          <a href={resolve('/o/[org]/w/[ws]/proposals/[id]', { ...ws, id: proposes.proposal })}>Review the proposal</a>
+          <a href={href('/o/[org]/w/[ws]/proposals/[id]', { ...ws, id: proposes.proposal })}>Review the proposal</a>
         </span>
       </div>
     {/each}

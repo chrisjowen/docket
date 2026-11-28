@@ -118,4 +118,62 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket pages over /api/v1", () => {
     })
   })
 
+  describe('the proposals', () => {
+    it('proposals.list: the queue by status, with one in full, for whoever reads the docket', async () => {
+      expect(proposals.every(Boolean)).toBe(true)
+      for (const who of [f.as('guest'), f.as('writer'), f.bearer('writer'), f.bearer('writerOAuth'), f.bearer('adminReadOnly')]) {
+        const { status, body } = await f.api(who, 'GET', docket('/proposals'))
+        expect(status).toBe(200)
+        f.conforms('proposals.list', body)
+        expect(body).toMatchObject({ status: 'pending', counts: { pending: 3, all: 3 } })
+        expect(body.proposals).toHaveLength(3)
+        expect(body.proposals[0]).toMatchObject({ resource: expect.stringMatching(/^service\.old-/), resource_title: expect.stringMatching(/^Old /), status: 'pending' })
+        expect(body.detail).toMatchObject({ id: body.proposals[0].id, resource: body.proposals[0].resource })
+      }
+      // One asked for by id is shown in full; the queue is then every status's.
+      const one = await f.api(f.as('writer'), 'GET', docket(`/proposals?id=${proposals[1]}`))
+      expect(one.body).toMatchObject({ status: 'all', detail: { id: proposals[1], by: 'service.new-2' } })
+      // A writer is told what their confirmation would be worth; a reader is not.
+      expect(typeof one.body.detail.confirmed).toBe('number')
+      expect((await f.api(f.as('guest'), 'GET', docket(`/proposals?id=${proposals[1]}`))).body.detail.confirmed).toBeNull()
+      expect((await f.api(f.as('writer'), 'GET', docket('/proposals?status=rejected'))).body).toMatchObject({ proposals: [], detail: null })
+      expect(await f.api(f.as('writer'), 'GET', docket('/proposals?id=nope-nope'))).toMatchObject({ status: 404 })
+      await refusesReads('/proposals')
+    })
+
+    it('proposals.decide: writers confirm or reject, only Decide accepts regardless, and a read-only token decides nothing', async () => {
+      const decide = (who: ReturnType<UiFixture['as']>, id: string, body: Body, options = {}) => f.api(who, 'POST', docket(`/proposals/${id}/decision`), body, options)
+      // Refused: a reader, a read-only token, a writer accepting regardless, no reason, no CSRF token.
+      expect(await decide(f.as('guest'), proposals[0] as string, { decision: 'confirm' })).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await decide(f.bearer('adminReadOnly'), proposals[0] as string, { decision: 'confirm' })).toMatchObject({ status: 403, body: { error: 'read_only' } })
+      expect(await decide(f.as('writer'), proposals[0] as string, { decision: 'accept', reason: 'trust me' })).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await decide(f.as('writer'), proposals[0] as string, { decision: 'reject', reason: '  ' })).toMatchObject({ status: 400, body: { error_description: 'Say why it is rejected.' } })
+      expect(await decide(f.as('writer'), proposals[0] as string, { decision: 'confirm' }, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
+      expect(await decide(f.as('writer'), 'no-such-proposal', { decision: 'confirm' })).toMatchObject({ status: 404 })
+      expect(await decide(f.as('outsider'), proposals[0] as string, { decision: 'confirm' })).toMatchObject({ status: 404 })
+      expect((await f.api(f.as('writer'), 'GET', docket('/proposals'))).body.counts).toMatchObject({ pending: 3 })
+
+      // A writer confirms one by session (scored like any other evidence), and rejects another by token.
+      const confirmed = await decide(f.as('writer'), proposals[0] as string, { decision: 'confirm', note: 'I saw it' })
+      expect(confirmed.status).toBe(200)
+      f.conforms('proposals.decide', confirmed.body)
+      expect(confirmed.body).toMatchObject({ decision: 'confirm', changed: true, proposal: { score: expect.any(Number), threshold: expect.any(Number) } })
+      const rejected = await decide(f.bearer('writer'), proposals[1] as string, { decision: 'reject', reason: 'wrong successor' })
+      expect(rejected).toMatchObject({ status: 200, body: { decision: 'reject', proposal: { status: 'rejected' } } })
+      // An admin accepts the last regardless.
+      const accepted = await decide(f.as('admin'), proposals[2] as string, { decision: 'accept', reason: 'known good' })
+      expect(accepted).toMatchObject({ status: 200, body: { decision: 'accept', proposal: { status: 'accepted' } } })
+      const after = (await f.api(f.as('writer'), 'GET', docket('/proposals?status=all'))).body
+      expect(after.counts.rejected).toBe(1)
+      expect(after.counts.accepted).toBeGreaterThanOrEqual(1)
+
+      // Each decision is in the audit log as the API call, by whoever made it and through what.
+      const events = (await f.api(f.as('owner'), 'GET', f.acct('/audit?docket=main&action=api.proposals.decide'))).body.events as Body[]
+      expect(events.filter((event) => event.outcome === 'ok').map((event) => event.actor)).toEqual(
+        expect.arrayContaining([`user:${f.ids.writer}`, `user:${f.ids.admin}`, expect.stringMatching(/^token:/)]),
+      )
+      expect(events.some((event) => event.outcome === 'denied')).toBe(true)
+    })
+  })
+
 })

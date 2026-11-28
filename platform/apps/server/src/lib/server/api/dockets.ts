@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { CHANNELS, ingestActors, listIngests, workspaceGraph, type Channel, type IngestEvent } from '@docket/platform-canonical-store'
 
+import { decideProposal, DECISIONS, proposalsQueue, type Decision, type StatusFilter } from '../proposals'
 import { activityActors, actorNames } from '../workspace'
-import { inDocket, type Handler } from './context'
+import { ApiFailure } from './caller'
+import { inDocket, writerOf, type Handler } from './context'
 
 /**
  * What the operations inside a docket do (`@docket/api`'s dockets.ts): the
@@ -60,5 +62,51 @@ export const DOCKET_HANDLERS: Record<string, Handler> = {
         events: read.events.map((entry) => activityEvent(entry, display)),
       },
     }
+  },
+
+  'proposals.list': async (call) => {
+    const id = typeof call.query.id === 'string' ? call.query.id : null
+    const queue = await inDocket(call, async (scope) =>
+      proposalsQueue(scope, { status: (call.query.status as StatusFilter | undefined) ?? null, id, viewer: await writerOf(call, scope.workspace.id) }),
+    )
+    return {
+      body: {
+        status: queue.status,
+        counts: queue.counts,
+        proposals: queue.queue.map((row) => ({
+          id: row.id,
+          status: row.status,
+          resource: row.resource,
+          resource_title: row.resourceTitle,
+          by: row.by,
+          by_title: row.byTitle,
+          score: row.score,
+          threshold: row.threshold,
+          stale: row.stale,
+          recorded_at: row.recordedAt,
+        })),
+        detail: queue.detail,
+      },
+    }
+  },
+
+  'proposals.decide': async (call) => {
+    const decision = call.body.decision as Decision
+    const id = call.params.id ?? ''
+    call.audit.target = [id.slice(0, 100)]
+    const done = await inDocket(
+      call,
+      async ({ workspace, ctx }) => {
+        const result = await decideProposal(ctx, await writerOf(call, workspace.id), { decision, id, words: String((decision === 'confirm' ? call.body.note : call.body.reason) ?? '') })
+        const errors = result.diagnostics.filter((each) => each.severity === 'error')
+        // Refused: nothing was written, and the call is recorded as refused.
+        if (errors.length) throw new ApiFailure(errors.some((each) => each.code === 'unknown-proposal') ? 'not_found' : 'invalid_request', errors.map((each) => each.message).join(' '))
+        if (result.proposal) call.audit.target = [result.proposal.resource, result.proposal.supersededBy]
+        call.audit.args = { proposal: id.slice(0, 100), decision }
+        return result
+      },
+      { cap: DECISIONS[decision], change: true, denied: decision === 'accept' ? 'Only an owner or admin can accept a proposal regardless.' : 'You cannot decide on proposals here.' },
+    )
+    return { body: { decision, changed: done.changed, proposal: done.proposal ?? null } }
   },
 }
