@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { randomUUID } from 'node:crypto'
+
+import { tokenResolver } from '@docket/platform-auth'
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -57,6 +60,88 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(null, 'GET', f.acct('/members/overview'))).toMatchObject({ status: 401 })
       const writer = await f.api(f.bearer('writer'), 'GET', f.acct('/members/overview'))
       expect(writer).toMatchObject({ status: 200, body: { manage: false, invites: [], invitePlaces: [] } })
+    })
+  })
+
+  // As Settings › System accounts' own test did (it drove the pages' server, which is gone).
+  describe('Settings › System accounts', () => {
+    const resolver = () => tokenResolver({ platform: (fn) => f.org.router.withPlatform(fn) })
+    const resource = (workspaceId: string, docket: string) => ({ orgId: f.org.orgId, workspaceId, url: `https://docket.example/mcp/${f.slug()}/${docket}` })
+    const create = (who: string, name: string, place: string, role = 'writer') =>
+      f.api(f.as(who), 'POST', f.acct('/system-accounts'), { name, description: 'Actions', grants: [{ place, role }] })
+
+    it('is for those who manage system accounts or access somewhere: a writer is refused', async () => {
+      expect(await f.api(f.as('writer'), 'GET', f.acct('/system-accounts/overview'))).toMatchObject({ status: 403 })
+    })
+
+    it('makes a system account with no person acting for it, issues it a narrowed token, and tells the owners before it expires', async () => {
+      const made = await create('admin', 'github-sync', 'account')
+      expect(made.status).toBe(201)
+      const id = made.body.id as string
+      const { rows } = await f.org.db.admin.query('SELECT kind, accountable_user_id, created_by FROM platform.users WHERE id = $1', [id])
+      expect(rows).toEqual([{ kind: 'service', accountable_user_id: null, created_by: f.ids.admin }])
+
+      const shown = await f.api(f.as('admin'), 'GET', f.acct(`/system-accounts/${id}/overview?created=1`))
+      expect(shown.status).toBe(200)
+      f.conforms('system-accounts.detail', shown.body)
+      expect(shown.body).toMatchObject({ created: true, mayChange: true, account: { name: 'github-sync', access: expect.stringMatching(/^Writer on .+ \(the whole account\)$/) } })
+      expect(shown.body.reachable.map((docket: Body) => docket.slug).sort()).toEqual(['main', 'other'])
+
+      const minted = await f.api(f.as('admin'), 'POST', f.acct(`/system-accounts/${id}/tokens`), { name: 'actions', days: 10, read_only: true, dockets: ['main'] })
+      expect(minted.body.token).toMatch(/^dkt_sys_/)
+      expect(await resolver().resolveBearer(minted.body.token, resource(f.main, 'main'))).toMatchObject({ userId: id, readOnly: true, credentialName: 'actions' })
+      expect(await resolver().resolveBearer(minted.body.token, resource(f.other, 'other'))).toBeNull()
+      // A year at most.
+      expect(await f.api(f.as('admin'), 'POST', f.acct(`/system-accounts/${id}/tokens`), { name: 'long', days: 366 })).toMatchObject({ status: 400 })
+
+      // Owners get the notice, in the sidebar and on the page; an admin who is not an owner does not get the sidebar's.
+      expect((await f.api(f.as('owner'), 'GET', f.acct('/navigation'))).body.token_notices).toEqual({ expiring: 1, expired: 0 })
+      expect((await f.api(f.as('admin'), 'GET', f.acct('/navigation'))).body.token_notices.expiring).toBe(0)
+      const listed = await f.api(f.as('owner'), 'GET', f.acct('/system-accounts/overview'))
+      f.conforms('system-accounts.overview', listed.body)
+      expect(listed.body.notices).toEqual([expect.objectContaining({ account: 'github-sync', name: 'actions' })])
+
+      // Renamed and described; revoking ends it; removing the account ends the rest.
+      const tokenId = (await f.api(f.as('admin'), 'GET', f.acct(`/system-accounts/${id}/overview`))).body.tokens[0].id as string
+      expect((await f.api(f.as('admin'), 'PATCH', f.acct(`/system-accounts/${id}/tokens/${tokenId}`), { name: 'ci' })).status).toBe(204)
+      expect((await f.api(f.as('admin'), 'PATCH', f.acct(`/system-accounts/${id}`), { description: 'GitHub Actions' })).status).toBe(204)
+      expect((await f.api(f.as('admin'), 'GET', f.acct(`/system-accounts/${id}/overview`))).body).toMatchObject({ account: { description: 'GitHub Actions' }, tokens: [{ name: 'ci' }] })
+      expect((await f.api(f.as('admin'), 'DELETE', f.acct(`/system-accounts/${id}/tokens/${tokenId}`))).status).toBe(204)
+      expect(await resolver().resolveBearer(minted.body.token, resource(f.main, 'main'))).toBeNull()
+      expect((await f.api(f.as('admin'), 'DELETE', f.acct(`/system-accounts/${id}`))).status).toBe(204)
+      expect((await f.org.db.admin.query('SELECT 1 FROM platform.users WHERE id = $1', [id])).rows).toEqual([])
+    })
+
+    it("lets a docket's admin make one that reaches that docket only, and never more than they hold", async () => {
+      const offered = await f.api(f.as('lead'), 'GET', f.acct('/system-accounts/overview'))
+      expect(offered.body.places.map((place: Body) => place.key)).toEqual(['docket:main'])
+      expect(await create('lead', 'too-wide', 'account', 'reader')).toMatchObject({ status: 403 })
+      const made = await create('lead', 'main-sync', 'docket:main')
+      expect(made.status).toBe(201)
+      const shown = await f.api(f.as('lead'), 'GET', f.acct(`/system-accounts/${made.body.id}/overview`))
+      expect(shown.body.reachable.map((docket: Body) => docket.slug)).toEqual(['main'])
+      expect(shown.body.mayChange).toBe(true)
+      // Giving it the other docket is refused: the lead manages nothing there.
+      expect(await f.api(f.as('lead'), 'POST', f.acct('/grants'), { who: made.body.id, place: 'docket:other', role: 'reader' })).toMatchObject({ status: 403 })
+    })
+
+    it('hides a system account from a manager whose docket it does not reach, and answers 404 for its page', async () => {
+      await f.member('faraway', null)
+      await f.org.db.admin.query('INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id) VALUES ($1, $2, $3, $4, $5, $6)', [
+        `g_${randomUUID()}`,
+        f.org.orgId,
+        f.ids.faraway,
+        'docket',
+        f.other,
+        'admin',
+      ])
+      const made = await create('lead', 'main-reach', 'docket:main')
+      const id = made.body.id as string
+      expect((await f.api(f.as('faraway'), 'GET', f.acct('/system-accounts/overview'))).body.accounts.map((account: Body) => account.id)).not.toContain(id)
+      expect(await f.api(f.as('faraway'), 'GET', f.acct(`/system-accounts/${id}/overview`))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('faraway'), 'PATCH', f.acct(`/system-accounts/${id}`), { description: 'x' })).toMatchObject({ status: 404 })
+      expect((await f.api(f.as('lead'), 'GET', f.acct('/system-accounts/overview'))).body.accounts.map((account: Body) => account.id)).toContain(id)
+      expect(await f.api(f.as('lead'), 'GET', f.acct(`/system-accounts/${id}/overview`))).toMatchObject({ status: 200, body: { account: { id } } })
     })
   })
 })

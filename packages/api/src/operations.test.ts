@@ -45,6 +45,9 @@ describe('the /api/v1 operations', () => {
     })
     expect(matchOperation('POST', '/api/v1/accounts/acme/usage')).toEqual({ allowed: ['GET'] })
     expect(matchOperation('GET', '/api/v1/nowhere')).toBeNull()
+    // A literal segment wins over a parameter, whichever the definition lists first.
+    expect(matchOperation('GET', '/api/v1/accounts/acme/system-accounts/overview')).toMatchObject({ operation: { id: 'system-accounts.overview' } })
+    expect(matchOperation('GET', '/api/v1/accounts/acme/system-accounts/s1')).toMatchObject({ operation: { id: 'system-accounts.get' }, params: { id: 's1' } })
     expect(pathOf(operation('dockets.get'), { acct: 'acme', docket: 'pay ments' })).toBe('/api/v1/accounts/acme/dockets/pay%20ments')
   })
 

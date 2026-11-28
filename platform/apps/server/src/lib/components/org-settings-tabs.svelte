@@ -3,6 +3,8 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
 
+  import { href } from '$lib/href'
+
   /**
    * The account's Settings: AI for its owners, Roles for its admins (everyone
    * else who reaches Settings reads them), System accounts for whoever manages
@@ -16,9 +18,9 @@
   {#if data.owner}
     <a href={resolve('/o/[org]/settings', { org })} aria-current={active === 'ai' ? 'page' : undefined}>AI</a>
   {/if}
-  <a href={resolve('/o/[org]/settings/roles', { org })} aria-current={active === 'roles' ? 'page' : undefined}>Roles</a>
+  <a href={href('/o/[org]/settings/roles', { org })} aria-current={active === 'roles' ? 'page' : undefined}>Roles</a>
   {#if data.owner || data.managesSystemAccounts}
-    <a href={resolve('/o/[org]/settings/system-accounts', { org })} aria-current={active === 'system-accounts' ? 'page' : undefined}>System accounts</a>
+    <a href={href('/o/[org]/settings/system-accounts', { org })} aria-current={active === 'system-accounts' ? 'page' : undefined}>System accounts</a>
   {/if}
 </nav>
 

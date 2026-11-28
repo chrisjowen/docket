@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { acct, op } from './define.js'
+import { acct, op, withAcct } from './define.js'
 
 /**
  * The account's own pages - its users, settings, roles, system accounts,
@@ -55,6 +55,34 @@ export const MembersOverview = z.object({
   accountPlace: z.string(),
 })
 
+/** Settings › System accounts, as its page shows it (`system-accounts.overview`). */
+export const SystemAccountsOverview = z.object({
+  roles: z.array(loose),
+  /** Where the caller may give a new one access, named as the API names places. */
+  places: z.array(z.object({ key: z.string(), label: z.string() })),
+  accounts: z.array(loose),
+  /** For the account's owners: tokens about to expire or just expired. */
+  notices: z.array(loose),
+})
+
+/** One system account, as its page shows it (`system-accounts.detail`). */
+export const SystemAccountDetail = z.object({
+  created: z.boolean(),
+  account: loose,
+  mayChange: z.boolean(),
+  grants: z.array(loose),
+  roles: z.array(loose),
+  places: z.array(z.object({ key: z.string(), label: z.string() })),
+  /** The dockets a new token may name: those it reaches now. */
+  reachable: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string(), readOnly: z.boolean() })),
+  expiryChoices: z.array(z.number().int()),
+  defaultDays: z.number().int(),
+  tokens: z.array(loose),
+  notices: z.array(loose),
+})
+
+const systemAccount = withAcct({ id: z.string().min(1).max(80) })
+
 export const ACCOUNT_OPERATIONS = [
   op({
     id: 'members.overview',
@@ -66,5 +94,52 @@ export const ACCOUNT_OPERATIONS = [
     needs: { capability: 'member', on: 'account', text: 'A member who is not a guest; invites and emails where you manage access' },
     response: MembersOverview,
     status: 200,
+  }),
+  op({
+    id: 'system-accounts.overview',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/system-accounts/overview',
+    tag: 'System accounts',
+    summary: 'Settings › System accounts: those that reach where you manage system accounts or access, and where you may give a new one access.',
+    params: acct,
+    needs: { capability: 'system', on: 'anywhere', text: 'Manage system accounts (or access) somewhere in the account' },
+    response: SystemAccountsOverview,
+    status: 200,
+  }),
+  op({
+    id: 'system-accounts.detail',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/system-accounts/{id}/overview',
+    tag: 'System accounts',
+    summary: "One system account's page: its grants, its tokens, the dockets a new token may name, and whether you may change it.",
+    params: systemAccount,
+    query: z.object({ created: z.string().max(5).optional() }),
+    needs: { capability: 'system', on: 'system-account', text: 'Manage system accounts on a place it reaches' },
+    response: SystemAccountDetail,
+    status: 200,
+  }),
+  op({
+    id: 'system-accounts.update',
+    method: 'PATCH',
+    path: '/api/v1/accounts/{acct}/system-accounts/{id}',
+    tag: 'System accounts',
+    summary: 'Describes a system account: what it is for.',
+    params: systemAccount,
+    body: z.object({ description: z.string().max(200).nullable() }),
+    needs: { capability: 'system', on: 'system-account', text: 'Manage system accounts on every place it reaches' },
+    response: null,
+    status: 204,
+  }),
+  op({
+    id: 'system-accounts.tokens.update',
+    method: 'PATCH',
+    path: '/api/v1/accounts/{acct}/system-accounts/{id}/tokens/{token}',
+    tag: 'System accounts',
+    summary: "Renames one of a system account's tokens.",
+    params: withAcct({ id: z.string().min(1).max(80), token: z.string().min(1).max(80) }),
+    body: z.object({ name: z.string().max(80) }),
+    needs: { capability: 'system', on: 'system-account', text: 'Manage system accounts on every place it reaches' },
+    response: null,
+    status: 204,
   }),
 ] as const

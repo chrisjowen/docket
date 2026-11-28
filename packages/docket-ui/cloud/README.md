@@ -22,6 +22,8 @@ components, so a visitor cannot tell which drew a page.
 | A docket's Activity (`…/w/{docket}/activity`) | B5 | `activity.list` |
 | A docket's MCP tab (`…/w/{docket}/mcp`) | B5 | `dockets.credentials`, `dockets.tokens.create`, `dockets.tokens.revoke`, `dockets.connections.revoke` |
 | Users (`/o/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
+| Settings › Roles (`/o/{account}/settings/roles`) | B5 | `roles.list`, `roles.create`, `roles.update`, `roles.delete` |
+| Settings › System accounts (`…/settings/system-accounts`, `…/system-accounts/{id}`) | B5 | `system-accounts.overview`, `system-accounts.detail`, `system-accounts.create`, `system-accounts.update`, `system-accounts.delete`, `system-accounts.tokens.create`, `system-accounts.tokens.update`, `system-accounts.tokens.revoke`, the grants operations |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

@@ -1,16 +1,71 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { ArrowLeft, BellRing, KeyRound, Pencil, Server } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import NewToken from '$lib/components/credentials/new-token.svelte'
-  import TokenForm from '$lib/components/credentials/token-form.svelte'
-  import OrgSettingsTabs from '$lib/components/org-settings-tabs.svelte'
-  import GiveAccess from '$lib/components/access/give-access.svelte'
-  import GrantList from '$lib/components/access/grant-list.svelte'
+  import { fail, redirectTo, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { grantFormActions } from '$lib/grants'
+  import GiveAccess from '$platform/components/access/give-access.svelte'
+  import GrantList from '$platform/components/access/grant-list.svelte'
+  import Csrf from '$platform/components/csrf.svelte'
+  import NewToken from '$platform/components/credentials/new-token.svelte'
+  import TokenForm from '$platform/components/credentials/token-form.svelte'
+  import OrgSettingsTabs from '$platform/components/org-settings-tabs.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+  const where = () => ({ acct: data.org.slug, id: data.account.id })
+  const tokenOf = (id: string) => data.tokens.find((token) => token.id === id)
+  const grants = grantFormActions(
+    () => data.org.slug,
+    () => data.roles,
+    (id) => {
+      const grant = data.grants.find((each) => each.id === id)
+      return grant ? { who: data.account.name, label: grant.label, place: grant.place.label } : null
+    },
+  )
+
+  // The page's forms, as the server's page posted them: its grants (for this system account alone), its tokens,
+  // its description and removing it, through the API.
+  useActions({
+    ...grants,
+    give: async (form, at) => {
+      form.set('who', data.account.id)
+      return grants.give!(form, at)
+    },
+    createToken: async (form) => {
+      const all = form.get('reach') === 'all'
+      const chosen = form.getAll('docket').map(String)
+      const dockets = data.reachable.filter((docket) => chosen.includes(docket.id)).map((docket) => docket.slug)
+      if (!all && dockets.length === 0) return fail(400, { problem: 'Choose at least one docket, or every docket.' })
+      const issued = await call(fetch, 'system-accounts.tokens.create', {
+        params: where(),
+        body: { name: text(form, 'name'), days: Number(text(form, 'days') || data.defaultDays), read_only: form.get('readOnly') === 'on', dockets: all ? null : dockets },
+      })
+      return {
+        flash: `Created ${issued.prefix}… for ${data.account.name}. It is shown once: copy it now.`,
+        created: { token: issued.token, prefix: issued.prefix, expiresAt: issued.expires_at },
+      }
+    },
+    renameToken: async (form) => {
+      const token = text(form, 'token')
+      await call(fetch, 'system-accounts.tokens.update', { params: { ...where(), token }, body: { name: text(form, 'name') } })
+      return { flash: `Renamed ${tokenOf(token)?.prefix ?? token}….` }
+    },
+    revokeToken: async (form) => {
+      const token = text(form, 'token')
+      await call(fetch, 'system-accounts.tokens.revoke', { params: { ...where(), token } })
+      return { flash: `Revoked ${tokenOf(token)?.prefix ?? token}… — the next call with this token will fail.` }
+    },
+    describe: async (form) => {
+      await call(fetch, 'system-accounts.update', { params: where(), body: { description: text(form, 'description').trim().slice(0, 200) || null } })
+      return { flash: 'Saved.' }
+    },
+    remove: async () => {
+      await call(fetch, 'system-accounts.delete', { params: where() })
+      return redirectTo(href('/o/[org]/settings/system-accounts', { org: data.org.slug }))
+    },
+  })
 
   const day = (value: string | null) => (value ? value.slice(0, 10) : '—')
   const when = (value: string | null) => (value ? value.replace('T', ' ').slice(0, 16) : 'Never')
@@ -26,7 +81,7 @@
 
 <h1>Settings</h1>
 <OrgSettingsTabs org={data.org.slug} active="system-accounts" />
-<p><a class="back small" href={resolve('/o/[org]/settings/system-accounts', { org: data.org.slug })}><ArrowLeft size={14} aria-hidden="true" /> System accounts</a></p>
+<p><a class="back small" href={href('/o/[org]/settings/system-accounts', { org: data.org.slug })}><ArrowLeft size={14} aria-hidden="true" /> System accounts</a></p>
 
 <header class="account">
   <Server size={22} aria-hidden="true" />

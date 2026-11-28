@@ -296,7 +296,7 @@
 
     <div class="foot">
       {#if org && data.tokenNotices && data.tokenNotices.expiring + data.tokenNotices.expired > 0}
-        <a class="notice" data-testid="token-notice" href={resolve('/o/[org]/settings/system-accounts', { org: org.slug })}>
+        <a class="notice" data-testid="token-notice" href={href('/o/[org]/settings/system-accounts', { org: org.slug })}>
           <BellRing size={14} aria-hidden="true" />
           <span>
             {#if data.tokenNotices.expired}{data.tokenNotices.expired} system account {data.tokenNotices.expired === 1 ? 'token has' : 'tokens have'} expired{data.tokenNotices.expiring ? '; ' : '.'}{/if}

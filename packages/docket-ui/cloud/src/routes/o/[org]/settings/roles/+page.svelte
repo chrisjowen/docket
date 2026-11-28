@@ -3,10 +3,32 @@
   import { CAPABILITIES, CAPABILITY_INFO } from '@docket/platform-tenancy/roles'
   import { Check, Lock, Minus, Plus, Trash2 } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import OrgSettingsTabs from '$lib/components/org-settings-tabs.svelte'
+  import { text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import OrgSettingsTabs from '$platform/components/org-settings-tabs.svelte'
 
   let { data, form } = $props()
+
+  // The page's forms, as the server's page posted them: roles.create, roles.update and roles.delete.
+  useActions({
+    save: async (form) => {
+      const id = text(form, 'id')
+      const body = { name: text(form, 'name'), description: text(form, 'description'), caps: form.getAll('cap').map(String) as never }
+      if (id) {
+        const role = await call(fetch, 'roles.update', { params: { acct: data.org.slug, id }, body })
+        return { flash: `Saved ${role.name}: everyone who holds it has its capabilities now.` }
+      }
+      const role = await call(fetch, 'roles.create', { params: { acct: data.org.slug }, body })
+      return { flash: `Made the role ${role.name}. Give it from Users, or a docket's Access tab.` }
+    },
+    delete: async (form) => {
+      const id = text(form, 'id')
+      const name = data.roles.find((role) => role.id === id)?.name ?? id
+      await call(fetch, 'roles.delete', { params: { acct: data.org.slug, id } })
+      return { flash: `Deleted the role ${name}.` }
+    },
+  })
   const custom = $derived(data.roles.filter((role) => !role.builtin))
   const groups = ['Content', 'Manage'] as const
 </script>

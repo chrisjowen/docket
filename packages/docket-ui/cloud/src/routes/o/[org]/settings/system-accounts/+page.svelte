@@ -1,12 +1,33 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { BellRing, Server } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import OrgSettingsTabs from '$lib/components/org-settings-tabs.svelte'
+  import { redirectTo, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { adjustment } from '$lib/views'
+  import Csrf from '$platform/components/csrf.svelte'
+  import OrgSettingsTabs from '$platform/components/org-settings-tabs.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // Make a system account with its first grant (`system-accounts.create`), then open it, as the server's page did.
+  useActions({
+    create: async (form) => {
+      const roleId = text(form, 'role')
+      const role = data.roles.find((each) => each.id === roleId) ?? { caps: [] }
+      const { add, remove } = adjustment(role, form.has('adjusted') ? form.getAll('cap').map(String) : null)
+      const made = await call(fetch, 'system-accounts.create', {
+        params: { acct: data.org.slug },
+        body: {
+          name: text(form, 'name').trim().toLowerCase(),
+          description: text(form, 'description').trim().slice(0, 200) || undefined,
+          grants: [{ place: text(form, 'place') || 'account', role: roleId, add, remove }],
+        },
+      })
+      return redirectTo(`${href('/o/[org]/settings/system-accounts/[id]', { org: data.org.slug, id: made.id })}?created=1`)
+    },
+  })
 
   const day = (value: string | null) => (value ? value.slice(0, 10) : '—')
   const own = $derived(data.accounts.filter((account) => !account.managed))
@@ -35,7 +56,7 @@
     <ul>
       {#each data.notices as notice (notice.tokenId)}
         <li>
-          <a href={resolve('/o/[org]/settings/system-accounts/[id]', { org: data.org.slug, id: notice.accountId })}>{notice.account}</a>:
+          <a href={href('/o/[org]/settings/system-accounts/[id]', { org: data.org.slug, id: notice.accountId })}>{notice.account}</a>:
           token <strong>{notice.name ?? `${notice.prefix}…`}</strong>
           {notice.expired ? 'expired on' : 'expires on'} {day(notice.expiresAt)}
         </li>
@@ -51,7 +72,7 @@
       {#each own as account (account.id)}
         <tr data-service={account.name}>
           <td data-label="System account">
-            <a class="name" href={resolve('/o/[org]/settings/system-accounts/[id]', { org: data.org.slug, id: account.id })}>
+            <a class="name" href={href('/o/[org]/settings/system-accounts/[id]', { org: data.org.slug, id: account.id })}>
               <Server size={15} aria-hidden="true" /> <strong class="mono">{account.name}</strong>
             </a>
             {#if account.description}<div class="muted small">{account.description}</div>{/if}

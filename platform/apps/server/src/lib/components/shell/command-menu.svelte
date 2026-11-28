@@ -83,7 +83,7 @@
       { group: 'Pages', label: 'Audit log', meta: '', href: resolve('/o/[org]/audit', { org: org.slug }) },
     )
     if (canAdminister) list.push({ group: 'Pages', label: 'Casebook settings', meta: '', href: resolve('/o/[org]/settings', { org: org.slug }) })
-    if (canManageAccess) list.push({ group: 'Pages', label: 'System accounts', meta: '', href: resolve('/o/[org]/settings/system-accounts', { org: org.slug }) })
+    if (canManageAccess) list.push({ group: 'Pages', label: 'System accounts', meta: '', href: href('/o/[org]/settings/system-accounts', { org: org.slug }) })
     for (const docket of dockets) {
       if (docket.slug !== workspace?.slug) {
         list.push({ group: 'Dockets', label: docket.name, meta: docket.docketNo, href: href('/o/[org]/w/[ws]/overview', { org: org.slug, ws: docket.slug }), icon: FolderOpen })
