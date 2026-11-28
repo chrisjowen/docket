@@ -56,10 +56,10 @@ test('G1: create an org, invite a writer who can write but not publish', async (
   await expect(alice.locator(`tr[data-login="${bob}"] select`)).toHaveValue('writer')
   await alice.goto(`/a/${slug}/audit`)
   await expect(alice.getByTestId('chain')).toContainText('Chain verified')
-  for (const action of ['org.provision', 'members.invite', 'members.invite.accept']) {
+  // The web UI's invite is audited as the API call that made it.
+  for (const action of ['org.provision', 'api.invites.create', 'members.invite.accept']) {
     await expect(alice.getByRole('cell', { name: action, exact: true }).first()).toBeVisible()
   }
-  await expect(alice.getByRole('cell', { name: 'POST /a/[acct]/members?/invite' }).first()).toBeVisible()
 
   // Bob sees only his own entries.
   await bobPage.goto(`/a/${slug}/audit`)

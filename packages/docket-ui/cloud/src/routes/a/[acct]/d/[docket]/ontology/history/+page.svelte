@@ -85,7 +85,7 @@
         <p class="small muted">Published anyway, with {version.affected} resource(s) gaining diagnostics.</p>
       {/if}
       <div class="actions">
-        <a class="button small" href="{href('/a/[acct]/d/[docket]/ontology/export', ws)}?v={version.number}" download="entities.yaml">
+        <a class="button small" href="{href('/a/[acct]/d/[docket]/ontology/history', ws)}#v{version.number}" download="entities.yaml" onclick={(event) => download(event, version.number)}>
           <Download size={14} aria-hidden="true" /> Export
         </a>
         <details>

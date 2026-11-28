@@ -121,7 +121,6 @@
   let version = $state(0)
   const drawerOpen = $derived(capturing || selected !== null)
   const needsHistory = $derived(browse.view === 'timeline' || browse.view === 'evidence' || (drawerOpen && !capturing))
-  const historyUrl = $derived(href('/a/[acct]/d/[docket]/graph/history', { acct: data.org.slug, docket: data.workspace.slug }))
   $effect(() => {
     if (form?.capture?.done) {
       untrack(() => version++)
@@ -184,7 +183,6 @@
   let answer = $state<{ for: string; matched: string[]; notes: string[] } | null>(null)
   let searchFailed = $state<string | null>(null)
   let attempt = $state(0)
-  const searchUrl = $derived(href('/a/[acct]/d/[docket]/graph/search', { acct: data.org.slug, docket: data.workspace.slug }))
   $effect(() => {
     void attempt
     const key = asked

@@ -39,7 +39,7 @@ export async function loadAsk(fetcher: typeof fetch, url: URL, org: string, dock
     // A chat asking more than this docket opens in the casebook's Ask, where its scope can be seen.
     if (view.moved) redirect(303, `/a/${encodeURIComponent(org)}/ask?chat=${encodeURIComponent(view.moved)}`)
     // The casebook's Ask remembers a scope its address names, so the next visit and New chat keep it.
-    if (view.remember) document.cookie = `${ASK_SCOPE_COOKIE}=${encodeURIComponent(view.remember)}; path=/o/${org}; max-age=31536000; samesite=lax`
+    if (view.remember) document.cookie = `${ASK_SCOPE_COOKIE}=${encodeURIComponent(view.remember)}; path=/a/${org}; max-age=31536000; samesite=lax`
     return view as unknown as AskView
   } catch (cause) {
     refused(cause, url)

@@ -52,7 +52,7 @@
   <div class="toolbar">
     <a class="button small" href={href('/a/[acct]/d/[docket]/ontology/history', ws)}><History size={14} aria-hidden="true" /> History</a>
     {#if data.head}
-      <a class="button small" href={href('/a/[acct]/d/[docket]/ontology/export', ws)} download="entities.yaml">
+      <a class="button small" href="{href('/a/[acct]/d/[docket]/ontology', ws)}#export" download="entities.yaml" onclick={download} data-testid="export-yaml">
         <Download size={14} aria-hidden="true" /> Export YAML
       </a>
     {/if}
@@ -119,11 +119,7 @@
       head={data.head}
       canPublish={data.publish}
       csrf={data.csrf}
-      urls={{
-        check: href('/a/[acct]/d/[docket]/ontology/check', ws),
-        score: href('/a/[acct]/d/[docket]/ontology/score', ws),
-        convert: href('/a/[acct]/d/[docket]/ontology/convert', ws),
-      }}
+      urls={editorUrls(docket())}
       org={data.org.slug}
       usage={data.usage}
       vocabulary={data.vocabulary}

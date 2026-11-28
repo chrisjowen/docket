@@ -40,7 +40,8 @@ test('the operator console suspends and resumes an account, and sets its limits,
   await alice.locator(`tr[data-account="${slug}"]`).getByRole('button', { name: `Suspend ${name}` }).click()
   await expect(alice.getByRole('status')).toContainText(`Suspended ${name}.`)
   await expect(alice.locator(`tr[data-account="${slug}"]`)).toContainText('by @alice: e2e')
-  expect((await carol.goto(`/a/${slug}`))?.status()).toBe(404)
+  // The web UI reads the API, which answers as if there were no such account.
+  expect((await carol.request.get(`/api/v1/accounts/${slug}/casebook`)).status()).toBe(404)
 
   await alice.locator(`tr[data-account="${slug}"]`).getByText('Change').click()
   await alice.locator(`tr[data-account="${slug}"]`).getByRole('button', { name: `Resume ${name}` }).click()

@@ -234,7 +234,9 @@ test('a question goes to each chosen workspace, cites sources by workspace, and 
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page).toHaveURL(`/a/${org}/ask`)
   await expect(chats.getByRole('link', { name: /Who owns the orders service\?/ })).toHaveCount(0)
-  expect((await page.goto(url))?.status()).toBe(404)
+  // The web UI draws the refusal: a deleted chat is the error page's Not found.
+  await page.goto(url)
+  await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
 })
 
 test('a question needs words and a workspace', async ({ page }) => {

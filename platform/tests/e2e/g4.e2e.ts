@@ -114,7 +114,8 @@ test('G4: a breaking ontology change is shown with its diagnostics and blocked u
 
   // Every step is in the org's audit log.
   await page.goto(`/a/${slug}/audit`)
-  for (const action of ['workspace.create', 'documents.import', 'ontology.draft.create', 'ontology.publish']) {
+  // The web UI's changes are audited as the API calls that made them.
+  for (const action of ['api.dockets.create', 'api.documents.import', 'api.ontology.drafts.create', 'api.ontology.publish']) {
     await expect(page.getByRole('cell', { name: action, exact: true }).first()).toBeVisible()
   }
 })
@@ -199,6 +200,7 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   await alice.goto(`/a/${slug}/dockets/new`)
   await alice.getByLabel('Name').fill('Roles')
   await alice.getByRole('button', { name: 'Create docket' }).click()
+  await expect(alice).toHaveURL(/\/ontology$/)
   await alice.goto(`/a/${slug}/members`)
   const erin = `erin${suffix}`
   await alice.getByLabel('GitHub login or email').fill(`@${erin}`)

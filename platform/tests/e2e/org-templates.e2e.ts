@@ -81,7 +81,7 @@ test('a docket saved as a template is offered by New docket, managed by owners a
   await signIn(bob, bobLogin)
   await bob.getByRole('button', { name: /^Accept and join/ }).click()
   await expect(bob.getByTestId('my-role')).toHaveText('Writer on General')
-  expect((await bob.request.get(`/a/${org}/templates`)).status()).toBe(403)
+  expect((await bob.request.get(`/api/v1/accounts/${org}/templates`)).status()).toBe(403)
   await bob.goto(`/a/${org}/d/sales/settings`)
   await expect(bob.getByTestId('save-template')).toHaveCount(0)
   const refused = await bob.request.post(`/a/${org}/d/sales/settings?/saveTemplate`, {
@@ -122,7 +122,7 @@ test("another org never sees an org's templates", async ({ browser }) => {
   await expect(carol.getByTestId('template-catalogue')).not.toContainText(`Secret template ${suffix}`)
   await carol.goto(`/a/${orgB}/templates`)
   await expect(carol.getByText(`Secret template ${suffix}`)).toHaveCount(0)
-  expect((await carol.request.get(`/a/${orgA}/templates`)).status()).toBe(404)
+  expect((await carol.request.get(`/api/v1/accounts/${orgA}/templates`)).status()).toBe(404)
 })
 
 test('describing the domain says plainly when AI cannot draft, and creates nothing', async ({ page }) => {

@@ -71,7 +71,9 @@ test('documents open from the workspace in one click: frontmatter, body and ever
   await expect(page.getByRole('status')).toContainText('Revision 1 of 2')
   await expect(page.getByTestId('document-frontmatter')).toHaveText(original)
 
-  expect((await page.goto(`/a/${org}/d/acme/documents/.docket/resources/service/nope.md`))?.status()).toBe(404)
+  // The web UI draws the refusal: a document that is not there is the error page's Not found.
+  await page.goto(`/a/${org}/d/acme/documents/.docket/resources/service/nope.md`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible()
   await page.context().close()
 })
 

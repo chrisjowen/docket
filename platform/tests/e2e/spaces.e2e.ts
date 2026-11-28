@@ -96,9 +96,11 @@ test('Spaces + makes a space, its + opens New docket with the space chosen, and 
   await expect(bobPage.getByTestId('space-access')).toHaveText('Can write')
   await expect(bobPage.getByTestId('space-new-docket')).toHaveCount(0)
   await expect(bobPage.getByRole('navigation', { name: 'Sidebar' }).getByTestId('new-space')).toHaveCount(0)
-  expect((await bobPage.request.get(`/a/${slug}/s/engineering/new`)).status()).toBe(403)
-  expect((await bobPage.request.get(`/a/${slug}/spaces/new`)).status()).toBe(403)
-  expect((await bobPage.request.get(`/a/${slug}/s/nowhere`)).status()).toBe(404)
+  // The web UI reads the API, which refuses the same.
+  expect((await bobPage.request.get(`/api/v1/accounts/${slug}/spaces/engineering/new-docket`)).status()).toBe(403)
+  await bobPage.goto(`/a/${slug}/spaces/new`)
+  await expect(bobPage).toHaveTitle('403 · Docket Cloud')
+  expect((await bobPage.request.get(`/api/v1/accounts/${slug}/spaces/nowhere/overview`)).status()).toBe(404)
 })
 
 test('the space pages and New docket fit a phone', async ({ page }) => {

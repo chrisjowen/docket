@@ -11,6 +11,9 @@
   let { data, form } = $props()
   const account = () => data.org.slug
 
+  /** The row being renamed: a connection's or a token's id. */
+  let renaming = $state<string | null>(null)
+
   // The page's forms, as the server's page posted them: the me.tokens.* and me.connections.* operations.
   useActions({
     createToken: async (form) => {
@@ -26,6 +29,7 @@
     renameToken: async (form) => {
       const id = text(form, 'token')
       await call(fetch, 'me.tokens.update', { params: { id }, body: { name: text(form, 'name') } })
+      renaming = null
       return { flash: `Renamed ${data.tokens.find((token) => token.id === id)?.prefix ?? id}….` }
     },
     revokeToken: async (form) => {
@@ -35,6 +39,8 @@
     },
     renameConnection: async (form) => {
       const renamed = await call(fetch, 'me.connections.update', { params: { id: text(form, 'connection') }, body: { account: account(), name: text(form, 'name') } })
+      // Renamed, the row reads its new name again (the server's page drew afresh).
+      renaming = null
       return { flash: `Renamed to ‘${renamed.name}’.` }
     },
     revokeConnection: async (form) => {
@@ -48,8 +54,6 @@
   const when = (value: string | null) => (value ? value.replace('T', ' ').slice(0, 16) : 'Never')
   const reach = (dockets: { name: string }[] | null) => (dockets === null ? 'Every docket you reach' : dockets.map((docket) => docket.name).join(', '))
 
-  /** The row being renamed: a connection's or a token's id. */
-  let renaming = $state<string | null>(null)
   const live = $derived(data.tokens.filter((token) => token.status === 'live'))
   const past = $derived(data.tokens.filter((token) => token.status !== 'live'))
 </script>
