@@ -91,6 +91,30 @@ export async function inPlatform<T>(call: ApiCall, acct: AccountCaller, fn: (tx:
   return value
 }
 
+/**
+ * A change to the platform's records and then to the account's own schema,
+ * in one transaction with its audit event: the platform part runs first,
+ * since the account's role cannot reach the platform's tables.
+ */
+export async function inPlatformThenTenant<P, T>(
+  call: ApiCall,
+  acct: AccountCaller,
+  first: (tx: Tx) => Promise<P>,
+  then: (ctx: StoreContext, before: P) => Promise<T>,
+): Promise<T> {
+  const { router, keyring } = runtime()
+  const keys = await keyring.forOrg(acct.org.id)
+  const value = await router.withPlatform(async (tx) => {
+    const before = await first(tx)
+    await router.enterTenant(tx, acct.org.id)
+    const done = await then({ tx, keys }, before)
+    await audit(tx, auditFields(call, 'ok'))
+    return done
+  })
+  call.audit.written = true
+  return value
+}
+
 /** A change to the account's own schema, with its audit event in the same transaction. */
 export async function inTenant<T>(call: ApiCall, acct: AccountCaller, fn: (ctx: StoreContext) => Promise<T>): Promise<T> {
   const { router, keyring } = runtime()
