@@ -1,14 +1,45 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { invalidateAll } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { CircleAlert, GitBranch, GitPullRequest, LoaderCircle, Plug, RefreshCw, Unplug } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import { href } from '$lib/href'
+  import { fail, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
   const ws = $derived({ acct: data.org.slug, docket: data.workspace.slug })
+  const one = (form: FormData) => ({ ...ws, id: text(form, 'connection') })
+  const repoOf = (id: string) => data.connections.find((connection) => connection.id === id)
+
+  // The tab's forms, as the server's page posted them: the repos.* operations.
+  useActions({
+    connect: async (form) => {
+      const [installation, repo] = text(form, 'repo').split(':').map(Number)
+      if (!installation || !repo) return fail(400, { problem: 'Choose a repo from the list.' })
+      const made = await call(fetch, 'repos.connect', { params: ws, body: { installation, repo, branch: text(form, 'branch').trim(), path: text(form, 'path').trim() } })
+      return { flash: `Connected ${made.repo}@${made.branch}. The first import runs now.` }
+    },
+    resync: async (form) => {
+      await call(fetch, 'repos.sync', { params: one(form) })
+      return { flash: 'Resync queued.' }
+    },
+    exports: async (form) => {
+      const updated = await call(fetch, 'repos.update', { params: one(form), body: { export_enabled: form.get('enabled') === 'on' } })
+      return { flash: updated.export_enabled ? `Export PRs are on for ${updated.repo}.` : `Export PRs are off for ${updated.repo}.` }
+    },
+    export: async (form) => {
+      const connection = repoOf(text(form, 'connection'))
+      await call(fetch, 'repos.export', { params: one(form) })
+      return { flash: `Export queued: a PR against ${connection?.repo}@${connection?.branch} opens shortly.` }
+    },
+    disconnect: async (form) => {
+      const connection = repoOf(text(form, 'connection'))
+      await call(fetch, 'repos.disconnect', { params: one(form) })
+      return { flash: `Disconnected ${connection?.repo ?? 'the repo'}. Its documents stay until you retire them.` }
+    },
+  })
   const busy = $derived(data.connections.some((c) => c.syncing !== null || c.exporting !== null))
   const repoChoices = $derived(data.available.flatMap((a) => a.repos.map((repo) => ({ ...repo, installationId: a.installationId }))))
 
@@ -51,8 +82,8 @@
     <p class="alert" role="alert">{LINK_MESSAGES[data.link] ?? 'Linking the installation did not finish.'}</p>
   {/if}
 {/if}
-{#if form?.problem}<p class="alert pre" role="alert">{form.problem}</p>{/if}
-{#if form?.flash}<p class="flash" role="status">{form.flash}</p>{/if}
+{#if form && 'problem' in form}<p class="alert pre" role="alert">{form.problem}</p>{/if}
+{#if form && 'flash' in form}<p class="flash" role="status">{form.flash}</p>{/if}
 {#if !data.configured}
   <p class="alert" role="note">
     Repo sync is not configured on this server yet: the GitHub App's private key and webhook secret are missing.
@@ -194,7 +225,7 @@
       <p class="muted">The GitHub App can read no repos yet. Give it access to one.</p>
     {/if}
     <p class="install">
-      <a class="button" href={resolve('/a/[acct]/d/[docket]/repos/install', ws)} data-sveltekit-reload>
+      <a class="button" href={href('/a/[acct]/d/[docket]/repos/install', ws)} data-sveltekit-reload>
         Install the GitHub App on {data.installations.length ? 'more repos' : 'your repos'}
       </a>
       <span class="muted small">

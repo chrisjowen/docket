@@ -57,6 +57,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | Inside a docket | `GET …/dockets/{docket}/graph` (its records and how they connect), `GET …/dockets/{docket}/activity`; `GET …/dockets/{docket}/proposals`, `POST …/proposals/{id}/decision`; `GET/POST …/dockets/{docket}/documents`, `GET/DELETE …/dockets/{docket}/document?path=`; `GET …/records/vocabulary`, `…/records/history`, `…/records/search`, `…/records/explain`, `POST …/records`, `…/records/links`, `…/records/evidence`, `POST …/dockets/{docket}/rebuild` |
 | A docket's MCP tab | `GET …/dockets/{docket}/credentials`; `POST …/dockets/{docket}/tokens`, `DELETE …/tokens/{id}`, `DELETE …/connections/{id}` (sessions only) |
 | A docket's schema | `GET …/dockets/{docket}/ontology`, `…/ontology/versions`, `…/ontology/export`; `POST …/ontology/drafts`, `PUT/DELETE …/ontology/drafts/{id}`, `POST …/ontology/drafts/{id}/publish`, `POST …/ontology/versions/{n}/rollback`; dry runs `POST …/ontology/check`, `…/convert`, `…/score` |
+| A docket's repos | `GET …/dockets/{docket}/repos/overview` (its Repos tab); `POST …/repos`, `PATCH/DELETE …/repos/{id}`, `POST …/repos/{id}/sync`, `…/repos/{id}/export` |
 | What the account attests | `PUT …/people/{login}`; `PUT/DELETE …/sources` |
 | Operator | `GET /operator/accounts`, `PATCH /operator/accounts/{acct}` |
 

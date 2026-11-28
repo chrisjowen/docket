@@ -34,6 +34,7 @@ import {
 import { acct, AUTH_ERRORS, caps, CREDENTIALS, name, op, SESSION, withAcct, type Credential } from './define.js'
 import { ACCOUNT_OPERATIONS } from './accounts.js'
 import { ASK_OPERATIONS } from './ask.js'
+import { REPO_OPERATIONS } from './repos.js'
 import { SETTINGS_PAGE_OPERATIONS } from './settings-pages.js'
 import { DOCKET_OPERATIONS } from './dockets.js'
 import { ONTOLOGY_OPERATIONS } from './ontology.js'
@@ -929,6 +930,7 @@ export const OPERATIONS = [
   ...ACCOUNT_OPERATIONS,
   ...ASK_OPERATIONS,
   ...SETTINGS_PAGE_OPERATIONS,
+  ...REPO_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']

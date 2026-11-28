@@ -87,6 +87,7 @@ import { account, auditFields, inPlatform, inPlatformThenTenant, inTenant, platf
 import { ACCOUNT_HANDLERS } from './accounts'
 import { ASK_HANDLERS } from './ask'
 import { DOCKET_SETTINGS_HANDLERS } from './docket-settings'
+import { REPO_HANDLERS } from './repos'
 import { DOCKET_HANDLERS } from './dockets'
 import { ONTOLOGY_HANDLERS } from './ontology'
 import { RECORD_HANDLERS } from './records'
@@ -1175,6 +1176,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...ACCOUNT_HANDLERS,
   ...ASK_HANDLERS,
   ...DOCKET_SETTINGS_HANDLERS,
+  ...REPO_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */
