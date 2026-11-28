@@ -1,18 +1,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import type { Snippet } from 'svelte'
 
   import DocketMark from '$lib/components/shell/docket-mark.svelte'
   import DocketWordmark from '$lib/components/shell/docket-wordmark.svelte'
+  import { href } from '$lib/href'
 
   let { pitch, children }: { pitch?: Snippet; children: Snippet } = $props()
 </script>
 
 <div class="auth">
   <section class="pitch">
-    <a class="wordmark" href={resolve('/')}><DocketMark size={32} /><DocketWordmark height={20} /><span>casebook of evidence</span></a>
+    <a class="wordmark" href={href('/')}><DocketMark size={32} /><DocketWordmark height={20} /><span>casebook of evidence</span></a>
     <div class="pitch-body">
       {@render pitch?.()}
     </div>

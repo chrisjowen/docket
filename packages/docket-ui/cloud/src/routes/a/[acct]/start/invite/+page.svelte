@@ -1,14 +1,33 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
+  import { fail, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
   import { ArrowRight, UserPlus } from '@lucide/svelte'
   import { untrack } from 'svelte'
 
-  import InviteLink from '$lib/components/access/invite-link.svelte'
-  import Csrf from '$lib/components/csrf.svelte'
-  import Steps from '$lib/components/onboarding/steps.svelte'
-  import { stepNumber } from '$lib/onboarding'
+  import InviteLink from '$platform/components/access/invite-link.svelte'
+  import Csrf from '$platform/components/csrf.svelte'
+  import Steps from '$platform/components/onboarding/steps.svelte'
+  import { stepNumber } from '$platform/onboarding'
 
   let { data, form } = $props()
+
+  // Its form, as the server's page posted it: setup.invites, all or none; each a link, emailed where there is an address.
+  useActions({
+    default: async (form) => {
+      const who = form.getAll('who').map((value) => String(value).trim())
+      const roles = form.getAll('role').map(String)
+      const places = form.getAll('place').map(String)
+      const rows = who.map((to, index) => ({ to, role: roles[index] ?? 'writer', place: places[index] ?? data.defaultPlace })).filter((row) => row.to)
+      if (!rows.length) return fail(400, { rows, problem: 'Enter a GitHub login or an email on a row, or skip this step.' })
+      try {
+        const { invited } = await call(fetch, 'setup.invites', { params: { acct: data.org.slug }, body: { rows } })
+        return { invited: invited.map((each) => ({ to: each.to, gives: each.gives, link: each.link, emailed: each.emailed, emailedTo: each.emailed_to, note: each.note })) }
+      } catch (cause) {
+        return fail(cause instanceof ApiError ? cause.status : 500, { rows, problem: cause instanceof Error ? cause.message : 'That could not be done. Try again.' })
+      }
+    },
+  })
 
   type Row = { to: string; role: string; place: string }
   const blank = (): Row => ({ to: '', role: 'writer', place: data.defaultPlace })
@@ -41,7 +60,7 @@
       adds up, and a role on a space covers every docket in it.
     </p>
 
-    {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
+    {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
 
     <form method="POST" class="card invites">
       <Csrf token={data.csrf} />

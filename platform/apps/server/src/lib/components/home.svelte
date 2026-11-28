@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Mail, Plus } from '@lucide/svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
@@ -62,7 +61,7 @@
     <div class="row">
       <h2>Your accounts</h2>
       {#if data.user?.allowlisted}
-        <a class="button primary" href={resolve('/start')}><Plus size={16} aria-hidden="true" /> New account</a>
+        <a class="button primary" href={href('/start')}><Plus size={16} aria-hidden="true" /> New account</a>
       {/if}
     </div>
     {#if data.orgs.length}
@@ -80,7 +79,7 @@
     {:else if data.user?.allowlisted}
       <div class="card start" data-testid="start-signup">
         <p><strong>You are not in an account yet.</strong> Create one for your team: a first space, a first docket, an AI client and your people, in a few steps.</p>
-        <a class="button primary" href={resolve('/start')}>Create your account</a>
+        <a class="button primary" href={href('/start')}>Create your account</a>
       </div>
     {:else}
       <p class="muted">You are not in an account yet. Ask a team admin to invite you.</p>

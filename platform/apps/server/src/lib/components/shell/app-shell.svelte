@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import {
     BellRing,
@@ -159,7 +158,7 @@
           <p class="muted empty">No accounts yet.</p>
         {/each}
         {#if user.allowlisted}
-          <a href={resolve('/start')} class="new"><Plus size={14} aria-hidden="true" /> New account</a>
+          <a href={href('/start')} class="new"><Plus size={14} aria-hidden="true" /> New account</a>
         {/if}
       </div>
     </details>
@@ -284,7 +283,7 @@
       {:else}
         <ul class="primary" aria-label="Accounts">
           <li>
-            <a href={resolve('/')} aria-current={current('/')}><LayoutGrid size={17} aria-hidden="true" /> Home</a>
+            <a href={href('/')} aria-current={current('/')}><LayoutGrid size={17} aria-hidden="true" /> Home</a>
           </li>
           {#each orgs as entry (entry.slug)}
             <li>
@@ -400,7 +399,7 @@
         ><MessageSquareText size={19} aria-hidden="true" /> Chat</a
       >
     {:else}
-      <a href={resolve('/')} aria-current={current('/')}><LayoutGrid size={19} aria-hidden="true" /> Home</a>
+      <a href={href('/')} aria-current={current('/')}><LayoutGrid size={19} aria-hidden="true" /> Home</a>
     {/if}
     <button type="button" onclick={() => (drawer = !drawer)} aria-expanded={drawer}>
       {#if drawer}<X size={19} aria-hidden="true" />{:else}<Menu size={19} aria-hidden="true" />{/if} Menu

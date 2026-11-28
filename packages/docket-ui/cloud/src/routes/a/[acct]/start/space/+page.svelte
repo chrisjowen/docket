@@ -1,12 +1,28 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
+  import { fail, redirectTo, text, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
   import { untrack } from 'svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import Steps from '$lib/components/onboarding/steps.svelte'
-  import { stepNumber } from '$lib/onboarding'
+  import Csrf from '$platform/components/csrf.svelte'
+  import Steps from '$platform/components/onboarding/steps.svelte'
+  import { stepNumber } from '$platform/onboarding'
 
   let { data, form } = $props()
+
+  // Its form, as the server's page posted it: setup.spaces, all or none; then step 4.
+  useActions({
+    default: async (form) => {
+      const everyone = text(form, 'everyone') as 'reader' | 'writer' | 'none'
+      const names = form.getAll('space').map((value) => String(value).trim()).filter(Boolean)
+      try {
+        await call(fetch, 'setup.spaces', { params: { acct: data.org.slug }, body: { everyone, spaces: names } })
+      } catch (cause) {
+        return fail(cause instanceof ApiError ? cause.status : 500, { everyone, names, problem: cause instanceof Error ? cause.message : 'That could not be done. Try again.' })
+      }
+      return redirectTo(`/a/${encodeURIComponent(data.org.slug)}/start/docket`)
+    },
+  })
 
   const CHOICES = [
     { value: 'reader', label: 'Reader', text: 'Everyone reads and asks every docket in General. The usual choice.' },
@@ -32,7 +48,7 @@
     {data.org.name} starts with <strong>General</strong>, where your first docket goes.
   </p>
 
-  {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
+  {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
 
   <form method="POST" class="stack">
     <Csrf token={data.csrf} />

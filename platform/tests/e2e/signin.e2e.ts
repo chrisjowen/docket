@@ -47,11 +47,10 @@ test.describe('sign-in', () => {
   test('a mutation without the CSRF token is refused', async ({ page }) => {
     await signIn(page, 'alice')
     await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible()
-    const refused = await page.request.post('/start?/create', {
-      form: { name: 'No Token', slug: `no-token-${unique()}` },
-      headers: { origin: new URL(page.url()).origin },
-    })
+    // The web UI makes the account through the API, which wants the session's CSRF token on every change.
+    const refused = await page.request.post('/api/v1/accounts', { data: { name: 'No Token', slug: `no-token-${unique()}` } })
     expect(refused.status()).toBe(403)
+    expect(await refused.json()).toMatchObject({ error: 'csrf' })
 
     const wrong = await page.request.post('/signout', {
       form: { csrf: 'not-the-token' },

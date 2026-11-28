@@ -1,11 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Bot, Check, Copy, KeyRound, LogIn } from '@lucide/svelte'
 
-  import Steps from '$lib/components/onboarding/steps.svelte'
-  import { href } from '$lib/href'
-  import { stepNumber } from '$lib/onboarding'
+  import Steps from '$platform/components/onboarding/steps.svelte'
+  import { href } from '$platform/href'
+  import { stepNumber } from '$platform/onboarding'
 
   let { data } = $props()
 
@@ -13,7 +12,7 @@
     oauth: `claude mcp add --transport http docket ${data.endpoint}`,
     token: `claude mcp add --transport http docket ${data.endpoint} \\\n  --header "Authorization: Bearer $DOCKET_TOKEN"`,
   })
-  const next = $derived(`${resolve('/a/[acct]/start/invite', { acct: data.org.slug })}${data.docket ? `?docket=${encodeURIComponent(data.docket)}` : ''}`)
+  const next = $derived(`${href('/a/[acct]/start/invite', { acct: data.org.slug })}${data.docket ? `?docket=${encodeURIComponent(data.docket)}` : ''}`)
 
   let copied = $state<string | null>(null)
   async function copy(id: string, text: string) {

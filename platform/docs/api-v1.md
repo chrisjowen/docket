@@ -46,6 +46,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | An invite's link | `GET /invite-links/{link}` (no credential: anyone holding it), `POST /invite-links/{link}/accept`, `POST /invite-links/{link}/decline` (sessions only) |
 | An MCP client's consent | `GET /oauth/consent/{uid}`, `POST /oauth/consent/{uid}/approve`, `POST /oauth/consent/{uid}/deny` (sessions only, from the browser that started the request) |
 | You | `GET /me`; `GET /me/invites`, `POST /me/invites/{id}/accept`, `POST /me/invites/{id}/decline` (the invites waiting for you); `GET/POST /me/tokens`, `PATCH/DELETE /me/tokens/{id}`; `GET /me/connections`, `PATCH/DELETE /me/connections/{id}` |
+| Signing up | `GET /signup` (steps 1 and 2; the account is `POST /accounts`); `GET …/setup`, `PUT …/setup/spaces`, `POST …/setup/invites` (steps 3, 5 and 6, all or none, for an admin of the whole account) |
 | Accounts | `GET/POST /accounts`; `GET/PATCH/DELETE /accounts/{acct}` (rename, transfer ownership with `{ owner }`, delete: owners only); `GET …/navigation` (the app's sidebar), `GET …/casebook` (its home page), `GET …/search` (the command menu's direct search) |
 | Users | `GET …/members`, `GET …/members/overview` (the Users page), `PATCH/DELETE …/members/{user}`; `GET/POST …/invites`, `POST …/invites/{id}/resend`, `DELETE …/invites/{id}` |
 | Access | `GET …/access?place=`, `GET …/access/who?place=`; `GET/POST …/grants`, `PUT/PATCH/DELETE …/grants/{id}` |

@@ -1,14 +1,39 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
+  import { fail, redirectTo, text, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
+  import { href } from '$platform/href'
   import { Bot, Database, Gauge, MailOpen, Network, Search } from '@lucide/svelte'
   import { untrack } from 'svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import Steps from '$lib/components/onboarding/steps.svelte'
-  import { stepNumber } from '$lib/onboarding'
+  import Csrf from '$platform/components/csrf.svelte'
+  import Steps from '$platform/components/onboarding/steps.svelte'
+  import { stepNumber } from '$platform/onboarding'
 
   let { data, form } = $props()
+
+  // Its forms, as the server's page posted them: accounts.create, then step 3; or an open invite, accepted (me.invites.accept).
+  useActions({
+    create: async (form) => {
+      const name = text(form, 'name').trim()
+      const slug = text(form, 'slug').trim().toLowerCase()
+      if (!data.allowlisted) return fail(403, { name, slug, problem: 'Only people on the beta list can create an account. Ask for an invite to one instead.' })
+      if (!name || name.length > 80) return fail(400, { name, slug, problem: 'Give the account a name of up to 80 characters.' })
+      try {
+        await call(fetch, 'accounts.create', { body: { name, slug } })
+      } catch (cause) {
+        return fail(cause instanceof ApiError ? cause.status : 500, { name, slug, problem: cause instanceof Error ? cause.message : 'The account could not be set up. Nothing was kept; try again.' })
+      }
+      return redirectTo(`/a/${encodeURIComponent(slug)}/start/space`)
+    },
+    accept: async (form) => {
+      try {
+        return redirectTo((await call(fetch, 'me.invites.accept', { params: { id: text(form, 'invite') } })).landing)
+      } catch (cause) {
+        return fail(cause instanceof ApiError ? cause.status : 500, { problem: cause instanceof Error ? cause.message : 'That could not be done. Try again.' })
+      }
+    },
+  })
 
   // A refused submission comes back with what was typed; start from it.
   let name = $state(untrack(() => (form && 'name' in form ? (form.name ?? '') : '')))
@@ -35,7 +60,7 @@
 <div class="onboarding">
   <Steps current={stepNumber('account')} />
 
-  {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
+  {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
 
   {#if data.invites.length}
     <section class="invites" aria-labelledby="invites-head">
@@ -127,7 +152,7 @@
       </label>
       <div class="row">
         <button class="button primary" type="submit">Create account</button>
-        <a class="button" href={resolve('/')}>Not now</a>
+        <a class="button" href={href('/')}>Not now</a>
       </div>
     </form>
   {/if}

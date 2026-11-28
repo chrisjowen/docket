@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
+
+  import { href } from '$lib/href'
 
   /** The error page: the server's pages' and the web UI's. */
 </script>
@@ -26,7 +27,7 @@
       Try again in a moment.
     {/if}
   </p>
-  <a class="button primary" href={resolve('/')}>Back to your accounts</a>
+  <a class="button primary" href={href('/')}>Back to your accounts</a>
 </div>
 
 <style>

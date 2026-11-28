@@ -37,6 +37,7 @@ import { ASK_OPERATIONS } from './ask.js'
 import { AUTH_OPERATIONS } from './auth.js'
 import { CONSENT_OPERATIONS } from './consent.js'
 import { JOINING_OPERATIONS } from './joining.js'
+import { SIGNUP_OPERATIONS } from './signup.js'
 import { REPO_OPERATIONS } from './repos.js'
 import { SETTINGS_PAGE_OPERATIONS } from './settings-pages.js'
 import { DOCKET_OPERATIONS } from './dockets.js'
@@ -983,6 +984,7 @@ export const OPERATIONS = [
   ...AUTH_OPERATIONS,
   ...CONSENT_OPERATIONS,
   ...JOINING_OPERATIONS,
+  ...SIGNUP_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']
