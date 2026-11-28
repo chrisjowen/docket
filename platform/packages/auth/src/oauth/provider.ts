@@ -511,9 +511,18 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
       maxAge: Math.max(1, interaction.exp - Math.floor(Date.now() / 1000)) * 1000,
     })
   })
-  provider.on('interaction.ended', (ctx: KoaContextWithOIDC) => {
-    const uid = (ctx.params as Record<string, string | undefined>).uid
-    if (uid) ctx.cookies.set(consentCookieName(uid), null, { path: '/', signed: true, httpOnly: true, sameSite: 'lax', secure: ctx.secure })
+  // Resuming ends it whatever the outcome: a denied or failed request throws before oidc-provider emits
+  // `interaction.ended`, so the cookie is cleared once the resume route has answered, not on that event.
+  provider.use(async (ctx, next) => {
+    try {
+      await next()
+    } finally {
+      const route = (ctx as Partial<KoaContextWithOIDC>).oidc?.route
+      const uid = (ctx.params as Record<string, string | undefined> | undefined)?.uid
+      if ((route === 'resume' || route === 'device_resume') && uid) {
+        ctx.cookies.set(consentCookieName(uid), null, { path: '/', signed: true, httpOnly: true, sameSite: 'lax', secure: ctx.secure })
+      }
+    }
   })
   // The device pages carry the CSP from the start, so the form oidc-provider posts back to itself is covered too.
   provider.use(async (ctx, next) => {

@@ -137,6 +137,8 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket settings over /api/v1", () =>
     expect(page.body.canRecheck).toBe(false)
     expect((await f.api(f.as('outsider'), 'GET', docket('/sync/status'))).status).toBe(404)
     expect((await f.api(null, 'GET', docket('/sync/status'))).status).toBe(401)
+    // An earlier test may have left a re-check queued (turning cognee on asks for one), so settle the outbox first.
+    await f.org.withOrg(({ tx }) => tx.query("UPDATE outbox SET processed_at = now() WHERE workspace_id = $1 AND kind = 'recheck' AND processed_at IS NULL", [f.main]))
     for (const name of ['admin', 'writer', 'guest']) {
       expect((await f.api(f.as(name), 'POST', docket('/sync/recheck'))).status, name).toBe(403)
       expect((await f.api(f.as('owner'), 'GET', docket('/sync/status'))).body.outbox.recheckPending, name).toBe(false)
