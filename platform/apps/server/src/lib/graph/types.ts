@@ -4,4 +4,4 @@
  * `UiGraph`, each record with its standing, and the trust bands and pending
  * proposals. Types only: the pages that draw it read it from the API.
  */
-export type { CloudEntity, CloudGraph } from '@docket/platform-canonical-store'
+export type { CloudEntity, CloudGraph, Explained } from '@docket/platform-canonical-store'

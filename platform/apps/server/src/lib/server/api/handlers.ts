@@ -76,6 +76,7 @@ import { actorNames, inOrg } from '../workspace'
 import { accountCaller, ApiFailure, readsOnly, type AccountCaller } from './caller'
 import { account, auditFields, inPlatform, inTenant, platform, reading, recordCall, refuse, runtime, str, type Answer, type ApiCall, type Handler } from './context'
 import { DOCKET_HANDLERS } from './dockets'
+import { RECORD_HANDLERS } from './records'
 import {
   accountView,
   connectionView,
@@ -944,6 +945,7 @@ export const HANDLERS: Record<string, Handler> = {
 
   // --- Inside a docket (dockets.ts) ---------------------------------------------
   ...DOCKET_HANDLERS,
+  ...RECORD_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

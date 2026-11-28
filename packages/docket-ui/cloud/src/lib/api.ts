@@ -19,6 +19,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** For `invalid_request`: what was wrong, by path, with the validator's code for a refused write. */
+    readonly issues: readonly { path: string; message: string; code?: string }[] = [],
   ) {
     super(message)
   }
@@ -63,8 +65,8 @@ export async function call<Id extends OperationId>(fetcher: Fetch, id: Id, input
     parsed = null
   }
   if (!response.ok) {
-    const problem = (parsed ?? {}) as { error?: string; error_description?: string }
-    throw new ApiError(response.status, problem.error ?? 'server_error', problem.error_description ?? (text.trim() || `The server answered ${response.status}.`))
+    const problem = (parsed ?? {}) as { error?: string; error_description?: string; issues?: { path: string; message: string; code?: string }[] }
+    throw new ApiError(response.status, problem.error ?? 'server_error', problem.error_description ?? (text.trim() || `The server answered ${response.status}.`), problem.issues ?? [])
   }
   return parsed as ResponseBody<Id>
 }

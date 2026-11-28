@@ -30,6 +30,7 @@
   import { ASK_SCOPE_COOKIE, remember, scopeKind, scopeLabel } from '$lib/ask/scope'
   import { typeCode } from '$lib/docket'
   import { layoutCards } from '$lib/graph/cards'
+  import { href } from '$lib/href'
 
   import type { ActionData, PageData } from '../../../routes/o/[org]/ask/$types'
 
@@ -390,7 +391,7 @@
       <b>{pickedNode.node.title}</b>
       <span class="mono muted">{pickedNode.node.id}</span>
       <span class="muted">{pickedNode.match ? 'matches the search' : 'linked to a match'} · {pickedNode.workspace.name}</span>
-      <a href="{resolve('/o/[org]/w/[ws]/graph', { org: data.org.slug, ws: pickedNode.workspace.slug })}?focus={encodeURIComponent(pickedNode.node.id)}"
+      <a href="{href('/o/[org]/w/[ws]/graph', { org: data.org.slug, ws: pickedNode.workspace.slug })}?focus={encodeURIComponent(pickedNode.node.id)}"
         >Open the case file <ArrowRight size={13} aria-hidden="true" /></a
       >
     </p>
@@ -651,7 +652,7 @@
                   class:lit={lit === `${source.workspace}/${source.id}`}
                   class:dim={lit !== null && lit !== `${source.workspace}/${source.id}`}
                   style="--c: {colourOf(source.workspace, source.type)}"
-                  href="{resolve('/o/[org]/w/[ws]/graph', { org: data.org.slug, ws: source.workspace })}?focus={encodeURIComponent(source.id)}"
+                  href="{href('/o/[org]/w/[ws]/graph', { org: data.org.slug, ws: source.workspace })}?focus={encodeURIComponent(source.id)}"
                   onmouseenter={() => (lit = `${source.workspace}/${source.id}`)}
                   onmouseleave={() => (lit = null)}
                 >

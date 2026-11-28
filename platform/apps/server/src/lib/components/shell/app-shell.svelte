@@ -389,7 +389,7 @@
           aria-current={current(`/o/${org.slug}/w/${workspace.slug}/overview`)}><LayoutGrid size={19} aria-hidden="true" /> Docket</a
         >
         <a
-          href={resolve('/o/[org]/w/[ws]/graph', { org: org.slug, ws: workspace.slug })}
+          href={href('/o/[org]/w/[ws]/graph', { org: org.slug, ws: workspace.slug })}
           aria-current={current(`/o/${org.slug}/w/${workspace.slug}/graph`)}><Network size={19} aria-hidden="true" /> Record</a
         >
       {/if}

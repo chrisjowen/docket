@@ -232,4 +232,67 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket pages over /api/v1", () => {
       expect(events.find((event) => event.outcome === 'ok')).toMatchObject({ actor: `user:${f.ids.writer}`, target: ['service.billing'] })
     })
   })
+
+  describe('the record', () => {
+    it('records.vocabulary, records.history and records.explain: what the graph tab reads besides the graph', async () => {
+      const vocabulary = await f.api(f.as('guest'), 'GET', docket('/records/vocabulary'))
+      expect(vocabulary.status).toBe(200)
+      f.conforms('records.vocabulary', vocabulary.body)
+      expect(vocabulary.body.types.map((type: Body) => type.name)).toEqual(['service'])
+      expect(vocabulary.body.sources).toEqual([expect.objectContaining({ name: 'person', requires: [], requires_any: [] })])
+      const history = await f.api(f.bearer('writerOAuth'), 'GET', docket('/records/history'))
+      expect(history.status).toBe(200)
+      f.conforms('records.history', history.body)
+      expect(history.body.activity.some((entry: Body) => entry.resourceId === 'service.ledger')).toBe(true)
+      const explained = await f.api(f.bearer('adminReadOnly'), 'GET', docket('/records/explain?id=service.ledger'))
+      expect(explained).toMatchObject({ status: 200, body: { explained: { confidence: 0.5 } } })
+      f.conforms('records.explain', explained.body)
+      expect(await f.api(f.as('guest'), 'GET', docket('/records/explain?id=service.none'))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('guest'), 'GET', docket('/records/explain?id=service.ledger&rel=uses&target=x'))).toMatchObject({ status: 404 })
+      for (const path of ['/records/vocabulary', '/records/history', '/records/explain?id=service.ledger']) await refusesReads(path)
+    })
+
+    it('records.write, records.link and records.evidence: captures by whoever writes, refused with the validator’s codes', async () => {
+      const evidence = [{ source: 'person', note: 'saw it' }]
+      const written = await f.api(f.as('writer'), 'POST', docket('/records'), { id: 'service.queue', type: 'service', title: 'Queue', evidence })
+      expect(written).toMatchObject({ status: 200, body: { id: 'service.queue', created: true, changed: true } })
+      f.conforms('records.write', written.body)
+      // The same again from the same writer adds nothing.
+      expect((await f.api(f.as('writer'), 'POST', docket('/records'), { id: 'service.queue', type: 'service', title: 'Queue', evidence })).body).toMatchObject({
+        created: false,
+        changed: false,
+      })
+      const more = await f.api(f.bearer('writerMain'), 'POST', docket('/records/evidence'), { id: 'service.queue', evidence: [{ source: 'person', note: 'again' }] })
+      expect(more).toMatchObject({ status: 200, body: { changed: true } })
+      // An unknown type is refused, with the validator's code; nothing is written.
+      const refusedWrite = await f.api(f.as('writer'), 'POST', docket('/records'), { id: 'robot.x', type: 'robot', title: 'X', evidence })
+      expect(refusedWrite).toMatchObject({ status: 400, body: { error: 'invalid_request', issues: [expect.objectContaining({ code: expect.any(String) })] } })
+      expect((await f.api(f.as('writer'), 'GET', docket('/graph'))).body.entities.map((entity: Body) => entity.id)).not.toContain('robot.x')
+      expect(await f.api(f.as('writer'), 'POST', docket('/records/links'), { id: 'service.none', rel: 'uses', target: 'service.queue' })).toMatchObject({
+        status: 400,
+        body: { error_description: 'There is no resource service.none in this docket.' },
+      })
+      // Refused: a reader, a read-only token, a docket the token does not reach, no CSRF token, an outsider.
+      const one = { id: 'service.y', type: 'service', title: 'Y', evidence }
+      expect(await f.api(f.as('guest'), 'POST', docket('/records'), one)).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await f.api(f.bearer('adminReadOnly'), 'POST', docket('/records'), one)).toMatchObject({ status: 403, body: { error: 'read_only' } })
+      expect(await f.api(f.bearer('writerMain'), 'POST', docket('/records', 'other'), one)).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('writer'), 'POST', docket('/records'), one, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
+      expect(await f.api(f.as('outsider'), 'POST', docket('/records'), one)).toMatchObject({ status: 404 })
+      // Who wrote it: a session through the web, a token as itself.
+      const activity = (await f.api(f.as('writer'), 'GET', docket('/activity'))).body.events as Body[]
+      const queue = activity.filter((event) => event.resource_id === 'service.queue')
+      expect(queue.map((event) => event.channel).sort()).toEqual(['cli', 'ui'])
+    })
+
+    it('dockets.rebuild: queues a rebuild for whoever publishes the ontology', async () => {
+      expect(await f.api(f.as('writer'), 'POST', docket('/rebuild'))).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await f.api(f.bearer('adminReadOnly'), 'POST', docket('/rebuild'))).toMatchObject({ status: 403, body: { error: 'read_only' } })
+      expect((await f.api(f.as('admin'), 'POST', docket('/rebuild'))).status).toBe(204)
+      const events = (await f.api(f.as('owner'), 'GET', f.acct('/audit?docket=main&action=api.dockets.rebuild'))).body.events as Body[]
+      // The writer's refusal is in the account's log; a read-only token is refused before the call names an account.
+      expect(events.map((event) => event.outcome).sort()).toEqual(['denied', 'ok'])
+    })
+  })
+
 })

@@ -158,6 +158,44 @@ export const DocumentsImported = z.object({ written: z.array(z.string()), unchan
 
 const documentPath = z.string().min(1).max(500).describe('The document\'s canonical path: .docket/resources/<type>/<slug>.md')
 
+/** One piece of evidence for a record or a link: its source, where it was seen (the source's locator fields), a note, a date. */
+const EvidenceInput = z.record(z.string(), z.unknown()).describe('{ source, repository?, path?, lines?, symbol?, key?, method?, endpoint?, urls?, commit?, note?, observedAt? }')
+
+/** What a capture wrote (`records.write`, `records.link`, `records.evidence`): the record, and what the validator said. */
+export const RecordWritten = z.object({
+  id: z.string(),
+  /** A new record, rather than more about one. */
+  created: z.boolean(),
+  /** False when the record already held all of it. */
+  changed: z.boolean(),
+  /** Warnings; a refusal is an `invalid_request` whose `issues` carry each error's `code`. */
+  diagnostics: z.array(Finding),
+})
+
+/** What the capture forms offer (`records.vocabulary`): the published ontology's types, relationships and evidence sources. */
+export const CaptureVocabulary = z.object({
+  types: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string().nullable(),
+      attributes: z.array(z.object({ name: z.string(), type: z.string(), enum: z.array(z.union([z.string(), z.number()])).nullable(), description: z.string().nullable() })),
+    }),
+  ),
+  relationships: z.array(z.object({ name: z.string(), description: z.string().nullable(), from: z.union([z.literal('*'), z.array(z.string())]), to: z.union([z.literal('*'), z.array(z.string())]) })),
+  sources: z.array(z.object({ name: z.string(), description: z.string().nullable(), requires: z.array(z.string()), requires_any: z.array(z.string()) })),
+  location_fields: z.array(z.string()),
+})
+
+/** What the record's timeline and evidence views read besides the graph (`records.history`): the latest activity, and where each document came from. */
+export const RecordsHistory = z.object({
+  activity: z.array(loose),
+  documents: z.array(
+    z.object({ path: z.string(), origin: z.string(), origin_ref: z.string().nullable(), revision: z.number().int(), created_by: z.string(), created_at: timestamp }),
+  ),
+})
+
+const recordId = z.string().trim().min(1).max(200)
+
 export const DOCKET_OPERATIONS = [
   op({
     id: 'dockets.graph',
@@ -269,5 +307,109 @@ export const DOCKET_OPERATIONS = [
     needs: { capability: 'write', on: 'docket', text: 'Write on the docket' },
     response: z.object({ path: z.string(), resource_id: z.string() }),
     status: 200,
+  }),
+  op({
+    id: 'records.vocabulary',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records/vocabulary',
+    tag: 'Records',
+    summary: "What a capture may say, by the docket's published ontology: its types and their attributes, relationships and evidence sources.",
+    params: docket,
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: CaptureVocabulary,
+    status: 200,
+  }),
+  op({
+    id: 'records.history',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records/history',
+    tag: 'Records',
+    summary: "The docket's latest activity as its record's timeline reads it, and where each document came from.",
+    params: docket,
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: RecordsHistory,
+    status: 200,
+  }),
+  op({
+    id: 'records.search',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records/search',
+    tag: 'Records',
+    summary: "The docket's direct search (no AI), by text and optionally a type and a tag: the matching records' ids, best first.",
+    params: docket,
+    query: z.object({ q: z.string().max(200), type: z.string().max(200).optional(), tag: z.string().max(200).optional() }),
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: z.object({ matched: z.array(z.string()), notes: z.array(z.string()) }),
+    status: 200,
+  }),
+  op({
+    id: 'records.explain',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records/explain',
+    tag: 'Records',
+    summary: "A record's confidence explained, observation by observation, by the published ontology's policies; with rel and target, one of its links'.",
+    params: docket,
+    query: z.object({ id: recordId, rel: z.string().max(200).optional(), target: z.string().max(200).optional() }),
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket' },
+    response: z.object({ explained: loose }),
+    status: 200,
+  }),
+  op({
+    id: 'records.write',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records',
+    tag: 'Records',
+    summary: 'Captures a record, or more about one, with its evidence: the structured write MCP clients make.',
+    params: docket,
+    body: z.object({
+      id: recordId,
+      type: z.string().trim().min(1).max(200),
+      title: z.string().trim().min(1).max(200),
+      body: z.string().max(60_000).optional(),
+      attributes: z.record(z.string(), z.unknown()).optional(),
+      evidence: z.array(EvidenceInput).max(20).optional(),
+    }),
+    needs: { capability: 'write', on: 'docket', text: 'Write on the docket' },
+    response: RecordWritten,
+    status: 200,
+  }),
+  op({
+    id: 'records.link',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records/links',
+    tag: 'Records',
+    summary: 'Captures a link from one record to another, with the evidence for the link.',
+    params: docket,
+    body: z.object({ id: recordId, rel: z.string().trim().min(1).max(200), target: recordId, evidence: z.array(EvidenceInput).max(20).optional() }),
+    needs: { capability: 'write', on: 'docket', text: 'Write on the docket' },
+    response: RecordWritten,
+    status: 200,
+  }),
+  op({
+    id: 'records.evidence',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/records/evidence',
+    tag: 'Records',
+    summary: 'Adds evidence to a record, or to one of its links.',
+    params: docket,
+    body: z.object({
+      id: recordId,
+      link: z.object({ rel: z.string().trim().min(1).max(200), target: recordId }).optional(),
+      evidence: z.array(EvidenceInput).min(1).max(20),
+    }),
+    needs: { capability: 'write', on: 'docket', text: 'Write on the docket' },
+    response: RecordWritten,
+    status: 200,
+  }),
+  op({
+    id: 'dockets.rebuild',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/rebuild',
+    tag: 'Records',
+    summary: "Resets the docket's projections (graph and memory stores) and projects every document again; search catches up in a few minutes.",
+    params: docket,
+    needs: { capability: 'publish', on: 'docket', text: 'Publish ontology changes on the docket' },
+    response: null,
+    status: 204,
   }),
 ] as const

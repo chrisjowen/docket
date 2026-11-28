@@ -48,7 +48,7 @@
   let problem = $state<string | null>(null)
 
   const docketNos = $derived(new Map(dockets.map((docket) => [docket.slug, docket.docketNo])))
-  const graph = (ws: string) => resolve('/o/[org]/w/[ws]/graph', { org: org.slug, ws })
+  const graph = (ws: string) => href('/o/[org]/w/[ws]/graph', { org: org.slug, ws })
   const focus = (id: string) => `focus=${encodeURIComponent(id)}`
 
   const pages = $derived.by((): Item[] => {

@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { resolve } from '$app/paths'
   import { Check, GitPullRequestArrow, ShieldCheck, X } from '@lucide/svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
@@ -135,7 +134,7 @@
         <div class="side old" class:struck={detail.status === 'accepted'}>
           <p class="row">
             {#if detail.old}<span class="code" title={detail.old.type}>{typeCode(detail.old.type)}</span>{/if}
-            <a class="mono small" href="{resolve('/o/[org]/w/[ws]/graph', ws)}?focus={encodeURIComponent(detail.resource)}">{detail.resource}</a>
+            <a class="mono small" href="{href('/o/[org]/w/[ws]/graph', ws)}?focus={encodeURIComponent(detail.resource)}">{detail.resource}</a>
             {#if detail.status === 'accepted'}<span class="stamp red">Out of date</span>{:else}<span class="stamp ok">Current fact</span>{/if}
           </p>
           <p class="t">{detail.old?.title ?? detail.resource}</p>
@@ -145,7 +144,7 @@
         <div class="side new">
           <p class="row">
             {#if detail.new}<span class="code" title={detail.new.type}>{typeCode(detail.new.type)}</span>{/if}
-            <a class="mono small" href="{resolve('/o/[org]/w/[ws]/graph', ws)}?focus={encodeURIComponent(detail.by)}">{detail.by}</a>
+            <a class="mono small" href="{href('/o/[org]/w/[ws]/graph', ws)}?focus={encodeURIComponent(detail.by)}">{detail.by}</a>
             <span class="stamp {STAMP[detail.status]}">{detail.status === 'pending' ? 'Not yet fact' : detail.status === 'accepted' ? 'Current fact' : 'Rejected'}</span>
           </p>
           <p class="t">{detail.new?.title ?? detail.by}</p>

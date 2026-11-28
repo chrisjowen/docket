@@ -6,6 +6,7 @@
   import { ACTION_LABELS, CHANNEL_LABELS } from '$lib/activity'
   import EvidenceItem from '$lib/components/graph/evidence-item.svelte'
   import type { UiEvidence } from '$lib/graph/model'
+  import { href } from '$lib/href'
 
   let { data } = $props()
 
@@ -63,7 +64,7 @@
             <strong>{entry.actorLabel}</strong>
             {ACTION_LABELS[entry.action] ?? entry.action}
             {#if entry.resourceId}
-              <a class="mono" href="{resolve('/o/[org]/w/[ws]/graph', ws)}?id={encodeURIComponent(entry.resourceId)}">{entry.resourceId}</a>
+              <a class="mono" href="{href('/o/[org]/w/[ws]/graph', ws)}?id={encodeURIComponent(entry.resourceId)}">{entry.resourceId}</a>
             {/if}
           </span>
           <span class={`badge ${entry.outcome === 'ok' ? 'safe' : entry.outcome === 'refused' ? 'invalid' : 'narrowing'}`}>

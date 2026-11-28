@@ -5,6 +5,7 @@
 
   import { sourceKey } from '$lib/ask/agent'
   import { typeCode } from '$lib/docket'
+  import { href } from '$lib/href'
 
   import CitedText from './cited-text.svelte'
   import { answerContext } from './context'
@@ -27,7 +28,7 @@
     class:card
     class:on={key !== null && ctx.lit.key === key}
     style="--c: {ctx.colourOf(source.workspace, source.type)}"
-    href="{resolve('/o/[org]/w/[ws]/graph', { org: ctx.org, ws: source.workspace })}?focus={encodeURIComponent(source.id)}"
+    href="{href('/o/[org]/w/[ws]/graph', { org: ctx.org, ws: source.workspace })}?focus={encodeURIComponent(source.id)}"
     data-testid="answer-record"
     data-id={source.id}
     data-workspace={source.workspace}

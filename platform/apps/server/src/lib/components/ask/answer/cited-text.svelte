@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
 
   import { answerSegments, sourceKey } from '$lib/ask/agent'
+  import { href } from '$lib/href'
 
   import { answerContext } from './context'
 
@@ -16,7 +16,7 @@
 {#each segments as segment, index (index)}{#if 'cite' in segment}{@const key = sourceKey(segment.cite)}<a
       class="fn"
       class:on={ctx.lit.key === key}
-      href="{resolve('/o/[org]/w/[ws]/graph', { org: ctx.org, ws: segment.cite.workspace })}?focus={encodeURIComponent(segment.cite.id)}"
+      href="{href('/o/[org]/w/[ws]/graph', { org: ctx.org, ws: segment.cite.workspace })}?focus={encodeURIComponent(segment.cite.id)}"
       aria-label="Footnote {ctx.footnote(segment.cite)}: {segment.cite.title}"
       data-testid="answer-cite"
       data-id={segment.cite.id}

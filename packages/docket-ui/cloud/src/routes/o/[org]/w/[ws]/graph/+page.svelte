@@ -1,38 +1,48 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { resolve } from '$app/paths'
   import { invalidateAll, replaceState } from '$app/navigation'
   import { page } from '$app/state'
   import { Hourglass, Maximize2, Minimize2, Network, PenLine, RefreshCw, Search, SlidersHorizontal, TriangleAlert, X } from '@lucide/svelte'
   import { onMount, tick, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import CapturePanel from '$lib/components/graph/capture-panel.svelte'
-  import CardGraph, { type CardNode } from '$lib/components/graph/card-graph.svelte'
-  import CaseFile from '$lib/components/graph/case-file.svelte'
-  import EvidenceView from '$lib/components/graph/evidence-view.svelte'
-  import FactsView from '$lib/components/graph/facts-view.svelte'
-  import Filters from '$lib/components/graph/filters.svelte'
-  import TimelineView from '$lib/components/graph/timeline-view.svelte'
-  import { facets, passes } from '$lib/ask/model'
-  import { typeCode } from '$lib/docket'
-  import { dayOf, docketSheet, exhibitsOf, isAbout, timelineOf, type Exhibit, type GraphHistory } from '$lib/graph/browse'
-  import { layoutCards } from '$lib/graph/cards'
-  import { iconOf } from '$lib/graph/icons'
-  import { countBy, edgeKey, slotColour, typeSlots, visible } from '$lib/graph/model'
-  import { factNotes } from '$lib/graph/notes'
-  import { BOARD_LIMIT, cappedScope, resultScope } from '$lib/graph/scope'
-  import { exhibitLabel } from '$lib/graph/sheet'
-  import { exhibitCount, standingOf, weightOf } from '$lib/graph/standing'
-  import { parseQuery, passesTokens, QUICK_QUERIES, TOKEN_HINTS, type TokenSubject } from '$lib/graph/tokens'
-  import { setTypeStyle } from '$lib/graph/type-style'
-  import { readState, switchView, writeState, type BrowseState, type View } from '$lib/graph/view-state'
-  import { href } from '$lib/href'
-  import { BAND_LABELS, BAND_STAMP, BANDS, bandRange, DEFAULT_BANDS } from '$lib/trust/bands'
+
+  import { useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { historyOf, recordActions } from '$lib/records'
+  import Csrf from '$platform/components/csrf.svelte'
+  import CapturePanel from '$platform/components/graph/capture-panel.svelte'
+  import CardGraph, { type CardNode } from '$platform/components/graph/card-graph.svelte'
+  import CaseFile from '$platform/components/graph/case-file.svelte'
+  import EvidenceView from '$platform/components/graph/evidence-view.svelte'
+  import FactsView from '$platform/components/graph/facts-view.svelte'
+  import Filters from '$platform/components/graph/filters.svelte'
+  import TimelineView from '$platform/components/graph/timeline-view.svelte'
+  import { facets, passes } from '$platform/ask/model'
+  import { typeCode } from '$platform/docket'
+  import { dayOf, docketSheet, exhibitsOf, isAbout, timelineOf, type Exhibit, type GraphHistory } from '$platform/graph/browse'
+  import { layoutCards } from '$platform/graph/cards'
+  import { iconOf } from '$platform/graph/icons'
+  import { countBy, edgeKey, slotColour, typeSlots, visible } from '$platform/graph/model'
+  import { factNotes } from '$platform/graph/notes'
+  import { BOARD_LIMIT, cappedScope, resultScope } from '$platform/graph/scope'
+  import { exhibitLabel } from '$platform/graph/sheet'
+  import { exhibitCount, standingOf, weightOf } from '$platform/graph/standing'
+  import { parseQuery, passesTokens, QUICK_QUERIES, TOKEN_HINTS, type TokenSubject } from '$platform/graph/tokens'
+  import { setTypeStyle } from '$platform/graph/type-style'
+  import type { Explained } from '$platform/graph/types'
+  import { readState, switchView, writeState, type BrowseState, type View } from '$platform/graph/view-state'
+  import { href } from '$platform/href'
+  import { BAND_LABELS, BAND_STAMP, BANDS, bandRange, DEFAULT_BANDS } from '$platform/trust/bands'
 
   let { data, form } = $props()
+  // Read in effects: derived, so the history and search are asked for again only when the docket changes, not on every reload.
+  const acct = $derived(data.org.slug)
+  const slug = $derived(data.workspace.slug)
+  const docket = () => ({ acct, docket: slug })
+  // The capture forms and Rebuild index, as the server's page posted them: records.write, .link, .evidence, dockets.rebuild.
+  useActions(recordActions(docket, () => data.capture.vocabulary))
 
   const graph = $derived(data.graph)
   const index = $derived(graph.index)
@@ -69,7 +79,7 @@
     pending = setTimeout(
       () => {
         const search = writeState(browse).toString()
-        const here = resolve('/o/[org]/w/[ws]/graph', { org: data.org.slug, ws: data.workspace.slug })
+        const here = href('/o/[org]/w/[ws]/graph', { org: data.org.slug, ws: data.workspace.slug })
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own resolved path, with its state as the query
         replaceState(search ? `${here}?${search}` : here, page.state)
       },
@@ -111,7 +121,6 @@
   let version = $state(0)
   const drawerOpen = $derived(capturing || selected !== null)
   const needsHistory = $derived(browse.view === 'timeline' || browse.view === 'evidence' || (drawerOpen && !capturing))
-  const historyUrl = $derived(resolve('/o/[org]/w/[ws]/graph/history', { org: data.org.slug, ws: data.workspace.slug }))
   $effect(() => {
     if (form?.capture?.done) {
       untrack(() => version++)
@@ -123,11 +132,8 @@
     void version
     if (!needsHistory || history || failed) return
     let current = true
-    fetch(historyUrl)
-      .then((response) => {
-        if (!response.ok) throw new Error(`The activity log answered ${response.status}.`)
-        return response.json() as Promise<GraphHistory>
-      })
+    call(fetch, 'records.history', { params: docket() })
+      .then(historyOf)
       .then((loaded) => {
         if (current) history = loaded
       })
@@ -177,20 +183,14 @@
   let answer = $state<{ for: string; matched: string[]; notes: string[] } | null>(null)
   let searchFailed = $state<string | null>(null)
   let attempt = $state(0)
-  const searchUrl = $derived(resolve('/o/[org]/w/[ws]/graph/search', { org: data.org.slug, ws: data.workspace.slug }))
   $effect(() => {
     void attempt
     const key = asked
     if (!key) return
     const [q, type, tag] = JSON.parse(key) as [string, string, string]
     if (!q) return
-    const params = new URLSearchParams(Object.entries({ q, type, tag }).filter(([, value]) => value))
     let current = true
-    fetch(`${searchUrl}?${params}`)
-      .then((response) => {
-        if (!response.ok) throw new Error(`The search answered ${response.status}.`)
-        return response.json() as Promise<{ matched: string[]; notes: string[] }>
-      })
+    call(fetch, 'records.search', { params: docket(), query: { q, type: type || undefined, tag: tag || undefined } })
       .then((found) => {
         if (current) answer = { for: key, ...found }
       })
@@ -787,6 +787,7 @@
         onexhibit={openExhibit}
         actions={browse.view === 'graph' ? undefined : showInNetwork}
         canEditSchema={data.canEditSchema}
+        explain={(id, signal) => call((input, init) => fetch(input, { ...init, signal }), 'records.explain', { params: docket(), query: { id } }).then((answer) => answer.explained as unknown as Explained)}
       />
     {/if}
   </aside>

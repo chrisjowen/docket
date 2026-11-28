@@ -103,7 +103,10 @@
       const at = notes.findIndex((note) => note.no === no)
       if (at < 0) return
       if (at >= limit) limit = at + 1
-      void tick().then(() => document.getElementById(`note-${no}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }))
+      // A frame later: a page's first draw resets the scroll once it has rendered.
+      void tick().then(() =>
+        requestAnimationFrame(() => document.getElementById(`note-${no}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' })),
+      )
     })
   })
 

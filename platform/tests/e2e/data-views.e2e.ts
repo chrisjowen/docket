@@ -228,9 +228,9 @@ test('evidence: each document with its evidence, where it came from and the chan
   await page.context().close()
 })
 
-test('the timeline and evidence views read the activity log and document origins from their own endpoint, not the board', async ({ browser }) => {
+test('the timeline and evidence views read the activity log and document origins from their own operation, not the board', async ({ browser }) => {
   const page = await alice(browser)
-  const history = `/o/${org}/w/acme/graph/history`
+  const history = `/api/v1/accounts/${org}/dockets/acme/records/history`
 
   // The board and the facts view never ask for it; the evidence view, opened from a link, does.
   const asked: string[] = []
@@ -250,7 +250,7 @@ test('the timeline and evidence views read the activity log and document origins
   expect(response.status()).toBe(200)
   const body = (await response.json()) as {
     activity: { action: string; actorLabel: string; resourceId: string | null; documents: { path: string; change: string }[] }[]
-    documents: { path: string; origin: string; revision: number; createdBy: string; createdAt: string }[]
+    documents: { path: string; origin: string; revision: number; created_by: string; created_at: string }[]
   }
   const additions = body.activity.filter((entry) => entry.action === 'add-evidence' && entry.resourceId === 'service.orders')
   expect(additions).toHaveLength(2)
@@ -270,7 +270,7 @@ test('the timeline and evidence views read the activity log and document origins
 
 test('while the history loads, or when it fails, the views say so instead of showing empty counts, and a retry loads it', async ({ browser }) => {
   const page = await alice(browser)
-  const history = `**/o/${org}/w/acme/graph/history`
+  const history = `**/api/v1/accounts/${org}/dockets/acme/records/history`
   let release: () => void = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   await page.route(history, async (route) => {
@@ -311,7 +311,7 @@ test('a capture that lands while the timeline is loading asks for the history ag
   let landCapture: () => void = () => {}
   const captureHeld = new Promise<void>((resolve) => (landCapture = resolve))
   await page.route(
-    (url) => url.search.includes('/resource'),
+    (url) => url.pathname === `/api/v1/accounts/${org}/dockets/acme/records`,
     async (route) => {
       await captureHeld
       await route.continue()
@@ -320,7 +320,7 @@ test('a capture that lands while the timeline is loading asks for the history ag
   let answerHistory: () => void = () => {}
   const historyHeld = new Promise<void>((resolve) => (answerHistory = resolve))
   let asked = 0
-  await page.route(`**/o/${org}/w/acme/graph/history`, async (route) => {
+  await page.route(`**/api/v1/accounts/${org}/dockets/acme/records/history`, async (route) => {
     asked++
     await historyHeld
     await route.continue()

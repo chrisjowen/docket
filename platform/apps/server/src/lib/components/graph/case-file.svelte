@@ -48,9 +48,11 @@
     actions?: Snippet
     /** Whether the reader may open the schema editor, for the policy chips in "Why". */
     canEditSchema?: boolean
+    /** A record's confidence explained (`records.explain`), for its "Why". */
+    explain: (id: string, signal: AbortSignal) => Promise<Explained>
   }
 
-  let { graph, entity, id, colourOf, exhibits, entries, findings, onfinding, onfindings, onselect, onclose, onexhibit, actions, canEditSchema = false }: Props = $props()
+  let { graph, entity, id, colourOf, exhibits, entries, findings, onfinding, onfindings, onselect, onclose, onexhibit, actions, canEditSchema = false, explain }: Props = $props()
 
   /** What the cloud carries about a record's trust beside docket's own view: its pending proposals. */
   interface Pending {
@@ -82,8 +84,7 @@
     const record = entity?.id
     if (!key || !record) return
     const controller = new AbortController()
-    fetch(`${resolve('/o/[org]/w/[ws]/graph/explain', ws)}?id=${encodeURIComponent(record)}`, { signal: controller.signal })
-      .then(async (response) => (response.ok ? ((await response.json()) as { explained: Explained }).explained : Promise.reject(new Error(String(response.status)))))
+    explain(record, controller.signal)
       .then((explained) => (why = { id: record, explained, failed: false }))
       .catch(() => {
         if (!controller.signal.aborted) why = { id: record, explained: null, failed: true }

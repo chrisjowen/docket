@@ -6,6 +6,7 @@
 
   import SettingsTabs from '$lib/components/settings-tabs.svelte'
   import { cost, duration, queryLabel, storeName } from '$lib/how-it-works'
+  import { href } from '$lib/href'
 
   let { data } = $props()
 
@@ -123,7 +124,7 @@
                       {#if store.hits.length > 0}
                         <ul class="hits">
                           {#each store.hits as hit (hit.id)}
-                            <li><a class="mono" href="{resolve('/o/[org]/w/[ws]/graph', ws)}#{encodeURIComponent(hit.id)}">{hit.id}</a>{#if hit.title}<span class="muted">{hit.title}</span>{/if}</li>
+                            <li><a class="mono" href="{href('/o/[org]/w/[ws]/graph', ws)}#{encodeURIComponent(hit.id)}">{hit.id}</a>{#if hit.title}<span class="muted">{hit.title}</span>{/if}</li>
                           {/each}
                           {#if store.hitCount > store.hits.length}<li class="muted">and {store.hitCount - store.hits.length} more</li>{/if}
                         </ul>
