@@ -361,4 +361,57 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket pages over /api/v1", () => {
       expect(await f.api(f.as('writer'), 'DELETE', f.acct('/sources?source=person&instance=x'))).toMatchObject({ status: 403 })
     })
   })
+
+  // As the docket's MCP tab's own test did (it drove the page's server, which is gone).
+  describe("tokens on a docket's MCP tab", () => {
+    const tokenOf = async (prefix: string) =>
+      (await f.org.db.admin.query<{ owner_id: string; read_only: boolean; dockets: string[] | null }>('SELECT owner_id, read_only, dockets FROM platform.api_tokens WHERE prefix = $1', [prefix])).rows[0]
+
+    it('dockets.tokens.create: a personal token for this docket alone, whatever owner the request names', async () => {
+      const made = await f.api(f.as('writer'), 'POST', docket('/tokens'), { name: 'test', days: 7, owner: f.ids.admin })
+      expect(made.status).toBe(201)
+      f.conforms('dockets.tokens.create', made.body)
+      expect(made.body.token).toMatch(/^dkt_pat_/)
+      expect(await tokenOf(made.body.prefix)).toEqual({ owner_id: f.ids.writer, read_only: false, dockets: [f.main] })
+      // Only a person's own session makes one: never a token.
+      expect(await f.api(f.bearer('writer'), 'POST', docket('/tokens'), { name: 'x' })).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await f.api(f.as('nobody'), 'POST', docket('/tokens'), { name: 'x' })).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('writer'), 'POST', docket('/tokens'), { name: 'x' }, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
+    })
+
+    it("dockets.tokens.create: a reader's token is read-only, and so is one asked for read-only", async () => {
+      const reader = await f.api(f.as('guest'), 'POST', docket('/tokens'), { name: 'test', days: 7 })
+      expect(await tokenOf(reader.body.prefix)).toMatchObject({ owner_id: f.ids.guest, read_only: true })
+      const narrowed = await f.api(f.as('writer'), 'POST', docket('/tokens'), { name: 'test', read_only: true })
+      expect(await tokenOf(narrowed.body.prefix)).toMatchObject({ read_only: true })
+    })
+
+    it("dockets.credentials and dockets.tokens.revoke: everyone's tokens for whoever manages them, revocable when they reach this docket alone", async () => {
+      const admin = await f.api(f.as('admin'), 'GET', docket('/credentials'))
+      expect(admin.status).toBe(200)
+      f.conforms('dockets.credentials', admin.body)
+      expect(admin.body).toMatchObject({ manage: true, endpoint: `https://docket.example/mcp/${f.slug()}/main` })
+      const others = (admin.body.tokens as Body[]).filter((token) => !token.mine)
+      expect(others.length).toBeGreaterThan(0)
+      const pinned = others.filter((token) => token.dockets?.length === 1)
+      expect(pinned.every((token) => token.revocable)).toBe(true)
+      expect(others.filter((token) => token.dockets === null).every((token) => !token.revocable)).toBe(true)
+      // A reader sees only their own, and cannot revoke another's.
+      const guest = await f.api(f.as('guest'), 'GET', docket('/credentials'))
+      expect(guest.body).toMatchObject({ manage: false, read_only_here: true })
+      expect((guest.body.tokens as Body[]).every((token) => token.mine)).toBe(true)
+      const target = pinned[0] as Body
+      expect(await f.api(f.as('guest'), 'DELETE', docket(`/tokens/${target.id}`))).toMatchObject({ status: 404 })
+      expect((await f.api(f.as('admin'), 'DELETE', docket(`/tokens/${target.id}`))).status).toBe(204)
+      expect((await f.api(f.as('admin'), 'GET', docket('/credentials'))).body.tokens.find((token: Body) => token.id === target.id)).toMatchObject({ status: 'revoked' })
+      // A token covering every docket is its owner's to revoke, not this docket's admins'.
+      const everywhere = others.find((token) => token.dockets === null) as Body
+      expect(await f.api(f.as('admin'), 'DELETE', docket(`/tokens/${everywhere.id}`))).toMatchObject({ status: 404 })
+      // Only a session reads the tab.
+      expect(await f.api(f.bearer('admin'), 'GET', docket('/credentials'))).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('nobody'), 'GET', docket('/credentials'))).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('guest'), 'GET', docket('/credentials', 'other'))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('outsider'), 'GET', docket('/credentials'))).toMatchObject({ status: 404 })
+    })
+  })
 })

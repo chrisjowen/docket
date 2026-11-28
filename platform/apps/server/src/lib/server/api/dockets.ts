@@ -18,12 +18,16 @@ import {
   type Channel,
   type IngestEvent,
 } from '@docket/platform-canonical-store'
-import { LIMITS } from '@docket/platform-tenancy'
+import { listAudit } from '@docket/platform-audit'
+import { DEFAULT_TOKEN_DAYS, MAX_TOKEN_DAYS, issueApiToken, mcpResourceUrl, revokeApiToken, revokeConnection } from '@docket/platform-auth'
+import { rateLimitMessage, tokenCreateLimits } from '@docket/platform-limits'
+import { LIMITS, listMembers, type Tx } from '@docket/platform-tenancy'
 
 import { decideProposal, DECISIONS, proposalsQueue, type Decision, type StatusFilter } from '../proposals'
+import { accountDockets, actorNamer, connectionView, tokenView, workspaceConnections, workspaceTokens } from '../tokens'
 import { activityActors, actorNames } from '../workspace'
 import { ApiFailure } from './caller'
-import { inDocket, writerOf, type Handler } from './context'
+import { inDocket, inPlatform, runtime, writerOf, type ApiCall, type Handler } from './context'
 
 /**
  * What the operations inside a docket do (`@docket/api`'s dockets.ts): the
@@ -35,6 +39,23 @@ import { inDocket, writerOf, type Handler } from './context'
 function sections(raw: string): { frontmatter: string | null; body: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw)
   return match ? { frontmatter: match[1] ?? '', body: raw.slice(match[0].length) } : { frontmatter: null, body: raw }
+}
+
+/** The expiries a token made on a docket's MCP tab may have, in days. */
+const EXPIRY_CHOICES = [7, 30, 60, MAX_TOKEN_DAYS]
+
+/** A docket's own credential change: the caller's own, or anyone's pinned to it for whoever manages tokens there. */
+async function revokeHere(
+  call: ApiCall,
+  revoke: (tx: Tx, scope: { orgId: string; workspaceId: string; userId: string; manage: boolean; resources: ReadonlyMap<string, string> }) => Promise<string[]>,
+) {
+  const { acct, workspace, manage } = await inDocket(call, async ({ acct, access, workspace }) => ({ acct, workspace, manage: access.can('tokens') }))
+  const { resources } = await accountDockets(acct.org)
+  // The revocation and its audit event in one transaction.
+  await inPlatform(call, acct, async (tx) => {
+    call.audit.target = await revoke(tx, { orgId: acct.org.id, workspaceId: workspace.id, userId: call.caller.user.id, manage, resources })
+  })
+  return { status: 204, body: null }
 }
 
 /** One change in a docket's activity, as the API shows it. */
@@ -263,4 +284,99 @@ export const DOCKET_HANDLERS: Record<string, Handler> = {
     )
     return { body: { path, resource_id: retired.resourceId } }
   },
+
+  'dockets.credentials': async (call) => {
+    const userId = call.caller.user.id
+    const { acct, workspace, manage, write, full } = await inDocket(call, async ({ acct, access, workspace }) => ({
+      acct,
+      workspace,
+      manage: access.can('tokens'),
+      write: access.can('write'),
+      full: access.can('audit'),
+    }))
+    const { router, origin } = runtime()
+    const { dockets, resources } = await accountDockets(acct.org)
+    const { tokens, connections, members } = await router.withPlatform(async (tx) => ({
+      tokens: await workspaceTokens(tx, { orgId: acct.org.id, workspaceId: workspace.id, userId, manage }),
+      connections: await workspaceConnections(tx, { orgId: acct.org.id, workspaceId: workspace.id, userId, manage, resources }),
+      members: await listMembers(tx, acct.org.id),
+    }))
+    const logins = new Map(members.map((member) => [member.id, member.login]))
+    const own = tokens.filter((token) => token.ownerId === userId)
+    const events = await router.withTenant(acct.org.id, (tx) =>
+      listAudit(tx, {
+        workspaceId: workspace.id,
+        actionPrefixes: ['mcp.', 'cli.', 'oauth.', 'tokens.', 'api.me.tokens.', 'api.dockets.tokens.', 'api.dockets.connections.'],
+        ...(full ? {} : { actor: `user:${userId}`, actors: own.map((token) => `token:${token.prefix}`) }),
+        limit: 100,
+      }),
+    )
+    const actorName = await actorNamer(acct.org)
+    const now = Date.now()
+    const pinned = (ids: readonly string[] | null) => ids?.length === 1 && ids[0] === workspace.id
+    return {
+      body: {
+        endpoint: mcpResourceUrl(origin, acct.org.slug, workspace.slug),
+        manage,
+        read_only_here: !write,
+        expiry_choices: EXPIRY_CHOICES,
+        default_days: DEFAULT_TOKEN_DAYS,
+        tokens: tokens.map((token) => ({ ...tokenView(token, userId, dockets, now), revocable: token.ownerId === userId || pinned(token.dockets) })),
+        connections: connections.map((connection) => ({ ...connectionView(connection, userId, dockets, logins), revocable: connection.userId === userId || pinned(connection.dockets) })),
+        full,
+        events: events.map((entry) => ({
+          id: entry.id,
+          at: entry.at.toISOString(),
+          actor: actorName(entry.actor),
+          action: entry.action,
+          target: entry.target,
+          outcome: entry.outcome,
+          args_digest: entry.argsDigest ?? null,
+          latency_ms: entry.latencyMs ?? null,
+        })),
+      },
+    }
+  },
+
+  'dockets.tokens.create': async (call) => {
+    // At most 10 new tokens a minute per person (§19), the CLI's `token create` and the API's included.
+    const decision = await runtime().limiter.check(tokenCreateLimits(call.caller.user.id))
+    if (!decision.allowed) throw new ApiFailure('rate_limited', rateLimitMessage(decision), undefined, { 'retry-after': String(decision.retryAfterSeconds) })
+    const { acct, workspace, write } = await inDocket(call, async ({ acct, access, workspace }) => ({ acct, workspace, write: access.can('write') }))
+    const days = typeof call.body.days === 'number' ? call.body.days : DEFAULT_TOKEN_DAYS
+    const issued = await inPlatform(call, acct, async (tx) => {
+      const done = await issueApiToken(tx, {
+        orgId: acct.org.id,
+        ownerId: call.caller.user.id,
+        createdBy: call.caller.user.id,
+        // Read-only when asked, and always for a member who may not write here.
+        readOnly: call.body.read_only === true || !write,
+        dockets: [workspace.id],
+        expiresInDays: days,
+        name: typeof call.body.name === 'string' ? call.body.name : '',
+      })
+      call.audit.target = [done.id]
+      call.audit.args = { prefix: done.prefix, owner: call.caller.user.id, readOnly: done.readOnly, dockets: [workspace.id], days }
+      return done
+    })
+    return { status: 201, body: { id: issued.id, prefix: issued.prefix, token: issued.token, read_only: issued.readOnly, expires_at: issued.expiresAt.toISOString() } }
+  },
+
+  'dockets.tokens.revoke': (call) =>
+    revokeHere(call, async (tx, { orgId, workspaceId, userId, manage }) => {
+      const tokenId = call.params.id ?? ''
+      const whose = manage ? { ownOrPinned: { ownerId: userId, workspaceId } } : { ownerId: userId }
+      const revoked = await revokeApiToken(tx, { orgId, tokenId, by: userId, ...whose })
+      call.audit.args = { prefix: revoked.prefix }
+      return [tokenId]
+    }),
+
+  'dockets.connections.revoke': (call) =>
+    revokeHere(call, async (tx, { orgId, workspaceId, userId, manage, resources }) => {
+      const grantId = call.params.id ?? ''
+      const whose = manage ? { ownOrPinned: { userId, workspaceId } } : { userId }
+      const revoked = await revokeConnection(tx, { orgId, grantId, resources, ...whose })
+      call.audit.args = { name: revoked.name }
+      return [revoked.clientId, `conn:${revoked.id}`]
+    }),
 }

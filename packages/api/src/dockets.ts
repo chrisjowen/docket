@@ -196,6 +196,38 @@ export const RecordsHistory = z.object({
 
 const recordId = z.string().trim().min(1).max(200)
 
+/**
+ * How AI clients reach a docket (`dockets.credentials`), as its MCP tab shows
+ * it: its address, the tokens and named connections that reach it (the
+ * caller's own; everyone's for whoever manages tokens there), each marked
+ * whether the caller may revoke it here, and the audit log of MCP, CLI and
+ * token calls on it (the caller's own, unless they see audit there).
+ */
+export const DocketCredentials = z.object({
+  endpoint: z.string(),
+  manage: z.boolean(),
+  /** A token made here is read-only: the caller may not write on the docket. */
+  read_only_here: z.boolean(),
+  expiry_choices: z.array(z.number().int()),
+  default_days: z.number().int(),
+  tokens: z.array(loose),
+  connections: z.array(loose),
+  /** Whether `events` is everyone's. */
+  full: z.boolean(),
+  events: z.array(
+    z.object({
+      id: z.string(),
+      at: timestamp,
+      actor: z.string(),
+      action: z.string(),
+      target: z.array(z.string()),
+      outcome: z.string(),
+      args_digest: z.string().nullable(),
+      latency_ms: z.number().nullable(),
+    }),
+  ),
+})
+
 export const DOCKET_OPERATIONS = [
   op({
     id: 'dockets.graph',
@@ -409,6 +441,59 @@ export const DOCKET_OPERATIONS = [
     summary: "Resets the docket's projections (graph and memory stores) and projects every document again; search catches up in a few minutes.",
     params: docket,
     needs: { capability: 'publish', on: 'docket', text: 'Publish ontology changes on the docket' },
+    response: null,
+    status: 204,
+  }),
+  op({
+    id: 'dockets.credentials',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/credentials',
+    tag: 'Dockets',
+    summary: "How AI clients reach a docket: its MCP address, the tokens and connections that reach it, and the audit log of their calls.",
+    params: docket,
+    auth: ['session'],
+    needs: { capability: 'read', on: 'docket', text: 'Read and ask on the docket; Manage tokens there to see everyone’s' },
+    response: DocketCredentials,
+    status: 200,
+  }),
+  op({
+    id: 'dockets.tokens.create',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/tokens',
+    tag: 'Dockets',
+    summary: 'Issues you a personal token for this docket alone: your own access here, read-only when asked or when you may not write here.',
+    params: docket,
+    auth: ['session'],
+    body: z.object({
+      name: z.string().max(200).optional(),
+      days: z.number().int().min(1).max(90).optional(),
+      read_only: z.boolean().optional(),
+    }),
+    needs: { capability: 'read', on: 'docket', text: 'Your own session, reading the docket' },
+    response: z.object({ id: z.string(), prefix: z.string(), token: z.string(), read_only: z.boolean(), expires_at: timestamp }),
+    status: 201,
+  }),
+  op({
+    id: 'dockets.tokens.revoke',
+    method: 'DELETE',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/tokens/{id}',
+    tag: 'Dockets',
+    summary: 'Revokes a token from the docket: your own, or, for whoever manages tokens on it, anyone’s that reaches this docket alone.',
+    params: withDocket({ id: z.string().min(1).max(80) }),
+    auth: ['session'],
+    needs: { capability: 'read', on: 'docket', text: 'Your own token; Manage tokens on the docket for anyone’s pinned to it' },
+    response: null,
+    status: 204,
+  }),
+  op({
+    id: 'dockets.connections.revoke',
+    method: 'DELETE',
+    path: '/api/v1/accounts/{acct}/dockets/{docket}/connections/{id}',
+    tag: 'Dockets',
+    summary: 'Revokes a named OAuth connection from the docket: your own, or, for whoever manages tokens on it, anyone’s that reaches this docket alone.',
+    params: withDocket({ id: z.string().min(1).max(80) }),
+    auth: ['session'],
+    needs: { capability: 'read', on: 'docket', text: 'Your own connection; Manage tokens on the docket for anyone’s pinned to it' },
     response: null,
     status: 204,
   }),

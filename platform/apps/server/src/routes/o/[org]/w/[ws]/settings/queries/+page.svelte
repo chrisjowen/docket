@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import type { TracedStore } from '@docket/platform-canonical-store'
   import { Bot, Search, Sparkles } from '@lucide/svelte'
 
@@ -49,7 +48,7 @@
     <p>No questions yet.</p>
     <p class="muted">
       Ask through an MCP client with <span class="mono">docket_search</span> or <span class="mono">docket_ask</span> (see
-      <a href={resolve('/o/[org]/w/[ws]/mcp', ws)}>MCP</a>), and each one appears here.
+      <a href={href('/o/[org]/w/[ws]/mcp', ws)}>MCP</a>), and each one appears here.
     </p>
   </section>
 {:else}

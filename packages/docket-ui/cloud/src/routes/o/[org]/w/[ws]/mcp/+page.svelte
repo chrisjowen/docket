@@ -1,11 +1,38 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Bot, Check, Copy, KeyRound, Plug, ScrollText, Server, Terminal } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
+  import { text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+  const docket = () => ({ acct: data.org.slug, docket: data.workspace.slug })
+
+  // The page's forms, as the server's page posted them: dockets.tokens.create, .tokens.revoke, .connections.revoke.
+  useActions({
+    createToken: async (form) => {
+      const issued = await call(fetch, 'dockets.tokens.create', {
+        params: docket(),
+        // A disabled checkbox sends nothing: a member who may not write here makes a read-only token regardless.
+        body: { name: text(form, 'name'), days: Number(text(form, 'days') || data.defaultDays), read_only: form.get('readOnly') === 'on' || data.readOnlyHere },
+      })
+      return { flash: `Created ${issued.prefix}… It is shown once: copy it now.`, created: { token: issued.token, prefix: issued.prefix, expiresAt: issued.expires_at } }
+    },
+    revokeToken: async (form) => {
+      const id = text(form, 'token')
+      const prefix = data.tokens.find((token) => token.id === id)?.prefix ?? id
+      await call(fetch, 'dockets.tokens.revoke', { params: { ...docket(), id } })
+      return { flash: `Revoked ${prefix}… — the next call with this token will fail.` }
+    },
+    revokeConnection: async (form) => {
+      const id = text(form, 'connection')
+      const name = data.connections.find((connection) => connection.id === id)?.name ?? id
+      await call(fetch, 'dockets.connections.revoke', { params: { ...docket(), id } })
+      return { flash: `Revoked ‘${name}’ — the next call through this connection will fail.` }
+    },
+  })
 
   let copied = $state<string | null>(null)
   async function copy(id: string, text: string) {
@@ -64,7 +91,7 @@
   <section class="card way">
     <h2><Terminal size={18} aria-hidden="true" /> As yourself, with a personal token</h2>
     <p class="muted">
-      Create one below for this docket, or on <a href={resolve('/o/[org]/tokens', { org: data.org.slug })}>Your tokens & connections</a>
+      Create one below for this docket, or on <a href={href('/o/[org]/tokens', { org: data.org.slug })}>Your tokens & connections</a>
       for several. Keep it in a secret store as <span class="mono">DOCKET_TOKEN</span> and send it as a bearer token, never in a URL.
     </p>
     <p class="snippet-label">Claude Code</p>
@@ -80,7 +107,7 @@
       like a personal one.
     </p>
     {#if data.managesSystemAccounts}
-      <p><a class="button small" href={resolve('/o/[org]/settings/system-accounts', { org: data.org.slug })}>Open System accounts</a></p>
+      <p><a class="button small" href={href('/o/[org]/settings/system-accounts', { org: data.org.slug })}>Open System accounts</a></p>
     {:else}
       <p class="muted small">Ask an admin of {data.org.name} for one.</p>
     {/if}
