@@ -77,7 +77,8 @@ export async function call<Id extends OperationId>(fetcher: Fetch, id: Id, input
  */
 export function refused(cause: unknown, url: URL): never {
   if (cause instanceof ApiError) {
-    if (cause.status === 401) redirect(307, `/signin?next=${encodeURIComponent(url.pathname + url.search)}`)
+    // Back where they were once signed in; from the home page, simply to sign in, as the server sent them.
+    if (cause.status === 401) redirect(307, url.pathname === '/' && !url.search ? '/signin' : `/signin?next=${encodeURIComponent(url.pathname + url.search)}`)
     error(cause.status, cause.status === 404 ? 'Not found' : cause.message)
   }
   throw cause

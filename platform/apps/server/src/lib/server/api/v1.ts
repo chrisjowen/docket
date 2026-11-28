@@ -15,6 +15,7 @@ import { clientAddress } from '../request'
 import { getRuntime } from '../runtime'
 import { ApiFailure, authenticate, readsOnly } from './caller'
 import { PUBLIC_HANDLERS } from './auth'
+import { JOINING_PUBLIC_HANDLERS } from './joining'
 import { HANDLERS, recordCall, type ApiCall } from './handlers'
 
 /**
@@ -141,7 +142,7 @@ async function bodyOf(event: RequestEvent, operation: Operation): Promise<unknow
  */
 async function publicCall(event: RequestEvent, operation: Operation, params: Record<string, string>): Promise<Response> {
   const requestId = event.locals.requestId
-  const handler = PUBLIC_HANDLERS[operation.id]
+  const handler = PUBLIC_HANDLERS[operation.id] ?? JOINING_PUBLIC_HANDLERS[operation.id]
   if (!handler) return failure(new ApiFailure('server_error', 'The server failed to answer.'), requestId)
   try {
     if (credentialInUrl(event.url)) throw new ApiFailure('invalid_request', 'Send credentials only in the Authorization header, never in the URL.')

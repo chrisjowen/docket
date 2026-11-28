@@ -2,11 +2,22 @@
 <script lang="ts">
   import { MailOpen } from '@lucide/svelte'
 
-  import AuthFrame from '$lib/components/auth-frame.svelte'
-  import Csrf from '$lib/components/csrf.svelte'
-  import { href } from '$lib/href'
+  import { redirectTo, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
+  import AuthFrame from '$platform/components/auth-frame.svelte'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // Its forms, as the server's page posted them: invite-links.accept and .decline, as the signed-in person.
+  useActions(
+    {
+      accept: async () => redirectTo((await call(fetch, 'invite-links.accept', { params: { link: data.link } })).landing),
+      decline: async () => ({ declined: (await call(fetch, 'invite-links.decline', { params: { link: data.link } })).account_name }),
+    },
+    (cause) => ({ problem: cause instanceof ApiError ? cause.message : 'That could not be done. Try again.' }),
+  )
 
   const until = $derived(data.invite ? data.invite.expiresAt.slice(0, 10) : '')
   const signIn = $derived(`${href('/signin')}?next=${encodeURIComponent(data.next)}`)
@@ -34,8 +45,8 @@
       {#if data.invite.to}<span class="muted">It was sent to <span class="mono">{data.invite.to}</span>.</span>{/if}
     </p>
 
-    {#if form?.problem}<p class="alert" role="alert">{form.problem}</p>{/if}
-    {#if form?.declined}
+    {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
+    {#if form && 'declined' in form}
       <p class="flash" role="status">You declined the invite to {form.declined}.</p>
     {:else if data.invite.state !== 'open'}
       <p class="alert" role="alert">{STATES[data.invite.state]}</p>

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { randomUUID } from 'node:crypto'
 
-import { tokenResolver } from '@docket/platform-auth'
+import { createSession, tokenResolver } from '@docket/platform-auth'
 import { hashContent } from '@docket/platform-canonical-store'
-import { joinWaitlistWithGitHub } from '@docket/platform-tenancy'
+import { joinWaitlistWithGitHub, upsertGitHubUser } from '@docket/platform-tenancy'
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -199,6 +199,27 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(f.as('writer'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] }, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
       expect(await f.api(f.as('outsider'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] })).toMatchObject({ status: 404 })
       expect(await f.api(f.as('writer'), 'DELETE', f.acct('/chats/00000000-0000-0000-0000-000000000000'))).toMatchObject({ status: 404 })
+    })
+  })
+
+  describe('the home page', () => {
+    // As the home page's own actions did (it was the server's): your invites, accepted into the account or declined.
+    it('lists the invites waiting for you, and lets you accept or decline them, by your own session', async () => {
+      // Someone not yet in the account, signed in.
+      const login = `joiner${f.org.orgId.slice(0, 6)}`
+      const joiner = await f.org.router.withPlatform((tx) => upsertGitHubUser(tx, { id: 6_000_001, login, name: null, avatarUrl: null, emails: [] }))
+      f.sessions.joiner = (await f.org.router.withPlatform((tx) => createSession(tx, { userId: joiner.id, ip: null, userAgent: null }))).id
+      const made = await f.api(f.as('owner'), 'POST', f.acct('/invites'), { to: login, role: 'writer', place: 'account' })
+      expect(made.status).toBe(201)
+      const listed = await f.api(f.as('joiner'), 'GET', '/api/v1/me/invites')
+      f.conforms('me.invites.list', listed.body)
+      expect(listed.body.invites).toEqual([expect.objectContaining({ id: made.body.id, account: { name: expect.any(String), slug: f.slug() }, role: 'Writer' })])
+      // Never by a token, and never someone else's.
+      expect((await f.api(f.bearer('admin'), 'GET', '/api/v1/me/invites')).status).toBe(403)
+      expect((await f.api(f.as('writer'), 'POST', `/api/v1/me/invites/${made.body.id}/accept`)).status).toBeGreaterThanOrEqual(400)
+      const joined = await f.api(f.as('joiner'), 'POST', `/api/v1/me/invites/${made.body.id}/accept`)
+      expect(joined).toMatchObject({ status: 200, body: { account: f.slug(), landing: `/a/${f.slug()}` } })
+      expect((await f.api(f.as('joiner'), 'GET', '/api/v1/me/invites')).body.invites).toEqual([])
     })
   })
 

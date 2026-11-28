@@ -4,6 +4,7 @@ import { randomInt, randomUUID, webcrypto } from 'node:crypto'
 import { keyring, listSpaces, listWorkspaces } from '@docket/platform-canonical-store'
 import { platformKeyService } from '@docket/platform-keys'
 import { createWorkspace } from '@docket/platform-ontology-service'
+import { memoryBucketStore, rateLimiter } from '@docket/platform-limits'
 import { postgresProvisioner } from '@docket/platform-provisioner'
 import { allowlist, listGrants, listMembers, openInvitesOf, spacePlace, tenantRouter, upsertGitHubUser, type TenantRouter } from '@docket/platform-tenancy'
 import { TEST_PG_URL, createTestDatabase, type TestDatabase } from '@docket/platform-tenancy/testing'
@@ -11,6 +12,7 @@ import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { memoryMailer } from '$lib/server/mail'
+import { rateLimiter as addressLimiter } from '$lib/server/rate-limit'
 import type { Runtime } from '$lib/server/runtime'
 
 let runtime: Runtime
@@ -20,7 +22,7 @@ const space = await import('../a/[acct]/start/space/+page.server')
 const docket = await import('../a/[acct]/start/docket/+page.server')
 const connect = await import('../a/[acct]/start/connect/+page.server')
 const invite = await import('../a/[acct]/start/invite/+page.server')
-const invitePage = await import('../invite/[link]/+page.server')
+const { handleApiV1 } = await import('$lib/server/api/v1')
 
 // Signing up (tenancy v2 §6) against real Postgres, step by step: account, General and more spaces, the
 // first docket on New docket, connecting, inviting by link and email, and landing in the docket's Chat.
@@ -60,6 +62,23 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
     } as unknown as RequestEvent
   }
 
+  /** One /api/v1 call as `name`'s browser session (or signed out), as the web UI's invite screen makes it. */
+  async function api(name: string | null, method: string, path: string, body?: unknown) {
+    const url = new URL(path, 'https://docket.example')
+    const user = name ? { ...users[name]!, name: null, avatarUrl: null } : null
+    const event = {
+      url,
+      request: new Request(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) }),
+      params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') },
+      locals: { user, startedAt: performance.now(), requestId: randomUUID(), csrf: user ? 'csrf' : null },
+      cookies: { get: () => undefined, set: () => undefined, delete: () => undefined },
+      getClientAddress: () => '192.0.2.1',
+    } as unknown as RequestEvent
+    const response = await handleApiV1(event)
+    const text = await response.text()
+    return { status: response.status, body: text ? JSON.parse(text) : null }
+  }
+
   /** How a call ends: 200 and its data, an error's status, or a redirect's status and location. */
   async function outcome(call: () => unknown): Promise<{ status: number; location?: string; data?: any }> {
     try {
@@ -84,6 +103,8 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
       maxOrgs: 100,
       mailer,
       secureCookies: true,
+      limiter: rateLimiter({ store: memoryBucketStore() }),
+      refusedAuth: addressLimiter({ limit: 1000, windowMs: 60_000 }),
     } as unknown as Runtime
     await person('owner', { allowlisted: true })
     await person('stranger')
@@ -193,32 +214,23 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
 
     // Pat opens the emailed link signed out, signs in as whoever GitHub knows them by, and joins.
     const link = invited[0]!.link.split('/invite/')[1]!
-    const signedOut = (await outcome(() => invitePage.load(event(null, `/invite/${link}`, { params: { link } }) as never))).data
-    expect(signedOut).toMatchObject({ signedIn: false, next: `/invite/${link}`, invite: { accountName: 'Acme Wizard', gives: 'Reader on General (space)', state: 'open', mine: false } })
-    expect((await outcome(() => invitePage.load(event('pat', `/invite/${link}`, { params: { link } }) as never))).data.invite.mine).toBe(true)
-    expect(await outcome(() => invitePage.actions.accept!(event('pat', `/invite/${link}?/accept`, { params: { link }, form: {} }) as never))).toEqual({
-      status: 303,
-      location: `/a/${slug}/s/general`,
-    })
+    const signedOut = await api(null, 'GET', `/api/v1/invite-links/${link}`)
+    expect(signedOut.body).toMatchObject({ signed_in: false, invite: { account_name: 'Acme Wizard', gives: 'Reader on General (space)', state: 'open', mine: false } })
+    expect((await api('pat', 'GET', `/api/v1/invite-links/${link}`)).body.invite.mine).toBe(true)
+    expect(await api('pat', 'POST', `/api/v1/invite-links/${link}/accept`)).toMatchObject({ status: 200, body: { landing: `/a/${slug}/s/general` } })
     expect((await router.withPlatform((tx) => listMembers(tx, orgId))).map((member) => member.login)).toContain(users.pat!.login)
     // It worked once.
-    expect((await outcome(() => invitePage.actions.accept!(event('stranger', `/invite/${link}?/accept`, { params: { link }, form: {} }) as never))).data).toMatchObject({
-      status: 400,
-    })
-    expect((await outcome(() => invitePage.load(event('stranger', `/invite/${link}`, { params: { link } }) as never))).data.invite.state).toBe('accepted')
+    expect((await api('stranger', 'POST', `/api/v1/invite-links/${link}/accept`)).status).toBe(404)
+    expect((await api('stranger', 'GET', `/api/v1/invite-links/${link}`)).body.invite.state).toBe('accepted')
 
     // An invite to a login is that login's: anyone else holding its link is refused, and Sam lands in the docket.
     const samLink = invited[1]!.link.split('/invite/')[1]!
-    expect((await outcome(() => invitePage.load(event('stranger', `/invite/${samLink}`, { params: { link: samLink } }) as never))).data.invite.mine).toBe(false)
-    expect((await outcome(() => invitePage.actions.accept!(event('stranger', `/invite/${samLink}?/accept`, { params: { link: samLink }, form: {} }) as never))).data).toMatchObject({
-      status: 403,
-    })
-    expect(await outcome(() => invitePage.actions.accept!(event('sam', `/invite/${samLink}?/accept`, { params: { link: samLink }, form: {} }) as never))).toEqual({
-      status: 303,
-      location: `/a/${slug}/d/payments/overview`,
-    })
+    expect((await api('stranger', 'GET', `/api/v1/invite-links/${samLink}`)).body.invite.mine).toBe(false)
+    expect((await api('stranger', 'POST', `/api/v1/invite-links/${samLink}/accept`)).status).toBe(403)
+    expect(await api('sam', 'POST', `/api/v1/invite-links/${samLink}/accept`)).toMatchObject({ status: 200, body: { landing: `/a/${slug}/d/payments/overview` } })
     // A link that is not one opens nothing.
-    expect((await outcome(() => invitePage.load(event(null, '/invite/nonsense', { params: { link: 'nonsense' } }) as never))).data).toMatchObject({ invite: null })
+    expect((await api(null, 'GET', '/api/v1/invite-links/nonsense')).status).toBe(400)
+    expect((await api(null, 'GET', `/api/v1/invite-links/dki_${'x'.repeat(32)}`)).status).toBe(404)
     const dockets = await router.withTenant(orgId, listWorkspaces)
     expect(dockets.map((each) => each.slug).sort()).toEqual(['handbook', 'payments'])
   })
