@@ -1,13 +1,30 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Download, FileUp, GitBranch, History } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import SchemaEditor from '$lib/components/schema/schema-editor.svelte'
+  import { useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { editorUrls, schemaActions } from '$lib/schema'
+  import Csrf from '$platform/components/csrf.svelte'
+  import SchemaEditor from '$platform/components/schema/schema-editor.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
   const ws = $derived({ org: data.org.slug, ws: data.workspace.slug })
+  const docket = () => ({ acct: data.org.slug, docket: data.workspace.slug })
+  // Start, import, save, rebase, discard and publish a draft, as the server's page posted them.
+  useActions(schemaActions(docket))
+
+  /** The published head as entities.yaml (`ontology.export`), saved as a file. */
+  async function download(event: MouseEvent) {
+    event.preventDefault()
+    const { yaml, filename } = await call(fetch, 'ontology.export', { params: docket() })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }))
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
   const otherDrafts = $derived(data.drafts.filter((draft) => draft.id !== data.draft?.id))
   const describe = (source: string) =>
     source.startsWith('template:') ? `the ${source.slice(9)} template` : source.startsWith('rollback:') ? source.slice(9) : source === 'import' ? 'an import' : 'the head'
@@ -33,14 +50,14 @@
     </p>
   </div>
   <div class="toolbar">
-    <a class="button small" href={resolve('/o/[org]/w/[ws]/ontology/history', ws)}><History size={14} aria-hidden="true" /> History</a>
+    <a class="button small" href={href('/o/[org]/w/[ws]/ontology/history', ws)}><History size={14} aria-hidden="true" /> History</a>
     {#if data.head}
-      <a class="button small" href={resolve('/o/[org]/w/[ws]/ontology/export', ws)} download="entities.yaml">
+      <a class="button small" href="{href('/o/[org]/w/[ws]/ontology', ws)}#export" download="entities.yaml" onclick={download} data-testid="export-yaml">
         <Download size={14} aria-hidden="true" /> Export YAML
       </a>
     {/if}
     {#if data.draft}
-      <a class="button small" href={resolve('/o/[org]/w/[ws]/ontology', ws)}>Close draft</a>
+      <a class="button small" href={href('/o/[org]/w/[ws]/ontology', ws)}>Close draft</a>
     {/if}
   </div>
 </div>
@@ -77,7 +94,7 @@
         <ul>
           {#each data.drafts as draft (draft.id)}
             <li>
-              <a href="{resolve('/o/[org]/w/[ws]/ontology', ws)}?draft={draft.id}">{draft.message ?? `Draft from ${describe(draft.source)}`}</a>
+              <a href="{href('/o/[org]/w/[ws]/ontology', ws)}?draft={draft.id}">{draft.message ?? `Draft from ${describe(draft.source)}`}</a>
               <span class="muted small">{draft.author} · against v{draft.parentNumber ?? 0} · {draft.updatedAt.slice(0, 16).replace('T', ' ')}</span>
             </li>
           {/each}
@@ -89,7 +106,7 @@
   <p class="muted small others">
     Other open drafts:
     {#each otherDrafts as draft, i (draft.id)}
-      {#if i}, {/if}<a href="{resolve('/o/[org]/w/[ws]/ontology', ws)}?draft={draft.id}">{draft.message ?? draft.author}</a>
+      {#if i}, {/if}<a href="{href('/o/[org]/w/[ws]/ontology', ws)}?draft={draft.id}">{draft.message ?? draft.author}</a>
     {/each}
   </p>
 {/if}
@@ -102,11 +119,7 @@
       head={data.head}
       canPublish={data.publish}
       csrf={data.csrf}
-      urls={{
-        check: resolve('/o/[org]/w/[ws]/ontology/check', ws),
-        score: resolve('/o/[org]/w/[ws]/ontology/score', ws),
-        convert: resolve('/o/[org]/w/[ws]/ontology/convert', ws),
-      }}
+      urls={editorUrls(docket())}
       org={data.org.slug}
       usage={data.usage}
       vocabulary={data.vocabulary}

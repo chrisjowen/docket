@@ -1,12 +1,29 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Download, GitBranch, History, Undo2 } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
+  import { useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { historyActions } from '$lib/schema'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
   const ws = $derived({ org: data.org.slug, ws: data.workspace.slug })
+  const docket = () => ({ acct: data.org.slug, docket: data.workspace.slug })
+  // Roll back to a version, or open one as a draft, as the server's page posted them.
+  useActions(historyActions(docket))
+
+  /** A version as entities.yaml (`ontology.export`), saved as a file. */
+  async function download(event: MouseEvent, v: number) {
+    event.preventDefault()
+    const { yaml, filename } = await call(fetch, 'ontology.export', { params: docket(), query: { v: String(v) } })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }))
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
   const head = $derived(data.versions[0]?.number ?? 0)
   const describeSource = (source: string) =>
     source.startsWith('template:')
@@ -29,7 +46,7 @@
     <h1><History size={24} aria-hidden="true" /> Ontology history</h1>
     <p class="muted">Every published version of {data.workspace.name}'s ontology. Versions are never rewritten: a rollback publishes a new one.</p>
   </div>
-  <a class="button" href={resolve('/o/[org]/w/[ws]/ontology', ws)}>Back to the editor</a>
+  <a class="button" href={href('/o/[org]/w/[ws]/ontology', ws)}>Back to the editor</a>
 </div>
 
 {#if data.published}<p class="flash" role="status">Published v{data.published}.</p>{/if}
@@ -68,7 +85,7 @@
         <p class="small muted">Published anyway, with {version.affected} resource(s) gaining diagnostics.</p>
       {/if}
       <div class="actions">
-        <a class="button small" href="{resolve('/o/[org]/w/[ws]/ontology/export', ws)}?v={version.number}" download="entities.yaml">
+        <a class="button small" href="{href('/o/[org]/w/[ws]/ontology/history', ws)}#v{version.number}" download="entities.yaml" onclick={(event) => download(event, version.number)}>
           <Download size={14} aria-hidden="true" /> Export
         </a>
         <details>

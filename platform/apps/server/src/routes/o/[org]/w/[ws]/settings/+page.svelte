@@ -51,7 +51,7 @@
     other: give it to one person on the
     <a href={href('/o/[org]/w/[ws]/access', { org: data.org.slug, ws: data.workspace.slug })}>Access</a> tab. Every change
     is in the audit log and the
-    <a href={resolve('/o/[org]/w/[ws]/ontology/history', { org: data.org.slug, ws: data.workspace.slug })}>ontology history</a>, where any version can be rolled back.
+    <a href={href('/o/[org]/w/[ws]/ontology/history', { org: data.org.slug, ws: data.workspace.slug })}>ontology history</a>, where any version can be rolled back.
   </p>
 </section>
 

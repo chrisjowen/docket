@@ -83,8 +83,8 @@
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       })
       if (!response.ok) {
-        const problem = (await response.json().catch(() => null)) as { message?: string } | null
-        ontoast(problem?.message ?? `That was refused (${response.status}).`)
+        const problem = (await response.json().catch(() => null)) as { error_description?: string; message?: string } | null
+        ontoast(problem?.error_description ?? problem?.message ?? `That was refused (${response.status}).`)
         return false
       }
       return true
@@ -99,7 +99,7 @@
     if (!person) return
     const value = list ? items(raw) : raw.trim()
     const attributes = { ...person.attributes, [attribute]: value }
-    if (!(await send(`/api/o/${org}/people/${encodeURIComponent(login)}`, 'PUT', { attributes }))) return
+    if (!(await send(`/api/v1/accounts/${encodeURIComponent(org)}/people/${encodeURIComponent(login)}`, 'PUT', { attributes }))) return
     trust.people = trust.people.map((each) => (each.login === login ? { ...each, attributes } : each))
     ontoast(`${person.name ?? login}'s ${attribute} is now ${shown(value)}. Everything they are the source of is scored again.`)
   }
@@ -108,14 +108,14 @@
     const instance = registering.instance.trim()
     if (!instance) return ontoast('Name the instance first: a document URL, say.')
     const values = Object.fromEntries(attributes.flatMap((name) => (registering.values[name]?.trim() ? [[name, registering.values[name]?.trim()]] : [])))
-    if (!(await send(`/api/o/${org}/sources`, 'PUT', { source, instance, attributes: values }))) return
+    if (!(await send(`/api/v1/accounts/${encodeURIComponent(org)}/sources`, 'PUT', { source, instance, attributes: values }))) return
     trust.registered = [...trust.registered.filter((entry) => !(entry.source === source && entry.instance === instance)), { source, instance, attributes: values }]
     registering = { instance: '', values: {} }
     ontoast(`Registered ${instance}. Evidence citing it is scored again.`)
   }
 
   async function unregister(source: string, instance: string) {
-    if (!(await send(`/api/o/${org}/sources?source=${encodeURIComponent(source)}&instance=${encodeURIComponent(instance)}`, 'DELETE'))) return
+    if (!(await send(`/api/v1/accounts/${encodeURIComponent(org)}/sources?source=${encodeURIComponent(source)}&instance=${encodeURIComponent(instance)}`, 'DELETE'))) return
     trust.registered = trust.registered.filter((entry) => !(entry.source === source && entry.instance === instance))
     ontoast(`${instance} is no longer registered.`)
   }

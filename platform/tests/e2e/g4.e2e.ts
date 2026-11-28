@@ -75,19 +75,14 @@ test('G4: a breaking ontology change is shown with its diagnostics and blocked u
   await expect(publish).toBeDisabled()
   await expect(page.getByTestId('publish-blocked')).toHaveText('Blocked until the breaking change is resolved.')
 
-  // Around the UI: the server refuses it too.
-  const crafted = await page.request.post(`${ws}/ontology?/publish`, {
-    form: {
-      csrf: await page.locator('input[name="csrf"]').first().inputValue(),
-      draft: new URL(page.url()).searchParams.get('draft') ?? '',
-      yaml: ontology.replace(/ {2}pod:\n {4}description: A running instance of a service.\n {4}icon: box\n/, ''),
-      expectedHead: '1',
-      acceptNarrowing: 'on',
-    },
-    headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
-    maxRedirects: 0,
+  // Around the UI: the API refuses it too.
+  const draft = new URL(page.url()).searchParams.get('draft') ?? ''
+  const crafted = await page.request.post(`/api/v1/accounts/${slug}/dockets/${ws.split('/').pop()}/ontology/drafts/${draft}/publish`, {
+    data: { yaml: ontology.replace(/ {2}pod:\n {4}description: A running instance of a service.\n {4}icon: box\n/, ''), expected_head: 1, accept_narrowing: true },
+    headers: { 'x-csrf-token': await page.locator('input[name="csrf"]').first().inputValue() },
   })
-  expect(crafted.status()).toBe(422)
+  expect(crafted.status()).toBe(400)
+  expect((await crafted.json()).issues).toEqual([expect.objectContaining({ code: 'breaking' })])
 
   // Resolve it: add a container type and migrate the pods to it.
   await page.getByLabel('New type name').fill('container')
@@ -119,7 +114,8 @@ test('G4: a breaking ontology change is shown with its diagnostics and blocked u
 
   // Every step is in the org's audit log.
   await page.goto(`/o/${slug}/audit`)
-  for (const action of ['workspace.create', 'documents.import', 'ontology.draft.create', 'ontology.publish']) {
+  // The web UI's changes are audited as the API calls that made them.
+  for (const action of ['workspace.create', 'api.documents.import', 'api.ontology.drafts.create', 'api.ontology.publish']) {
     await expect(page.getByRole('cell', { name: action, exact: true }).first()).toBeVisible()
   }
 })
@@ -130,6 +126,7 @@ test('a narrowing change needs "publish anyway", and a rollback publishes the ol
 
   await page.goto(`${ws}/ontology`)
   await page.getByRole('button', { name: 'Start a draft' }).click()
+  await expect(page).toHaveURL(/\?draft=/)
   // On the type, where its relations are: depends_on stops pointing to datasources.
   await page.getByRole('navigation', { name: 'Types' }).getByRole('button', { name: /^service/ }).click()
   await page.getByRole('button', { name: 'Stop depends_on pointing to datasource' }).click()
@@ -203,6 +200,7 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   await alice.goto(`/o/${slug}/workspaces/new`)
   await alice.getByLabel('Name').fill('Roles')
   await alice.getByRole('button', { name: 'Create docket' }).click()
+  await expect(alice).toHaveURL(/\/ontology$/)
   await alice.goto(`/o/${slug}/members`)
   const erin = `erin${suffix}`
   await alice.getByLabel('GitHub login or email').fill(`@${erin}`)
@@ -213,6 +211,7 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   await page.getByRole('button', { name: /^Accept and join Ontology / }).click()
   await page.goto(`/o/${slug}/w/roles/ontology`)
   await page.getByRole('button', { name: 'Start a draft' }).click()
+  await expect(page).toHaveURL(/\?draft=/)
   await page.getByLabel('New type name').fill('cost-centre')
   await page.getByRole('button', { name: 'Add type' }).click()
   await expect(page.getByTestId('classification')).toHaveText('safe')

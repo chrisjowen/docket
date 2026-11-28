@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import type { Explained } from '@docket/platform-canonical-store'
   import { AlertCircle, GitPullRequestArrow, X } from '@lucide/svelte'
@@ -226,7 +225,7 @@
       <section style="--i: 3" aria-labelledby="case-why" data-testid="evidence">
         <h3 class="label" id="case-why"><span>Why {weight !== null ? weight.toFixed(2) : ''}</span><span>{sources.length} source{sources.length === 1 ? '' : 's'}</span></h3>
         {#if explained}
-          <Why {explained} scored={false} policiesUrl={canEditSchema ? `${resolve('/o/[org]/w/[ws]/ontology', ws)}?tab=policies` : null} />
+          <Why {explained} scored={false} policiesUrl={canEditSchema ? `${href('/o/[org]/w/[ws]/ontology', ws)}?tab=policies` : null} />
         {:else if why?.failed && why.id === entity.id}
           <p class="muted small">Could not explain the confidence just now.</p>
         {:else}

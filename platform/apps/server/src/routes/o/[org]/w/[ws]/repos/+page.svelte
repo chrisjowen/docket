@@ -5,6 +5,7 @@
   import { CircleAlert, GitBranch, GitPullRequest, LoaderCircle, Plug, RefreshCw, Unplug } from '@lucide/svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
 
   let { data, form } = $props()
   const ws = $derived({ org: data.org.slug, ws: data.workspace.slug })
@@ -64,7 +65,7 @@
     <ul>
       {#each data.proposed as draft (draft.id)}
         <li>
-          <a href="{resolve('/o/[org]/w/[ws]/ontology', ws)}?draft={draft.id}">{draft.message}</a>
+          <a href="{href('/o/[org]/w/[ws]/ontology', ws)}?draft={draft.id}">{draft.message}</a>
           {#if draft.classification}<span class="badge {draft.classification}">{draft.classification}</span>{/if}
           <span class="muted small">{when(draft.createdAt)} · a draft until an admin publishes it</span>
         </li>
@@ -249,7 +250,7 @@
                   </ul>
                 {:else}<span class="muted">—</span>{/if}
                 {#if ingest.draftId}
-                  <a class="small" href="{resolve('/o/[org]/w/[ws]/ontology', ws)}?draft={ingest.draftId}">Review the proposed ontology</a>
+                  <a class="small" href="{href('/o/[org]/w/[ws]/ontology', ws)}?draft={ingest.draftId}">Review the proposed ontology</a>
                 {/if}
               </td>
             </tr>

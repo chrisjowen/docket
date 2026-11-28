@@ -137,7 +137,7 @@ test('describing the domain says plainly when AI cannot draft, and creates nothi
   await page.getByRole('button', { name: 'Draft with AI' }).click()
   await expect(page.getByRole('alert')).toContainText('AI is not set up for this organisation yet')
   await expect(page.getByLabel('What should this docket keep track of?')).toHaveValue('Pets, their owners, appointments and treatments at our vet clinic.')
-  expect((await page.request.get(`/o/${org}/w/vets/ontology`)).status()).toBe(404)
+  expect((await page.request.get(`/api/v1/accounts/${org}/dockets/vets`)).status()).toBe(404)
   // Another member's draft, or one that never was, is not found.
   expect((await page.request.get(`/o/${org}/workspaces/new/draft/00000000-0000-0000-0000-000000000000`)).status()).toBe(404)
 })

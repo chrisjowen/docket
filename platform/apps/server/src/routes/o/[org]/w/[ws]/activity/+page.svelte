@@ -87,7 +87,7 @@
             {#if entry.ontology.number}Version {entry.ontology.number}{:else if entry.ontology.draftId}Draft{/if}
             {#if entry.ontology.classification}· check: <span class={`badge ${entry.ontology.classification}`}>{entry.ontology.classification}</span>{/if}
             {#if entry.ontology.draftId && !entry.ontology.number}
-              · <a href="{resolve('/o/[org]/w/[ws]/ontology', ws)}?draft={entry.ontology.draftId}">review the draft</a>
+              · <a href="{href('/o/[org]/w/[ws]/ontology', ws)}?draft={entry.ontology.draftId}">review the draft</a>
             {/if}
           </p>
         {/if}
