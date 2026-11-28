@@ -3,8 +3,6 @@
   import { Bot, FileText, Info, Lock, Plus, Server, Trash2, TriangleAlert, UserRound } from '@lucide/svelte'
   import type { Document } from 'yaml'
 
-  import { resolve } from '$app/paths'
-
   import {
     SETTERS,
     SOURCE_KINDS,
@@ -19,6 +17,7 @@
     type Setter,
     type SourceKind,
   } from '$lib/ontology/editor'
+  import { href } from '$lib/href'
   import { KIND_LABELS, SETTER_LABELS, policiesFor, type TrustData } from '$lib/ontology/schema'
 
 
@@ -321,7 +320,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="muted small foot">Set once per org, by whoever may change its settings, and attested to every workspace's policies. Changing someone's role scores again everything they are the source of. Service accounts act for the person shown above them; change that on <a href={resolve('/o/[org]/members', { org })}>Members &amp; roles</a>.</p>
+        <p class="muted small foot">Set once per org, by whoever may change its settings, and attested to every workspace's policies. Changing someone's role scores again everything they are the source of. Service accounts act for the person shown above them; change that on <a href={href('/o/[org]/members', { org })}>Members &amp; roles</a>.</p>
       {:else if connectionAttributes.length || registryAttributes.length}
         {#if connectionAttributes.length}
           <h3 class="sec">Connected repositories</h3>

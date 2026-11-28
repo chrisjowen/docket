@@ -1,14 +1,70 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { CAPABILITIES, CAPABILITY_INFO } from '@docket/platform-tenancy/roles'
   import { Check, Crown, Github, Mail, Minus, Server, UserMinus, UserPlus } from '@lucide/svelte'
 
-  import GrantList from '$lib/components/access/grant-list.svelte'
-  import Avatar from '$lib/components/avatar.svelte'
-  import Csrf from '$lib/components/csrf.svelte'
+  import { text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { grantFormActions } from '$lib/grants'
+  import { placeLabel } from '$lib/views'
+  import GrantList from '$platform/components/access/grant-list.svelte'
+  import Avatar from '$platform/components/avatar.svelte'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+  const acct = () => data.org.slug
+  /** A grant the page shows, by id: whom it is for, what it gives and where, for the message once it is gone. */
+  const grantOf = (id: string) => {
+    const grant = [...data.everyone, ...data.people.flatMap((person) => person.grants)].find((each) => each.id === id)
+    return grant ? { who: grant.who.login ?? 'everyone', label: grant.label, place: grant.place.label } : null
+  }
+
+  const grantForms = grantFormActions(acct, () => data.roles, grantOf)
+  const give = grantForms.give as NonNullable<typeof grantForms.give>
+
+  // The page's forms, as the server's page posted them: invites, account roles, owners and removal through the API.
+  useActions({
+    ...grantForms,
+    invite: async (form) => {
+      const invite = await call(fetch, 'invites.create', {
+        params: { acct: acct() },
+        body: { to: text(form, 'who').trim(), role: text(form, 'role'), place: text(form, 'place') || 'account', guest: form.get('guest') === 'on' },
+      })
+      const to = invite.to.includes('@') ? invite.to : `@${invite.to}`
+      return { flash: `Invited ${to} as ${invite.role.name} on ${placeLabel(invite.place)}. Ask them to sign in at this site.` }
+    },
+    revokeInvite: async (form) => {
+      const id = text(form, 'invite')
+      const invite = data.invites.find((each) => each.id === id)
+      await call(fetch, 'invites.revoke', { params: { acct: acct(), id } })
+      return { flash: `Cancelled the invite for ${invite?.githubLogin ? `@${invite.githubLogin}` : (invite?.email ?? 'them')}.` }
+    },
+    accountRole: async (form) => {
+      const member = text(form, 'member')
+      const role = text(form, 'role')
+      const existing = data.people.find((person) => person.id === member)?.accountGrant ?? null
+      if (role !== 'none') {
+        form.set('who', member)
+        form.set('place', 'account')
+        return give(form, { url: new URL(location.href) })
+      }
+      if (!existing) return { flash: 'No change.' }
+      await call(fetch, 'grants.delete', { params: { acct: acct(), id: existing.id } })
+      return { flash: `${existing.who.login ?? 'everyone'} no longer has ${existing.label} on ${existing.place.label}.` }
+    },
+    owner: async (form) => {
+      const member = text(form, 'member')
+      const owner = text(form, 'owner') === 'true'
+      const was = data.people.find((person) => person.id === member)?.owner ?? null
+      await call(fetch, 'members.update', { params: { acct: acct(), user: member }, body: { owner } })
+      return { flash: was === owner ? 'No change.' : owner ? 'They now own the account too.' : 'They no longer own the account.' }
+    },
+    remove: async (form) => {
+      await call(fetch, 'members.remove', { params: { acct: acct(), user: text(form, 'member') } })
+      return { flash: 'Member removed.' }
+    },
+  })
   const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '—')
   const daysLeft = (iso: string | null) => (iso ? Math.max(1, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000)) : 0)
   const builtin = $derived(data.roles.filter((role) => role.builtin))
@@ -189,14 +245,14 @@
     Anything that is not a person - CI, an integration, a bot - is a <strong>system account</strong>{data.systemAccounts
       ? ` (${data.org.name} has ${data.systemAccounts})`
       : ''}. They are made, given access and issued tokens in
-    <a href={resolve('/o/[org]/settings/system-accounts', { org: data.org.slug })}>Settings › System accounts</a>.
+    <a href={href('/o/[org]/settings/system-accounts', { org: data.org.slug })}>Settings › System accounts</a>.
   </span>
 </p>
 
 <h2>What each role can do</h2>
 <p class="muted small">
   A role is a bundle of capabilities. Reader, Writer and Admin are built in;
-  <a href={resolve('/o/[org]/settings/roles', { org: data.org.slug })}>{data.org.name}'s own roles</a> sit beside them. Any one
+  <a href={href('/o/[org]/settings/roles', { org: data.org.slug })}>{data.org.name}'s own roles</a> sit beside them. Any one
   grant can also add or remove single capabilities.
 </p>
 <section class="card table-wrap">

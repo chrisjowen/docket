@@ -185,7 +185,7 @@
             </a>
           </li>
           <li>
-            <a href={resolve('/o/[org]/members', { org: org.slug })} aria-current={current(orgPath('/members'))}>
+            <a href={href('/o/[org]/members', { org: org.slug })} aria-current={current(orgPath('/members'))}>
               <Users size={17} aria-hidden="true" /> Users
             </a>
           </li>

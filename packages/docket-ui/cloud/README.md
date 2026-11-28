@@ -21,6 +21,7 @@ components, so a visitor cannot tell which drew a page.
 | A docket's Schema and its history (`…/w/{docket}/ontology`, `…/ontology/history`) | B5 | `ontology.get`, `ontology.versions`, `ontology.export`, `ontology.drafts.create`, `ontology.drafts.update`, `ontology.drafts.delete`, `ontology.check`, `ontology.convert`, `ontology.score`, `ontology.publish`, `ontology.rollback`, `trust.people.update`, `trust.sources.register`, `trust.sources.unregister` |
 | A docket's Activity (`…/w/{docket}/activity`) | B5 | `activity.list` |
 | A docket's MCP tab (`…/w/{docket}/mcp`) | B5 | `dockets.credentials`, `dockets.tokens.create`, `dockets.tokens.revoke`, `dockets.connections.revoke` |
+| Users (`/o/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

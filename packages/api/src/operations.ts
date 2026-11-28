@@ -28,6 +28,7 @@ import {
   type ApiErrorCode,
 } from './schemas.js'
 import { acct, AUTH_ERRORS, caps, CREDENTIALS, name, op, SESSION, withAcct, type Credential } from './define.js'
+import { ACCOUNT_OPERATIONS } from './accounts.js'
 import { DOCKET_OPERATIONS } from './dockets.js'
 import { ONTOLOGY_OPERATIONS } from './ontology.js'
 
@@ -745,6 +746,7 @@ export const OPERATIONS = [
   // --- Inside a docket: its overview, records, documents, ontology and proposals (dockets.ts) ---
   ...DOCKET_OPERATIONS,
   ...ONTOLOGY_OPERATIONS,
+  ...ACCOUNT_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']

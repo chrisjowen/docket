@@ -48,6 +48,8 @@ export interface UiFixture {
   conforms(id: OperationId, body: unknown): void
   /** A fresh rate limiter for each test. */
   reset(): void
+  /** Another member, with a session: holding `role` on the whole account (or nothing), and `onMain` on main. */
+  member(name: string, role: string | null, options?: { guest?: boolean; onMain?: string; email?: string }): Promise<void>
 }
 
 export async function uiFixture(imports: () => Promise<{ handle: Handle; handleApiV1: (event: RequestEvent) => Promise<Response> }>): Promise<UiFixture> {
@@ -61,12 +63,12 @@ export async function uiFixture(imports: () => Promise<{ handle: Handle; handleA
   const tokens: Record<string, string> = {}
   const slug = () => `o-${org.orgId}`
 
-  const human = (login: string) =>
-    org.router.withPlatform((tx) => upsertGitHubUser(tx, { id: randomInt(1, 2 ** 31), login, name: null, avatarUrl: null, emails: [] }))
+  const human = (login: string, emails: string[] = []) =>
+    org.router.withPlatform((tx) => upsertGitHubUser(tx, { id: randomInt(1, 2 ** 31), login, name: null, avatarUrl: null, emails }))
 
   /** A member holding `role` on the whole account (or nothing), and `onMain` on the docket main. */
-  async function member(name: string, role: string | null, options: { guest?: boolean; onMain?: string } = {}) {
-    const user = await human(`${name}${org.orgId.slice(0, 6)}`)
+  async function member(name: string, role: string | null, options: { guest?: boolean; onMain?: string; email?: string } = {}) {
+    const user = await human(`${name}${org.orgId.slice(0, 6)}`, options.email ? [options.email] : [])
     await org.db.admin.query('INSERT INTO platform.memberships (org_id, user_id, guest) VALUES ($1, $2, $3)', [org.orgId, user.id, options.guest ?? false])
     const grant = (kind: string, id: string | null, roleId: string) =>
       org.db.admin.query('INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id) VALUES ($1, $2, $3, $4, $5, $6)', [
@@ -180,6 +182,10 @@ export async function uiFixture(imports: () => Promise<{ handle: Handle; handleA
       if (!schema) return
       const result = schema.safeParse(body)
       expect(result.success, `${id}: ${JSON.stringify(result.error?.issues ?? [])}`).toBe(true)
+    },
+    async member(name, role, options = {}) {
+      await member(name, role, options)
+      sessions[name] = await session(ids[name] as string)
     },
     reset() {
       const at = Date.now()

@@ -75,6 +75,7 @@ import { mayChangeAccount, mayManageSystemAccounts } from '../system-accounts'
 import { actorNames, inOrg } from '../workspace'
 import { accountCaller, ApiFailure, readsOnly, type AccountCaller } from './caller'
 import { account, auditFields, inPlatform, inTenant, platform, reading, recordCall, refuse, runtime, str, type Answer, type ApiCall, type Handler } from './context'
+import { ACCOUNT_HANDLERS } from './accounts'
 import { DOCKET_HANDLERS } from './dockets'
 import { ONTOLOGY_HANDLERS } from './ontology'
 import { RECORD_HANDLERS } from './records'
@@ -948,6 +949,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...DOCKET_HANDLERS,
   ...RECORD_HANDLERS,
   ...ONTOLOGY_HANDLERS,
+  ...ACCOUNT_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

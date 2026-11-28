@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { CAPABILITY_INFO, type Capability } from '@docket/platform-tenancy/roles'
   import { ShieldCheck, UserPlus } from '@lucide/svelte'
 
@@ -8,6 +7,7 @@
   import GrantList from '$lib/components/access/grant-list.svelte'
   import Avatar from '$lib/components/avatar.svelte'
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
 
   let { data, form } = $props()
   const capLabel = (cap: string) => CAPABILITY_INFO[cap as Capability]?.label ?? cap
@@ -97,7 +97,7 @@
       </form>
       <p class="muted small">
         They join {data.org.name} with this role on {data.space.name}. Invites expire after 7 days and work once; see them all on
-        <a href={resolve('/o/[org]/members', { org: data.org.slug })}>Users</a>.
+        <a href={href('/o/[org]/members', { org: data.org.slug })}>Users</a>.
       </p>
     </section>
   {/if}
@@ -106,7 +106,7 @@
     <h2 id="account-grants-title" class="section">From the whole account</h2>
     <p class="muted small">
       These cover every space in {data.org.name}, this one included. Change them on
-      <a href={resolve('/o/[org]/members', { org: data.org.slug })}>Users</a>.
+      <a href={href('/o/[org]/members', { org: data.org.slug })}>Users</a>.
     </p>
     <div class="card">
       <GrantList grants={data.onAccount} roles={data.roles} csrf={data.csrf} showPlace={false} label="Grants on the whole account" />
