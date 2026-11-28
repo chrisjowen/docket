@@ -156,6 +156,21 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
     })
   })
 
+  describe('the casebook', () => {
+    it('accounts.casebook: every docket the caller reads, with its filings by month', async () => {
+      const writer = await f.api(f.as('writer'), 'GET', f.acct('/casebook'))
+      expect(writer.status).toBe(200)
+      f.conforms('accounts.casebook', writer.body)
+      expect(writer.body.casebook.map((row: Body) => row.slug).sort()).toEqual(expect.arrayContaining(['main', 'other']))
+      expect(writer.body.members).toBeGreaterThan(3)
+      expect(writer.body.casebook[0].filings.length).toBe(12)
+      // A guest's holds only the docket they read; someone who reads none gets an empty casebook.
+      expect((await f.api(f.as('guest'), 'GET', f.acct('/casebook'))).body.casebook.map((row: Body) => row.slug)).toEqual(['main'])
+      expect((await f.api(f.as('nobody'), 'GET', f.acct('/casebook'))).body.casebook).toEqual([])
+      expect(await f.api(f.as('outsider'), 'GET', f.acct('/casebook'))).toMatchObject({ status: 404 })
+    })
+  })
+
   describe('the audit log', () => {
     it("audit.overview: everyone's entries and the chain's verdict for whoever sees audit, their own for anyone else who reads", async () => {
       // Something of the writer's own in the log.
@@ -211,8 +226,18 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
 
   // As the space pages' own test did for these two tabs (it drove their server, which is gone).
   describe("a space's pages", () => {
+    it('spaces.create (New space): admins on the account make spaces; nobody else does', async () => {
+      expect(await f.api(f.as('writer'), 'POST', f.acct('/spaces'), { name: 'Sneaky', slug: 'sneaky' })).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('lead'), 'POST', f.acct('/spaces'), { name: 'Sneaky', slug: 'sneaky' })).toMatchObject({ status: 403 })
+      // The sidebar says who may: New space opens for them alone.
+      expect((await f.api(f.as('admin'), 'GET', f.acct('/navigation'))).body.creates_spaces).toBe(true)
+      expect((await f.api(f.as('writer'), 'GET', f.acct('/navigation'))).body.creates_spaces).toBe(false)
+    })
+
     it("spaces.overview and the access operations: a space's dockets, who reaches it, roles given on it, and invites straight into it", async () => {
-      expect((await f.api(f.as('admin'), 'POST', f.acct('/spaces'), { name: 'Engineering', slug: 'engineering' })).status).toBe(201)
+      expect((await f.api(f.as('admin'), 'POST', f.acct('/spaces'), { name: 'Engineering', slug: 'engineering', description: 'Platform and payments' })).status).toBe(201)
+      // A taken address is a problem to fix.
+      expect(await f.api(f.as('admin'), 'POST', f.acct('/spaces'), { name: 'Again', slug: 'engineering' })).toMatchObject({ status: 409, body: { error_description: 'A space already has that address.' } })
       const engineering = (await f.api(f.as('admin'), 'GET', f.acct('/spaces/engineering'))).body.id as string
       await f.member('spacelead', null)
       await f.org.db.admin.query('INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id) VALUES ($1, $2, $3, $4, $5, $6)', [

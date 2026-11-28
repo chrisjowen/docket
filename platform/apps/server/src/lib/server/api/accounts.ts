@@ -5,6 +5,7 @@ import { TemplateError, VersionNotFound, deleteOrgTemplate, saveOrgTemplate, upd
 import { describeServiceAccount } from '@docket/platform-tenancy'
 
 import { auditOverview } from '../audit-log'
+import { casebookOf } from '../casebook'
 import { placeNames, type PlaceNames } from '../grants'
 import { membersOverview } from '../members'
 import { readsDocket } from '../request'
@@ -70,6 +71,8 @@ const details = (body: Record<string, unknown>) => ({
 })
 
 export const ACCOUNT_HANDLERS: Record<string, Handler> = {
+  'accounts.casebook': async (call) => ({ body: await casebookOf(await account(call)) }),
+
   'spaces.overview': async (call) => {
     const scope = await spaceOfSlug(await account(call), call.params.space ?? '')
     if (!scope) throw new ApiFailure('not_found', 'Not found.')

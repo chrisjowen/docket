@@ -1,12 +1,28 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { resolve } from '$app/paths'
   import { untrack } from 'svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
+  import { fail, redirectTo, text, useActions } from '$lib/actions'
+  import { ApiError, call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // A new space (`spaces.create`), then its access tab, as the server's page did; a taken address is a problem to fix.
+  useActions({
+    default: async (form) => {
+      const values = { name: text(form, 'name').trim(), slug: text(form, 'slug').trim().toLowerCase(), description: text(form, 'description').trim() }
+      try {
+        const space = await call(fetch, 'spaces.create', { params: { acct: data.org.slug }, body: { ...values, description: values.description || undefined } })
+        return redirectTo(href('/o/[org]/s/[space]/access', { org: data.org.slug, space: space.slug }))
+      } catch (cause) {
+        if (cause instanceof ApiError && (cause.code === 'invalid_request' || cause.code === 'conflict')) return fail(400, { ...values, problem: cause.message })
+        throw cause
+      }
+    },
+  })
 
   const initial = untrack(() => form)
   let name = $state(initial?.name ?? '')
@@ -76,7 +92,7 @@
   <p class="muted fine">Next you choose who gets access to it, then add its dockets with its +.</p>
   <div class="actions">
     <button class="button primary" type="submit" disabled={submitting}>{submitting ? 'Creating…' : 'Create space'}</button>
-    <a class="button" href={resolve('/o/[org]', { org: data.org.slug })}>Cancel</a>
+    <a class="button" href={href('/o/[org]', { org: data.org.slug })}>Cancel</a>
   </div>
 </form>
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { randomInt, randomUUID } from 'node:crypto'
 
-import { insertWorkspace, listSpaces, listWorkspaces } from '@docket/platform-canonical-store'
+import { insertSpace, insertWorkspace, listWorkspaces } from '@docket/platform-canonical-store'
 import { createTestOrg, type TestOrg } from '@docket/platform-canonical-store/testing'
 import { accessOf, capsAt, docketPlace, listGrants, openInvitesOf, spacePlace, upsertGitHubUser } from '@docket/platform-tenancy'
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
@@ -12,7 +12,6 @@ import type { Runtime } from '$lib/server/runtime'
 
 let runtime: Runtime
 vi.mock('$lib/server/runtime', () => ({ getRuntime: () => runtime }))
-const newSpace = await import('../../spaces/new/+page.server')
 const newDocket = await import('./new/+page.server')
 const oldNewDocket = await import('../../workspaces/new/+server')
 const orgLayout = await import('../../+layout.server')
@@ -89,27 +88,10 @@ describe.skipIf(!TEST_PG_URL)('spaces', () => {
   })
   afterAll(() => org?.drop())
 
-  it('admins on the account make spaces; nobody else does', async () => {
-    expect(await outcome(() => newSpace.load(event('writer', '/spaces/new') as never))).toEqual({ status: 403 })
-    expect((await outcome(() => newSpace.actions.default!(event('writer', '/spaces/new', {}, { name: 'Sneaky', slug: 'sneaky' }) as never))).status).toBe(403)
-    expect(await outcome(() => newSpace.actions.default!(event('admin', '/spaces/new', {}, { name: 'Engineering', slug: 'engineering', description: 'Platform and payments' }) as never))).toEqual({
-      status: 303,
-      location: `/o/${slug}/s/engineering/access`,
-    })
-    const spaces = await org.withOrg(({ tx }) => listSpaces(tx))
-    expect(spaces.map((space) => [space.slug, space.general])).toEqual([
-      ['general', true],
-      ['engineering', false],
-    ])
-    // A taken address is a problem to fix, not an error.
-    expect((await outcome(() => newSpace.actions.default!(event('admin', '/spaces/new', {}, { name: 'Again', slug: 'engineering' }) as never))).data).toMatchObject({
-      status: 400,
-      data: { problem: 'A space already has that address.' },
-    })
-  })
+  // Making spaces is New space's, which the web UI draws: ui-account.int.test.ts drives spaces.create.
 
   it('New docket takes Create dockets on its space, puts the docket there, and gives its initial access as the creator', async () => {
-    const eng = (await org.withOrg(({ tx }) => listSpaces(tx))).find((space) => space.slug === 'engineering')!
+    const eng = await org.withOrg(({ tx }) => insertSpace(tx, { name: 'Engineering', slug: 'engineering', description: 'Platform and payments', createdBy: `user:${users.admin!.id}` }))
     // Lead is Admin on Engineering alone.
     await grant('lead', 'space', eng.id, 'admin')
     const at = (space: string) => ['/s/' + space + '/new', { space }] as const

@@ -138,6 +138,22 @@ export const SpaceOverview = z.object({
   you: z.string(),
 })
 
+/** The account's casebook (`accounts.casebook`): every docket the caller reads, its documents and its filings month by month. */
+export const Casebook = z.object({
+  casebook: z.array(
+    z.object({
+      slug: z.string(),
+      documents: z.number().int(),
+      /** Filings (activity log entries) a month, oldest first, up to this month. */
+      filings: z.array(z.number().int()),
+      standing: z.enum(['active', 'dormant']),
+      updatedAt: timestamp,
+    }),
+  ),
+  /** How many members the account has. */
+  members: z.number().int(),
+})
+
 const systemAccount = withAcct({ id: z.string().min(1).max(80) })
 
 export const ACCOUNT_OPERATIONS = [
@@ -150,6 +166,17 @@ export const ACCOUNT_OPERATIONS = [
     params: acct,
     needs: { capability: 'member', on: 'account', text: 'A member who is not a guest; invites and emails where you manage access' },
     response: MembersOverview,
+    status: 200,
+  }),
+  op({
+    id: 'accounts.casebook',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/casebook',
+    tag: 'Accounts',
+    summary: 'The casebook: every docket you read, with its documents and its filings month by month.',
+    params: acct,
+    needs: { capability: 'member', text: 'A member; only the dockets you read' },
+    response: Casebook,
     status: 200,
   }),
   op({

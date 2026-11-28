@@ -148,7 +148,7 @@
       <div class="menu" role="group" aria-label="Your casebooks">
         <span class="label">Your casebooks</span>
         {#each orgs as entry (entry.slug)}
-          <a href={resolve('/o/[org]', { org: entry.slug })} aria-current={entry.slug === org?.slug ? 'page' : undefined}>
+          <a href={href('/o/[org]', { org: entry.slug })} aria-current={entry.slug === org?.slug ? 'page' : undefined}>
             <span class="org-mark" aria-hidden="true">{entry.name.slice(0, 2).toUpperCase()}</span>
             <span class="grow">{entry.name}</span>
             <span class="badge">{entry.role}</span>
@@ -174,7 +174,7 @@
       {#if org}
         <ul class="primary" aria-label="Casebook">
           <li>
-            <a href={resolve('/o/[org]', { org: org.slug })} aria-current={current(orgPath(''))}>
+            <a href={href('/o/[org]', { org: org.slug })} aria-current={current(orgPath(''))}>
               <FolderOpen size={17} aria-hidden="true" /> Casebook
             </a>
           </li>
@@ -221,7 +221,7 @@
           {#if data.createsSpaces}
             <a
               class="add"
-              href={resolve('/o/[org]/spaces/new', { org: org.slug })}
+              href={href('/o/[org]/spaces/new', { org: org.slug })}
               aria-label="New space"
               title="New space"
               data-testid="new-space"
@@ -286,7 +286,7 @@
           </li>
           {#each orgs as entry (entry.slug)}
             <li>
-              <a href={resolve('/o/[org]', { org: entry.slug })}><FolderOpen size={17} aria-hidden="true" /> {entry.name}</a>
+              <a href={href('/o/[org]', { org: entry.slug })}><FolderOpen size={17} aria-hidden="true" /> {entry.name}</a>
             </li>
           {/each}
           {@render waitlist()}
@@ -382,7 +382,7 @@
 
   <nav class="tabbar" aria-label="Quick links">
     {#if org}
-      <a href={resolve('/o/[org]', { org: org.slug })} aria-current={current(orgPath(''))}><FolderOpen size={19} aria-hidden="true" /> Casebook</a>
+      <a href={href('/o/[org]', { org: org.slug })} aria-current={current(orgPath(''))}><FolderOpen size={19} aria-hidden="true" /> Casebook</a>
       {#if workspace}
         <a
           href={href('/o/[org]/w/[ws]/overview', { org: org.slug, ws: workspace.slug })}

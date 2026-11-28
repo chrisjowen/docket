@@ -4,6 +4,7 @@
   import { Mail, Plus } from '@lucide/svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
 
   interface Props {
     data: {
@@ -68,7 +69,7 @@
       <ul class="cards">
         {#each data.orgs as org (org.slug)}
           <li>
-            <a class="card org" href={resolve('/o/[org]', { org: org.slug })}>
+            <a class="card org" href={href('/o/[org]', { org: org.slug })}>
               <span class="org-mark">{org.name.slice(0, 2).toUpperCase()}</span>
               <strong class="grow">{org.name}</strong>
               <span class="badge" class:owner={org.role === 'owner'}>{org.role}</span>

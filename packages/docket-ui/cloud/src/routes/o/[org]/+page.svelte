@@ -1,13 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { Check, Minus, Plus, Search } from '@lucide/svelte'
 
   import { CAPABILITIES, CAPABILITY_INFO } from '@docket/platform-tenancy/roles'
 
-  import { sparkline } from '$lib/docket'
-  import { href } from '$lib/href'
+  import { sparkline } from '$platform/docket'
+  import { href } from '$platform/href'
 
   let { data } = $props()
   const rows = $derived(
@@ -42,9 +41,9 @@
     </p>
   </div>
   <div class="actions">
-    <a class="button" href="{resolve('/o/[org]/ask', { org: data.org.slug })}?mode=search"><Search size={16} aria-hidden="true" /> Search the casebook</a>
+    <a class="button" href="{href('/o/[org]/ask', { org: data.org.slug })}?mode=search"><Search size={16} aria-hidden="true" /> Search the casebook</a>
     {#if data.createsDockets}
-      <a class="button primary" href={resolve('/o/[org]/workspaces/new', { org: data.org.slug })}><Plus size={16} aria-hidden="true" /> New docket</a>
+      <a class="button primary" href={href('/o/[org]/workspaces/new', { org: data.org.slug })}><Plus size={16} aria-hidden="true" /> New docket</a>
     {/if}
   </div>
 </div>

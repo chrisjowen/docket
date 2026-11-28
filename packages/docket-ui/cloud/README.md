@@ -28,6 +28,8 @@ components, so a visitor cannot tell which drew a page.
 | The audit log (`/o/{account}/audit`) | B5 | `audit.overview` |
 | Templates (`/o/{account}/templates`) | B5 | `templates.overview`, `templates.create`, `templates.update`, `templates.delete` |
 | A space's Dockets and Users & system accounts (`/o/{account}/s/{space}`, `…/access`) | B5 | `spaces.get`, `spaces.overview`, `access.explain`, `access.who`, `grants.list`, `roles.list`, the grants operations, `invites.create` |
+| The casebook (`/o/{account}`) | B5 | `accounts.casebook` |
+| New space (`/o/{account}/spaces/new`) | B5 | `spaces.create` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

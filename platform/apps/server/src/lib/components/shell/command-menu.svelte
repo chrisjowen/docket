@@ -53,7 +53,7 @@
 
   const pages = $derived.by((): Item[] => {
     const list: Item[] = [
-      { group: 'Pages', label: 'Casebook', meta: '', href: resolve('/o/[org]', { org: org.slug }), icon: FolderOpen },
+      { group: 'Pages', label: 'Casebook', meta: '', href: href('/o/[org]', { org: org.slug }), icon: FolderOpen },
       {
         group: 'Pages',
         label: 'Ask',

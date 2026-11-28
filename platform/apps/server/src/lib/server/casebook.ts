@@ -3,22 +3,20 @@ import { countDocuments, listIngests, listWorkspaces } from '@docket/platform-ca
 import { listMembers } from '@docket/platform-tenancy'
 
 import { filingsByMonth, standingOf } from '$lib/docket'
-import { orgAccess, readsDocket } from '$lib/server/request'
-import { getRuntime } from '$lib/server/runtime'
-import { inOrg } from '$lib/server/workspace'
 
-import type { PageServerLoad } from './$types'
+import { readsDocket, type OrgAccess } from './request'
+import { getRuntime } from './runtime'
+import { inOrg } from './workspace'
 
 /** Filings read per docket for its sparkline and standing: the newest, which is plenty for twelve months of a casebook. */
 const FILINGS_READ = 500
 
 /**
- * The casebook: every docket of the org's the member reaches, each with its
+ * The casebook (`accounts.casebook`): every docket of the org's the member reaches, each with its
  * documents, its filings (activity log entries) month by month and when it
  * last had one.
  */
-export const load: PageServerLoad = async (event) => {
-  const access = await orgAccess(event)
+export async function casebookOf(access: OrgAccess) {
   const now = new Date()
   const [dockets, members] = await Promise.all([
     inOrg(access, async (ctx) => {
