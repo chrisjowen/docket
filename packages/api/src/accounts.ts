@@ -121,6 +121,23 @@ const templateDetails = {
 }
 const template = withAcct({ id: z.string().min(1).max(80) })
 
+/** A space's Dockets tab (`spaces.overview`): every docket in it the caller sees, how far each is filed, and their access there. */
+export const SpaceOverview = z.object({
+  inSpace: z.array(
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      /** False for one they see but may not read: listed, never opened. */
+      open: z.boolean(),
+      documents: z.number().int().nullable(),
+      standing: z.enum(['active', 'dormant']).nullable(),
+      updatedAt: timestamp.nullable(),
+    }),
+  ),
+  /** Their access on the space, in a word: Owner, Admin, Can write... */
+  you: z.string(),
+})
+
 const systemAccount = withAcct({ id: z.string().min(1).max(80) })
 
 export const ACCOUNT_OPERATIONS = [
@@ -133,6 +150,17 @@ export const ACCOUNT_OPERATIONS = [
     params: acct,
     needs: { capability: 'member', on: 'account', text: 'A member who is not a guest; invites and emails where you manage access' },
     response: MembersOverview,
+    status: 200,
+  }),
+  op({
+    id: 'spaces.overview',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/spaces/{space}/overview',
+    tag: 'Spaces',
+    summary: "A space's Dockets tab: every docket in it you see, with its documents and when it last had a filing.",
+    params: withAcct({ space: z.string().min(1).max(40) }),
+    needs: { capability: 'member', on: 'space', text: 'Seeing the space' },
+    response: SpaceOverview,
     status: 200,
   }),
   op({

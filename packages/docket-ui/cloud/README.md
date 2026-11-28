@@ -27,6 +27,7 @@ components, so a visitor cannot tell which drew a page.
 | Your tokens & connections (`/o/{account}/tokens`) | B5 | `me.tokens.list`, `me.tokens.create`, `me.tokens.update`, `me.tokens.revoke`, `me.connections.list`, `me.connections.update`, `me.connections.revoke`, `dockets.list` |
 | The audit log (`/o/{account}/audit`) | B5 | `audit.overview` |
 | Templates (`/o/{account}/templates`) | B5 | `templates.overview`, `templates.create`, `templates.update`, `templates.delete` |
+| A space's Dockets and Users & system accounts (`/o/{account}/s/{space}`, `…/access`) | B5 | `spaces.get`, `spaces.overview`, `access.explain`, `access.who`, `grants.list`, `roles.list`, the grants operations, `invites.create` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

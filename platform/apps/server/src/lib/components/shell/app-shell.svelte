@@ -236,7 +236,7 @@
               <div class="space-row" class:here={openSpace === space.slug}>
                 <a
                   class="space-name"
-                  href={resolve('/o/[org]/s/[space]', { org: org.slug, space: space.slug })}
+                  href={href('/o/[org]/s/[space]', { org: org.slug, space: space.slug })}
                   aria-current={page.url.pathname === `/o/${org.slug}/s/${space.slug}` ? 'page' : undefined}
                 >
                   <span class="space-mark" aria-hidden="true">{space.name.slice(0, 1).toUpperCase()}</span>

@@ -208,4 +208,45 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(await f.api(f.as('admin'), 'DELETE', f.acct(`/templates/${saved.body.id}`))).toMatchObject({ status: 404 })
     })
   })
+
+  // As the space pages' own test did for these two tabs (it drove their server, which is gone).
+  describe("a space's pages", () => {
+    it("spaces.overview and the access operations: a space's dockets, who reaches it, roles given on it, and invites straight into it", async () => {
+      expect((await f.api(f.as('admin'), 'POST', f.acct('/spaces'), { name: 'Engineering', slug: 'engineering' })).status).toBe(201)
+      const engineering = (await f.api(f.as('admin'), 'GET', f.acct('/spaces/engineering'))).body.id as string
+      await f.member('spacelead', null)
+      await f.org.db.admin.query('INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id) VALUES ($1, $2, $3, $4, $5, $6)', [
+        `g_${randomUUID()}`,
+        f.org.orgId,
+        f.ids.spacelead,
+        'space',
+        engineering,
+        'admin',
+      ])
+      expect((await f.api(f.as('spacelead'), 'POST', f.acct('/dockets'), { space: 'engineering', name: 'Payments', slug: 'payments', template: 'sdlc' })).status).toBe(201)
+
+      const overview = await f.api(f.as('spacelead'), 'GET', f.acct('/spaces/engineering/overview'))
+      expect(overview.status).toBe(200)
+      f.conforms('spaces.overview', overview.body)
+      expect(overview.body).toMatchObject({ inSpace: [{ slug: 'payments', open: true }], you: 'Admin' })
+      // A space the caller does not see is not found; nor is one that is not there.
+      expect(await f.api(f.as('guest'), 'GET', f.acct('/spaces/engineering/overview'))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('spacelead'), 'GET', f.acct('/spaces/nowhere/overview'))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('outsider'), 'GET', f.acct('/spaces/engineering/overview'))).toMatchObject({ status: 404 })
+
+      const who = (await f.api(f.as('spacelead'), 'GET', f.acct('/access/who?place=space:engineering'))).body
+      expect(who.reach.find((row: Body) => row.login === f.logins.spacelead)?.because).toEqual(['Admin on this space'])
+      expect(who.reach.find((row: Body) => row.login === f.logins.admin)?.because).toEqual([expect.stringMatching(/^Admin on .+ \(the whole account\)$/)])
+
+      // A role on the space covers its dockets.
+      expect((await f.api(f.as('spacelead'), 'POST', f.acct('/grants'), { who: f.ids.carol, place: 'space:engineering', role: 'writer' })).status).toBe(201)
+      expect((await f.api(f.as('carol'), 'GET', f.acct('/dockets/payments'))).body.caps).toEqual(['read', 'write', 'propose'])
+      const invited = await f.api(f.as('spacelead'), 'POST', f.acct('/invites'), { to: 'newcomer', role: 'reader', place: 'space:engineering' })
+      expect(invited).toMatchObject({ status: 201, body: { to: 'newcomer', role: { name: 'Reader' }, place: { ref: 'space:engineering' } } })
+
+      // A Writer on General neither manages access nor invites there.
+      expect((await f.api(f.as('writer'), 'GET', f.acct('/access?place=space:general'))).body.caps).not.toContain('access')
+      expect(await f.api(f.as('writer'), 'POST', f.acct('/invites'), { to: 'x', role: 'reader', place: 'space:general' })).toMatchObject({ status: 403 })
+    })
+  })
 })

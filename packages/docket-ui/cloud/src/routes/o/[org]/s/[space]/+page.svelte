@@ -1,9 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Lock, Plus } from '@lucide/svelte'
 
-  import { href } from '$lib/href'
+  import { href } from '$platform/href'
 
   let { data } = $props()
   /** Docket numbers run across the account, as the sidebar shows them. */
@@ -42,7 +41,7 @@
   <div class="card empty">
     <p class="muted">No dockets in {data.space.name} yet.</p>
     {#if data.onSpace.create}
-      <a class="button primary" href={resolve('/o/[org]/s/[space]/new', { org: data.org.slug, space: data.space.slug })}>
+      <a class="button primary" href={href('/o/[org]/s/[space]/new', { org: data.org.slug, space: data.space.slug })}>
         <Plus size={16} aria-hidden="true" /> New docket in {data.space.name}
       </a>
     {/if}

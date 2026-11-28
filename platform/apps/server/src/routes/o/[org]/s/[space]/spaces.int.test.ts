@@ -13,8 +13,6 @@ import type { Runtime } from '$lib/server/runtime'
 let runtime: Runtime
 vi.mock('$lib/server/runtime', () => ({ getRuntime: () => runtime }))
 const newSpace = await import('../../spaces/new/+page.server')
-const spacePage = await import('./+page.server')
-const spaceAccessPage = await import('./access/+page.server')
 const newDocket = await import('./new/+page.server')
 const oldNewDocket = await import('../../workspaces/new/+server')
 const orgLayout = await import('../../+layout.server')
@@ -156,34 +154,10 @@ describe.skipIf(!TEST_PG_URL)('spaces', () => {
     expect((await org.withOrg(({ tx }) => listWorkspaces(tx))).some((each) => each.slug === 'incidents')).toBe(false)
   })
 
-  it("a space's access page gives roles on the space, and whoever manages access there invites new people into it", async () => {
-    const params = { space: 'engineering' }
-    const reach = (await outcome(() => spaceAccessPage.load(event('lead', '/s/engineering/access', params) as never))).data as {
-      manages: boolean
-      reach: { login: string; because: string[] }[]
-      invites: boolean
-    }
-    expect(reach.manages).toBe(true)
-    expect(reach.invites).toBe(true)
-    expect(reach.reach.find((row) => row.login === users.lead!.login)?.because).toEqual(['Admin on this space'])
-    expect(reach.reach.find((row) => row.login === users.admin!.login)?.because).toEqual([`Admin on Test org (the whole account)`])
+  // A space's Dockets and Users & system accounts tabs are the web UI's now: ui-account.int.test.ts drives them
+  // through the API.
 
-    await spaceAccessPage.actions.give!(event('lead', '/s/engineering/access', params, { who: users.dana!.id, role: 'writer' }) as never)
-    expect(await caps('dana', 'payments')).toEqual(['propose', 'read', 'write'])
-
-    const invited = await outcome(() => spaceAccessPage.actions.invite!(event('lead', '/s/engineering/access', params, { who: 'newcomer', role: 'reader' }) as never))
-    expect(invited.data).toEqual({ flash: 'Invited @newcomer as Reader on Engineering. Ask them to sign in at this site.' })
-    const invites = await org.router.withPlatform((tx) => openInvitesOf(tx, org.orgId))
-    const eng = (await org.withOrg(({ tx }) => listSpaces(tx))).find((space) => space.slug === 'engineering')!
-    expect(invites.map((invite) => [invite.githubLogin, invite.place])).toEqual([['newcomer', spacePlace(eng.id)]])
-
-    // A Writer on General neither manages nor invites there.
-    const asWriter = (await outcome(() => spaceAccessPage.load(event('writer', '/s/general/access', { space: 'general' }) as never))).data as { manages: boolean; invites: boolean }
-    expect(asWriter).toMatchObject({ manages: false, invites: false })
-    expect((await outcome(() => spaceAccessPage.actions.invite!(event('writer', '/s/general/access', { space: 'general' }, { who: 'x', role: 'reader' }) as never))).status).toBe(403)
-  })
-
-  it('lists spaces and their dockets for the sidebar, and keeps the old New docket address', async () => {
+  it('lists spaces for the sidebar, and keeps the old New docket address', async () => {
     const layout = (await outcome(() => orgLayout.load(event('lead', '') as never))).data as {
       spaces: { slug: string; create: boolean }[]
       dockets: { slug: string; spaceId: string; open: boolean }[]
@@ -196,10 +170,6 @@ describe.skipIf(!TEST_PG_URL)('spaces', () => {
     ])
     expect(layout.createsSpaces).toBe(false)
     expect(layout.createsDockets).toBe(true)
-    expect((await outcome(() => spacePage.load(event('lead', '/s/engineering', { space: 'engineering' }) as never))).data).toMatchObject({
-      inSpace: [{ slug: 'payments', open: true }],
-      you: 'Admin',
-    })
     // The old address opens New docket where the member may add one: General first, else the first such space.
     expect(await outcome(() => oldNewDocket.GET(event('owner', '/workspaces/new') as never))).toEqual({ status: 303, location: `/o/${slug}/s/general/new` })
     expect(await outcome(() => oldNewDocket.GET(event('lead', '/workspaces/new') as never))).toEqual({ status: 303, location: `/o/${slug}/s/engineering/new` })

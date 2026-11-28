@@ -84,7 +84,7 @@
               <td class="hide-sm">
                 {#if spaceOf.get(workspace.spaceId)}
                   {@const space = spaceOf.get(workspace.spaceId)}
-                  <a class="space" href={resolve('/o/[org]/s/[space]', { org: data.org.slug, space: space?.slug ?? '' })}>{space?.name}</a>
+                  <a class="space" href={href('/o/[org]/s/[space]', { org: data.org.slug, space: space?.slug ?? '' })}>{space?.name}</a>
                 {/if}
               </td>
               <td class="mono no">{workspace.docketNo}</td>

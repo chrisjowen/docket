@@ -83,7 +83,7 @@
 
 <p class="caption">
   <span class="label">New docket in</span>
-  <a class="space-chip" href={resolve('/o/[org]/s/[space]', { org: data.org.slug, space: data.space.slug })} data-testid="new-docket-space"
+  <a class="space-chip" href={href('/o/[org]/s/[space]', { org: data.org.slug, space: data.space.slug })} data-testid="new-docket-space"
     ><span class="space-mark" aria-hidden="true">{data.space.name.slice(0, 1).toUpperCase()}</span>{data.space.name}</a
   >
 </p>
@@ -347,7 +347,7 @@
       {:else}
         <button class="button primary" type="submit" disabled={submitting}>{submitting ? 'Creating…' : 'Create docket'}</button>
       {/if}
-      <a class="button" href={resolve('/o/[org]/s/[space]', { org: data.org.slug, space: data.space.slug })}>Cancel</a>
+      <a class="button" href={href('/o/[org]/s/[space]', { org: data.org.slug, space: data.space.slug })}>Cancel</a>
     </div>
   </form>
 {/if}

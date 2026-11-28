@@ -47,7 +47,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | Users | `GET …/members`, `GET …/members/overview` (the Users page), `PATCH/DELETE …/members/{user}`; `GET/POST …/invites`, `DELETE …/invites/{id}` |
 | Access | `GET …/access?place=`, `GET …/access/who?place=`; `GET/POST …/grants`, `PUT/PATCH/DELETE …/grants/{id}` |
 | Roles | `GET/POST …/roles`, `PUT/DELETE …/roles/{id}` |
-| Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}` |
+| Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}`, `GET …/spaces/{space}/overview` (its Dockets tab) |
 | Dockets | `GET/POST …/dockets`, `GET/PATCH/DELETE …/dockets/{docket}`, `GET …/dockets/{docket}/summary` |
 | System accounts | `GET/POST …/system-accounts`, `GET …/system-accounts/overview` and `…/{id}/overview` (their pages), `GET/PATCH/DELETE …/system-accounts/{id}`, `PATCH …/tokens/{token}`, `GET/POST …/system-accounts/{id}/tokens`, `DELETE …/tokens/{token}` |
 | Templates | `GET/POST …/templates`, `PATCH/DELETE …/templates/{id}` |

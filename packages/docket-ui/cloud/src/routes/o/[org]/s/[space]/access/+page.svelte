@@ -3,13 +3,36 @@
   import { CAPABILITY_INFO, type Capability } from '@docket/platform-tenancy/roles'
   import { ShieldCheck, UserPlus } from '@lucide/svelte'
 
-  import GiveAccess from '$lib/components/access/give-access.svelte'
-  import GrantList from '$lib/components/access/grant-list.svelte'
-  import Avatar from '$lib/components/avatar.svelte'
-  import Csrf from '$lib/components/csrf.svelte'
-  import { href } from '$lib/href'
+  import { text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import { grantFormActions } from '$lib/grants'
+  import GiveAccess from '$platform/components/access/give-access.svelte'
+  import GrantList from '$platform/components/access/grant-list.svelte'
+  import Avatar from '$platform/components/avatar.svelte'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
 
   let { data, form } = $props()
+
+  // The page's forms, as the server's page posted them: grants on this space, and invites straight into it.
+  useActions({
+    ...grantFormActions(
+      () => data.org.slug,
+      () => data.roles,
+      (id) => {
+        const grant = data.onSpace.find((each) => each.id === id)
+        return grant ? { who: grant.who.login ?? 'everyone', label: grant.label, place: grant.place.label } : null
+      },
+    ),
+    invite: async (form) => {
+      const invite = await call(fetch, 'invites.create', {
+        params: { acct: data.org.slug },
+        body: { to: text(form, 'who').trim(), role: text(form, 'role'), place: data.place.key, guest: form.get('guest') === 'on' },
+      })
+      const to = invite.to.includes('@') ? invite.to : `@${invite.to}`
+      return { flash: `Invited ${to} as ${invite.role.name} on ${data.space.name}. Ask them to sign in at this site.` }
+    },
+  })
   const capLabel = (cap: string) => CAPABILITY_INFO[cap as Capability]?.label ?? cap
 </script>
 
