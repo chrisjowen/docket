@@ -46,6 +46,11 @@ export function providerEndpoint(pathname: string): OAuthEndpoint | null {
   return found
 }
 
+/** The cookie binding consent request `uid` to the browser that started it; Koa signs it in `{name}.sig`. */
+export function consentCookieName(uid: string): string {
+  return `docket_consent.${uid}`
+}
+
 export const ACCESS_TOKEN_TTL_S = 15 * 60
 export const REFRESH_TOKEN_TTL_S = 30 * 24 * 60 * 60
 
@@ -405,10 +410,7 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
     cookies: {
       keys: options.cookieKeys,
       long: { signed: true, sameSite: 'lax' },
-      // The interaction cookie binds a consent request to the browser that started it (interactionCookieValid). It is
-      // read by the consent screen's API operations (/api/v1/oauth/consent/{uid}), not only on the screen's own path,
-      // so it goes to the whole origin; it is signed, httpOnly and same-site, and its value is the request's id.
-      short: { signed: true, sameSite: 'lax', path: '/' },
+      short: { signed: true, sameSite: 'lax' },
     },
     routes: { ...OAUTH_PATHS, userinfo: '/oauth/me', end_session: '/oauth/session/end', introspection: '/oauth/introspect' },
     // Docket's scopes belong to the resource (getResourceServerInfo), not to the provider itself.
@@ -494,6 +496,25 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
   // Traefik terminates TLS (§3); the server in front rewrites Host and X-Forwarded-Proto from the configured origin.
   provider.proxy = true
   provider.on('server_error', (_ctx, error) => options.log?.(`oauth: ${error.message}`))
+  // Each consent request is bound to the browser that started it by its own cookie (interactionCookieValid), sent to the
+  // whole origin so the consent screen's API operations (/api/v1/oauth/consent/{uid}) read it, and named for its request
+  // so requests started side by side in one browser keep theirs. It lasts as long as the request, and resuming ends it.
+  provider.on('interaction.started', (ctx: KoaContextWithOIDC) => {
+    const interaction = ctx.oidc.entities.Interaction
+    if (!interaction) return
+    ctx.cookies.set(consentCookieName(interaction.uid), interaction.uid, {
+      path: '/',
+      signed: true,
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: ctx.secure,
+      maxAge: Math.max(1, interaction.exp - Math.floor(Date.now() / 1000)) * 1000,
+    })
+  })
+  provider.on('interaction.ended', (ctx: KoaContextWithOIDC) => {
+    const uid = (ctx.params as Record<string, string | undefined>).uid
+    if (uid) ctx.cookies.set(consentCookieName(uid), null, { path: '/', signed: true, httpOnly: true, sameSite: 'lax', secure: ctx.secure })
+  })
   // The device pages carry the CSP from the start, so the form oidc-provider posts back to itself is covered too.
   provider.use(async (ctx, next) => {
     if (providerEndpoint(ctx.path) === 'code_verification') ctx.set('content-security-policy', PAGE_CSP)
