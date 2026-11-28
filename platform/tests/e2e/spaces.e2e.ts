@@ -87,7 +87,7 @@ test('Spaces + makes a space, its + opens New docket with the space chosen, and 
   await expect(bobPage.getByTestId('your-access')).toContainText('Reader on General (space), given to everyone')
   await bobPage.goto(`/o/${slug}/w/contracts/access`)
   await expect(bobPage.getByTestId('your-access')).toContainText('Reader on this docket, given to everyone')
-  expect((await bobPage.request.get(`/o/${slug}/w/litigation/overview`)).status()).toBe(403)
+  expect((await bobPage.request.get(`/api/v1/accounts/${slug}/dockets/litigation/summary`)).status()).toBe(403)
   await bobPage.goto(`/o/${slug}/s/legal`)
   await expect(bobPage.locator('[data-docket="litigation"]')).toContainText('You have no access to this docket.')
 
