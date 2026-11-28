@@ -13,7 +13,7 @@ import {
   orgTemplateKey,
   type StartingPoint,
 } from '@docket/platform-ontology-service'
-import { LIMITS, spacePlace, type Tx } from '@docket/platform-tenancy'
+import { spacePlace, type Tx } from '@docket/platform-tenancy'
 
 import { placeNames } from './grants'
 import { accessChoices, initialAccessFrom } from './new-docket'
@@ -22,7 +22,7 @@ import { placeAccess } from './place-access'
 import { readsDocket, type OrgAccess } from './request'
 import { getRuntime } from './runtime'
 import type { SpaceAccess } from './spaces'
-import { inOrg } from './workspace'
+import { docketLimitOf, inOrg } from './workspace'
 
 /**
  * New docket (tenancy v2 §2, §8), opened from a space's +: what the page offers (`dockets.new`), and the
@@ -38,6 +38,7 @@ export async function newDocketView({ access, space }: SpaceAccess, actor: strin
     drafts: await listDocketDrafts(tx, actor),
   }))
   const choices = await accessChoices(access, space.id)
+  const limit = await docketLimitOf(access.org.id)
   // Who reaches every docket in the space already: shown to whoever may give more.
   const already = choices.gives ? (await placeAccess({ access, here: spacePlace(space.id), caps: access.capsAt(spacePlace(space.id)), names: await placeNames(access.org.id) })).reach : []
   return {
@@ -48,8 +49,8 @@ export async function newDocketView({ access, space }: SpaceAccess, actor: strin
       .map((draft) => ({ id: draft.id, name: draft.name, slug: draft.slug, updatedAt: draft.updatedAt.toISOString() })),
     manageTemplates: access.can('settings'),
     maxDescription: MAX_DESCRIPTION,
-    full: members >= LIMITS.workspacesPerOrg,
-    limit: LIMITS.workspacesPerOrg,
+    full: members >= limit,
+    limit,
     initialAccess: {
       gives: choices.gives,
       people: choices.people.map(({ id, label }) => ({ id, label })),
@@ -86,8 +87,9 @@ export async function describeDocket(
   const description = input.description.trim()
   if (!description) return { problem: 'Describe what the docket should keep track of.' }
   if (description.length > MAX_DESCRIPTION) return { problem: `Describe it in at most ${MAX_DESCRIPTION} characters.` }
+  const limit = await docketLimitOf(access.org.id)
   const problem = await inOrg(access, async (ctx) =>
-    (await countMemberWorkspaces(ctx.tx)) >= LIMITS.workspacesPerOrg ? `An organisation holds at most ${LIMITS.workspacesPerOrg} workspaces in the beta.` : newDocketProblem(ctx.tx, { name, slug }),
+    (await countMemberWorkspaces(ctx.tx)) >= limit ? `This account holds at most ${limit} dockets.` : newDocketProblem(ctx.tx, { name, slug }),
   )
   if (problem) return { problem }
   // No transaction is held while the model writes.

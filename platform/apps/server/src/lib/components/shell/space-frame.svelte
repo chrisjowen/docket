@@ -22,13 +22,13 @@
   let { data, children }: Props = $props()
 
   const tabs = $derived([
-    { label: 'Dockets', href: href('/o/[org]/s/[space]', { org: data.org.slug, space: data.space.slug }) },
-    { label: 'Users & system accounts', href: href('/o/[org]/s/[space]/access', { org: data.org.slug, space: data.space.slug }) },
+    { label: 'Dockets', href: href('/a/[acct]/s/[space]', { acct: data.org.slug, space: data.space.slug }) },
+    { label: 'Users & system accounts', href: href('/a/[acct]/s/[space]/access', { acct: data.org.slug, space: data.space.slug }) },
     // Storage and AI per space (tenancy v2 §5), for whoever may change settings here.
-    ...(data.onSpace.settings ? [{ label: 'Settings', href: href('/o/[org]/s/[space]/settings', { org: data.org.slug, space: data.space.slug }) }] : []),
+    ...(data.onSpace.settings ? [{ label: 'Settings', href: href('/a/[acct]/s/[space]/settings', { acct: data.org.slug, space: data.space.slug }) }] : []),
   ])
   // New docket is a page of its own, in whichever app draws it.
-  const onNew = $derived((page.route.id as string | null) === '/o/[org]/s/[space]/new')
+  const onNew = $derived((page.route.id as string | null) === '/a/[acct]/s/[space]/new')
 </script>
 
 {#if !onNew}
@@ -39,7 +39,7 @@
       {#if data.space.description}<p class="lede muted">{data.space.description}</p>{/if}
     </div>
     {#if data.onSpace.create}
-      <a class="button primary" href={href('/o/[org]/s/[space]/new', { org: data.org.slug, space: data.space.slug })} data-testid="space-new-docket">
+      <a class="button primary" href={href('/a/[acct]/s/[space]/new', { acct: data.org.slug, space: data.space.slug })} data-testid="space-new-docket">
         <Plus size={16} aria-hidden="true" /> New docket
       </a>
     {/if}

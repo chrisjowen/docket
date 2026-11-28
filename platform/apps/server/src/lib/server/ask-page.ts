@@ -10,8 +10,8 @@ import { authoriseAnywhere, type OrgAccess } from '$lib/server/request'
 import { inOrg } from '$lib/server/workspace'
 
 /**
- * The Ask page, in the casebook (`/o/{org}/ask`) or a docket's Chat tab
- * (`/o/{org}/w/{ws}/ask`), as `chats.overview` answers it: a member's
+ * The Ask page, in the casebook (`/a/{acct}/ask`) or a docket's Chat tab
+ * (`/a/{acct}/d/{docket}/ask`), as `chats.overview` answers it: a member's
  * questions to one or more of the org's workspaces, answered by the agent
  * over each docket's MCP tools (`chats.ask`, streamed) and saved as their
  * chats, and the direct search over the same workspaces. The workspaces
@@ -40,6 +40,7 @@ export async function askView(access: OrgAccess, userId: string, input: { docket
   const all = workspaces.map((workspace) => workspace.slug)
   const named = params.getAll('ws')
   const fromChat = chat ? workspaces.filter((workspace) => chat.workspaceIds.includes(workspace.id)).map((workspace) => workspace.slug) : []
+
   const selected = chosenWorkspaces(
     workspaces,
     askScope({ all, docket: docket?.slug, named, chat: fromChat, remembered: input.remembered }),

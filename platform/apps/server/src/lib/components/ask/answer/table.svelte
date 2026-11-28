@@ -34,7 +34,7 @@
           <th scope="row">
             {#if source}
               <a
-                href="{href('/o/[org]/w/[ws]/graph', { org: ctx.org, ws: source.workspace })}?focus={encodeURIComponent(source.id)}"
+                href="{href('/a/[acct]/d/[docket]/graph', { acct: ctx.org, docket: source.workspace })}?focus={encodeURIComponent(source.id)}"
                 style="--c: {ctx.colourOf(source.workspace, source.type)}"
                 data-testid="answer-record"
                 data-id={source.id}

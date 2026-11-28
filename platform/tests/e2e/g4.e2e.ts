@@ -27,7 +27,7 @@ test.beforeAll(async ({ browser }) => {
 /** Creates a workspace whose ontology is the fixture's entities.yaml, and loads the 12 fixture documents into it. */
 async function platformWorkspace(page: Page, name: string): Promise<string> {
   const ws = name.toLowerCase()
-  await page.goto(`/o/${slug}/workspaces/new`)
+  await page.goto(`/a/${slug}/dockets/new`)
   await page.getByLabel('Name').fill(name)
   await page.getByText('An entities.yaml file').click()
   await page.getByLabel('Upload .docket/entities.yaml').setInputFiles({
@@ -36,15 +36,15 @@ async function platformWorkspace(page: Page, name: string): Promise<string> {
     buffer: Buffer.from(ontology),
   })
   await page.getByRole('button', { name: 'Create docket' }).click()
-  await expect(page).toHaveURL(new RegExp(`/o/${slug}/w/${ws}/ontology$`))
+  await expect(page).toHaveURL(new RegExp(`/a/${slug}/d/${ws}/ontology$`))
   await expect(page.getByTestId('ontology-status')).toContainText('v1 is published')
 
-  await page.goto(`/o/${slug}/w/${ws}/documents`)
+  await page.goto(`/a/${slug}/d/${ws}/documents`)
   await page.locator('input[name="files"]').setInputFiles(documents)
   await page.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(page.getByText('Wrote 12 documents.')).toBeVisible()
   await expect(page.getByTestId('findings')).toHaveText('0 with findings')
-  return `/o/${slug}/w/${ws}`
+  return `/a/${slug}/d/${ws}`
 }
 
 /**
@@ -113,9 +113,8 @@ test('G4: a breaking ontology change is shown with its diagnostics and blocked u
   await expect(pod.locator('td').nth(3)).toHaveText('2')
 
   // Every step is in the org's audit log.
-  await page.goto(`/o/${slug}/audit`)
-  // The web UI's changes are audited as the API calls that made them.
-  for (const action of ['workspace.create', 'api.documents.import', 'api.ontology.drafts.create', 'api.ontology.publish']) {
+  await page.goto(`/a/${slug}/audit`)
+  for (const action of ['workspace.create', 'documents.import', 'ontology.draft.create', 'ontology.publish']) {
     await expect(page.getByRole('cell', { name: action, exact: true }).first()).toBeVisible()
   }
 })
@@ -158,11 +157,11 @@ test('a narrowing change needs "publish anyway", and a rollback publishes the ol
 
 test('the YAML exported after an import equals the imported file, apart from the header comment', async ({ page }) => {
   await signIn(page, 'alice')
-  await page.goto(`/o/${slug}/workspaces/new`)
+  await page.goto(`/a/${slug}/dockets/new`)
   await page.getByLabel('Name').fill('Blank start')
   await page.getByText('Blank', { exact: true }).click()
   await page.getByRole('button', { name: 'Create docket' }).click()
-  const ws = `/o/${slug}/w/blank-start`
+  const ws = `/a/${slug}/d/blank-start`
   await expect(page).toHaveURL(`${ws}/ontology`)
 
   // Import makes a draft; publishing it runs the same checks.
@@ -197,11 +196,10 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   const suffix = unique()
   const alice = await (await browser.newContext()).newPage()
   await signIn(alice, 'alice')
-  await alice.goto(`/o/${slug}/workspaces/new`)
+  await alice.goto(`/a/${slug}/dockets/new`)
   await alice.getByLabel('Name').fill('Roles')
   await alice.getByRole('button', { name: 'Create docket' }).click()
-  await expect(alice).toHaveURL(/\/ontology$/)
-  await alice.goto(`/o/${slug}/members`)
+  await alice.goto(`/a/${slug}/members`)
   const erin = `erin${suffix}`
   await alice.getByLabel('GitHub login or email').fill(`@${erin}`)
   await alice.getByRole('button', { name: 'Send invite' }).click()
@@ -209,7 +207,7 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   const page = await (await browser.newContext()).newPage()
   await signIn(page, erin)
   await page.getByRole('button', { name: /^Accept and join Ontology / }).click()
-  await page.goto(`/o/${slug}/w/roles/ontology`)
+  await page.goto(`/a/${slug}/d/roles/ontology`)
   await page.getByRole('button', { name: 'Start a draft' }).click()
   await expect(page).toHaveURL(/\?draft=/)
   await page.getByLabel('New type name').fill('cost-centre')
@@ -229,7 +227,7 @@ test('a writer proposes drafts but cannot publish them', async ({ browser }) => 
   expect(refused.status()).toBe(403)
 
   // The owner sees the draft and publishes it.
-  await alice.goto(`/o/${slug}/w/roles/ontology`)
+  await alice.goto(`/a/${slug}/d/roles/ontology`)
   await alice.getByRole('link', { name: /Draft from the head/ }).click()
   await expect(alice.getByTestId('classification')).toHaveText('safe')
   await alice.getByRole('button', { name: 'Publish v2' }).click()

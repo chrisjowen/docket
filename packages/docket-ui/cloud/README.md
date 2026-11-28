@@ -13,25 +13,25 @@ components, so a visitor cannot tell which drew a page.
 
 | Page | Here since | API operations |
 | --- | --- | --- |
-| A docket's Access tab (`/o/{account}/w/{docket}/access`) | B5 | `me.get`, `accounts.navigation`, `accounts.search` (⌘K), `dockets.get`, `dockets.summary`, `access.explain`, `access.who`, `grants.list`, `roles.list`, `grants.create`, `grants.replace`, `grants.delete` |
-| A docket's Overview (`…/w/{docket}/overview`) | B5 | `dockets.graph`, `activity.list` (its latest filings), `dockets.get` (its MCP address) |
-| A docket's Proposals (`…/w/{docket}/proposals`, `…/proposals/{id}`) | B5 | `proposals.list`, `proposals.decide` |
-| A docket's Documents (`…/w/{docket}/documents`, `…/documents/{path}`) | B5 | `documents.list`, `documents.get`, `documents.import`, `documents.retire` |
-| A docket's Record (`…/w/{docket}/graph`) | B5 | `dockets.graph`, `records.vocabulary`, `records.history`, `records.search`, `records.explain`, `records.write`, `records.link`, `records.evidence`, `dockets.rebuild` |
-| A docket's Schema and its history (`…/w/{docket}/ontology`, `…/ontology/history`) | B5 | `ontology.get`, `ontology.versions`, `ontology.export`, `ontology.drafts.create`, `ontology.drafts.update`, `ontology.drafts.delete`, `ontology.check`, `ontology.convert`, `ontology.score`, `ontology.publish`, `ontology.rollback`, `trust.people.update`, `trust.sources.register`, `trust.sources.unregister` |
-| A docket's Activity (`…/w/{docket}/activity`) | B5 | `activity.list` |
-| A docket's MCP tab (`…/w/{docket}/mcp`) | B5 | `dockets.credentials`, `dockets.tokens.create`, `dockets.tokens.revoke`, `dockets.connections.revoke` |
-| Users (`/o/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
-| Settings › Roles (`/o/{account}/settings/roles`) | B5 | `roles.list`, `roles.create`, `roles.update`, `roles.delete` |
+| A docket's Access tab (`/a/{account}/d/{docket}/access`) | B5 | `me.get`, `accounts.navigation`, `accounts.search` (⌘K), `dockets.get`, `dockets.summary`, `access.explain`, `access.who`, `grants.list`, `roles.list`, `grants.create`, `grants.replace`, `grants.delete` |
+| A docket's Overview (`…/d/{docket}/overview`) | B5 | `dockets.graph`, `activity.list` (its latest filings), `dockets.get` (its MCP address) |
+| A docket's Proposals (`…/d/{docket}/proposals`, `…/proposals/{id}`) | B5 | `proposals.list`, `proposals.decide` |
+| A docket's Documents (`…/d/{docket}/documents`, `…/documents/{path}`) | B5 | `documents.list`, `documents.get`, `documents.import`, `documents.retire` |
+| A docket's Record (`…/d/{docket}/graph`) | B5 | `dockets.graph`, `records.vocabulary`, `records.history`, `records.search`, `records.explain`, `records.write`, `records.link`, `records.evidence`, `dockets.rebuild` |
+| A docket's Schema and its history (`…/d/{docket}/ontology`, `…/ontology/history`) | B5 | `ontology.get`, `ontology.versions`, `ontology.export`, `ontology.drafts.create`, `ontology.drafts.update`, `ontology.drafts.delete`, `ontology.check`, `ontology.convert`, `ontology.score`, `ontology.publish`, `ontology.rollback`, `trust.people.update`, `trust.sources.register`, `trust.sources.unregister` |
+| A docket's Activity (`…/d/{docket}/activity`) | B5 | `activity.list` |
+| A docket's MCP tab (`…/d/{docket}/mcp`) | B5 | `dockets.credentials`, `dockets.tokens.create`, `dockets.tokens.revoke`, `dockets.connections.revoke` |
+| Users (`/a/{account}/members`) | B5 | `members.overview`, `invites.create`, `invites.revoke`, `grants.create`, `grants.replace`, `grants.delete`, `members.update`, `members.remove` |
+| Settings › Roles (`/a/{account}/settings/roles`) | B5 | `roles.list`, `roles.create`, `roles.update`, `roles.delete` |
 | Settings › System accounts (`…/settings/system-accounts`, `…/system-accounts/{id}`) | B5 | `system-accounts.overview`, `system-accounts.detail`, `system-accounts.create`, `system-accounts.update`, `system-accounts.delete`, `system-accounts.tokens.create`, `system-accounts.tokens.update`, `system-accounts.tokens.revoke`, the grants operations |
-| Your tokens & connections (`/o/{account}/tokens`) | B5 | `me.tokens.list`, `me.tokens.create`, `me.tokens.update`, `me.tokens.revoke`, `me.connections.list`, `me.connections.update`, `me.connections.revoke`, `dockets.list` |
-| The audit log (`/o/{account}/audit`) | B5 | `audit.overview` |
-| Templates (`/o/{account}/templates`) | B5 | `templates.overview`, `templates.create`, `templates.update`, `templates.delete` |
-| A space's Dockets and Users & system accounts (`/o/{account}/s/{space}`, `…/access`) | B5 | `spaces.get`, `spaces.overview`, `access.explain`, `access.who`, `grants.list`, `roles.list`, the grants operations, `invites.create` |
-| The casebook (`/o/{account}`) | B5 | `accounts.casebook` |
-| New space (`/o/{account}/spaces/new`) | B5 | `spaces.create` |
-| New docket (`/o/{account}/s/{space}/new`) | B5 | `dockets.new`, `dockets.create`, `docket-drafts.create` |
-| Ask and a docket's Chat tab (`/o/{account}/ask`, `…/w/{docket}/ask`) | B5 | `chats.overview`, `chats.ask` (streamed), `chats.delete` |
+| Your tokens & connections (`/a/{account}/tokens`) | B5 | `me.tokens.list`, `me.tokens.create`, `me.tokens.update`, `me.tokens.revoke`, `me.connections.list`, `me.connections.update`, `me.connections.revoke`, `dockets.list` |
+| The audit log (`/a/{account}/audit`) | B5 | `audit.overview` |
+| Templates (`/a/{account}/templates`) | B5 | `templates.overview`, `templates.create`, `templates.update`, `templates.delete` |
+| A space's Dockets and Users & system accounts (`/a/{account}/s/{space}`, `…/access`) | B5 | `spaces.get`, `spaces.overview`, `access.explain`, `access.who`, `grants.list`, `roles.list`, the grants operations, `invites.create` |
+| The casebook (`/a/{account}`) | B5 | `accounts.casebook` |
+| New space (`/a/{account}/spaces/new`) | B5 | `spaces.create` |
+| New docket (`/a/{account}/s/{space}/new`) | B5 | `dockets.new`, `dockets.create`, `docket-drafts.create` |
+| Ask and a docket's Chat tab (`/a/{account}/ask`, `…/d/{docket}/ask`) | B5 | `chats.overview`, `chats.ask` (streamed), `chats.delete` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the
@@ -102,7 +102,7 @@ reverse proxy does the same; with nginx, for example:
 
 ```nginx
 location /_ui/ { root /srv/docket-cloud-ui/site; }
-location ~ ^/o/[^/]+/w/[^/]+/access/?$ { root /srv/docket-cloud-ui/site; try_files /index.html =404; }
+location ~ ^/a/[^/]+/d/[^/]+/access/?$ { root /srv/docket-cloud-ui/site; try_files /index.html =404; }
 location / { proxy_pass http://docket:4390; proxy_set_header X-Forwarded-For $remote_addr; }
 ```
 

@@ -48,45 +48,45 @@
   let problem = $state<string | null>(null)
 
   const docketNos = $derived(new Map(dockets.map((docket) => [docket.slug, docket.docketNo])))
-  const graph = (ws: string) => href('/o/[org]/w/[ws]/graph', { org: org.slug, ws })
+  const graph = (ws: string) => href('/a/[acct]/d/[docket]/graph', { acct: org.slug, docket: ws })
   const focus = (id: string) => `focus=${encodeURIComponent(id)}`
 
   const pages = $derived.by((): Item[] => {
     const list: Item[] = [
-      { group: 'Pages', label: 'Casebook', meta: '', href: href('/o/[org]', { org: org.slug }), icon: FolderOpen },
+      { group: 'Pages', label: 'Home', meta: '', href: href('/a/[acct]', { acct: org.slug }), icon: FolderOpen },
       {
         group: 'Pages',
-        label: 'Ask',
+        label: 'Chat',
         meta: '/',
-        href: `${href('/o/[org]/ask', { org: org.slug })}${workspace ? `?ws=${encodeURIComponent(workspace.slug)}` : ''}`,
+        href: `${href('/a/[acct]/ask', { acct: org.slug })}${workspace ? `?ws=${encodeURIComponent(workspace.slug)}` : ''}`,
         icon: MessageSquareText,
       },
     ]
     if (workspace) {
       const ws = workspace.slug
       list.push(
-        { group: 'Pages', label: `${workspace.name} overview`, meta: docketNos.get(ws) ?? '', href: href('/o/[org]/w/[ws]/overview', { org: org.slug, ws }) },
+        { group: 'Pages', label: `${workspace.name} overview`, meta: docketNos.get(ws) ?? '', href: href('/a/[acct]/d/[docket]/overview', { acct: org.slug, docket: ws }) },
         { group: 'Pages', label: 'Record · network', meta: '', href: graph(ws) },
         { group: 'Pages', label: 'Record · facts', meta: '', href: `${graph(ws)}?view=facts` },
         { group: 'Pages', label: 'Record · docket sheet', meta: '', href: `${graph(ws)}?view=timeline` },
         { group: 'Pages', label: 'Record · exhibits', meta: '', href: `${graph(ws)}?view=evidence` },
-        { group: 'Pages', label: `Chat · ${workspace.name} only`, meta: '', href: href('/o/[org]/w/[ws]/ask', { org: org.slug, ws }), icon: MessageSquareText },
-        { group: 'Pages', label: 'Documents', meta: '', href: href('/o/[org]/w/[ws]/documents', { org: org.slug, ws }) },
-        { group: 'Pages', label: 'Schema', meta: '', href: href('/o/[org]/w/[ws]/ontology', { org: org.slug, ws }) },
-        { group: 'Pages', label: 'Activity', meta: '', href: href('/o/[org]/w/[ws]/activity', { org: org.slug, ws }) },
-        { group: 'Pages', label: 'Docket settings', meta: '', href: resolve('/o/[org]/w/[ws]/settings', { org: org.slug, ws }) },
+        { group: 'Pages', label: `Chat · ${workspace.name} only`, meta: '', href: href('/a/[acct]/d/[docket]/ask', { acct: org.slug, docket: ws }), icon: MessageSquareText },
+        { group: 'Pages', label: 'Documents', meta: '', href: href('/a/[acct]/d/[docket]/documents', { acct: org.slug, docket: ws }) },
+        { group: 'Pages', label: 'Schema', meta: '', href: href('/a/[acct]/d/[docket]/ontology', { acct: org.slug, docket: ws }) },
+        { group: 'Pages', label: 'Activity', meta: '', href: href('/a/[acct]/d/[docket]/activity', { acct: org.slug, docket: ws }) },
+        { group: 'Pages', label: 'Docket settings', meta: '', href: resolve('/a/[acct]/d/[docket]/settings', { acct: org.slug, docket: ws }) },
       )
     }
     list.push(
-      { group: 'Pages', label: 'Users', meta: '', href: href('/o/[org]/members', { org: org.slug }) },
-      { group: 'Pages', label: 'Your tokens & connections', meta: '', href: href('/o/[org]/tokens', { org: org.slug }) },
-      { group: 'Pages', label: 'Audit log', meta: '', href: href('/o/[org]/audit', { org: org.slug }) },
+      { group: 'Pages', label: 'Users', meta: '', href: href('/a/[acct]/members', { acct: org.slug }) },
+      { group: 'Pages', label: 'Your tokens & connections', meta: '', href: href('/a/[acct]/tokens', { acct: org.slug }) },
+      { group: 'Pages', label: 'Audit log', meta: '', href: href('/a/[acct]/audit', { acct: org.slug }) },
     )
-    if (canAdminister) list.push({ group: 'Pages', label: 'Casebook settings', meta: '', href: resolve('/o/[org]/settings', { org: org.slug }) })
-    if (canManageAccess) list.push({ group: 'Pages', label: 'System accounts', meta: '', href: href('/o/[org]/settings/system-accounts', { org: org.slug }) })
+    if (canAdminister) list.push({ group: 'Pages', label: 'Account settings', meta: '', href: resolve('/a/[acct]/settings', { acct: org.slug }) })
+    if (canManageAccess) list.push({ group: 'Pages', label: 'System accounts', meta: '', href: href('/a/[acct]/settings/system-accounts', { acct: org.slug }) })
     for (const docket of dockets) {
       if (docket.slug !== workspace?.slug) {
-        list.push({ group: 'Dockets', label: docket.name, meta: docket.docketNo, href: href('/o/[org]/w/[ws]/overview', { org: org.slug, ws: docket.slug }), icon: FolderOpen })
+        list.push({ group: 'Dockets', label: docket.name, meta: docket.docketNo, href: href('/a/[acct]/d/[docket]/overview', { acct: org.slug, docket: docket.slug }), icon: FolderOpen })
       }
     }
     return list
@@ -129,12 +129,12 @@
         })
       }
     }
-    const ask = href('/o/[org]/ask', { org: org.slug })
+    const ask = href('/a/[acct]/ask', { acct: org.slug })
     const scope = workspace ? `&ws=${encodeURIComponent(workspace.slug)}` : ''
     listed.push(
-      { group: 'Ask', label: `Search everything for “${wanted}”`, meta: 'no AI', href: `${ask}?mode=search&q=${encodeURIComponent(wanted)}${scope}`, icon: Search },
+      { group: 'Chat', label: `Search everything for “${wanted}”`, meta: 'no AI', href: `${ask}?mode=search&q=${encodeURIComponent(wanted)}${scope}`, icon: Search },
       {
-        group: 'Ask',
+        group: 'Chat',
         label: `Ask: “${wanted}”`,
         meta: '↵',
         run: async () => {
@@ -239,7 +239,7 @@
           aria-controls="cmdk-list"
           aria-activedescendant={items.length ? `cmdk-${index}` : undefined}
           aria-autocomplete="list"
-          placeholder={workspace ? `Search ${workspace.name}, or jump to…` : 'Search the casebook, or jump to…'}
+          placeholder={workspace ? `Search ${workspace.name}, or jump to…` : 'Search the account, or jump to…'}
           autocomplete="off"
           spellcheck="false"
         />

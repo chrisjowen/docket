@@ -2,7 +2,7 @@
 import {
   ACCOUNT,
   GENERAL_SPACE_ID,
-  LIMITS,
+  accountLimits,
   grantRoleLabel,
   listGrants,
   listMembers,
@@ -56,7 +56,7 @@ export async function membersOverview(access: OrgAccess, me: string | null) {
   const managesAnywhere = access.canAnywhere('access')
   const managesAccount = access.can('access')
   const names = await placeNames(access.org.id)
-  const { members, invites, grants, roles, managed } = await getRuntime().router.withPlatform(async (tx) => {
+  const { members, invites, grants, roles, managed, limits } = await getRuntime().router.withPlatform(async (tx) => {
     const members = await listMembers(tx, access.org.id)
     return {
       members,
@@ -64,6 +64,7 @@ export async function membersOverview(access: OrgAccess, me: string | null) {
       grants: await listGrants(tx, access.org.id),
       roles: await accountRoles(tx, access.org.id, members),
       managed: new Set((await listSystemAccounts(tx, access.org.id)).filter((account) => account.managed).map((account) => account.id)),
+      limits: await accountLimits(tx, access.org.id),
     }
   })
   const iso = (date: Date | null) => (date ? date.toISOString() : null)
@@ -77,7 +78,7 @@ export async function membersOverview(access: OrgAccess, me: string | null) {
     manage: managesAnywhere,
     manageAccount: managesAccount,
     isOwner: access.owner,
-    limit: LIMITS.membersPerOrg,
+    limit: limits.maxMembers,
     seats: members.filter((member) => !managed.has(member.id)).length + invites.length,
     systemAccounts: members.filter((member) => member.kind === 'service' && !managed.has(member.id)).length,
     roles: roleList,
@@ -111,6 +112,8 @@ export async function membersOverview(access: OrgAccess, me: string | null) {
       place: placeLabel(invite.place, names, access.org.name),
       guest: invite.guest,
       invitedByLogin: invite.invitedByLogin,
+      emailed: invite.emailedAt !== null,
+      emailedTo: invite.emailedTo,
       createdAt: iso(invite.createdAt),
       expiresAt: iso(invite.expiresAt),
     })),

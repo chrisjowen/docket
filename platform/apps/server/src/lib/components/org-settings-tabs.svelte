@@ -16,11 +16,11 @@
 
 <nav class="subtabs" aria-label="Settings">
   {#if data.owner}
-    <a href={resolve('/o/[org]/settings', { org })} aria-current={active === 'ai' ? 'page' : undefined}>AI</a>
+    <a href={resolve('/a/[acct]/settings', { acct: org })} aria-current={active === 'ai' ? 'page' : undefined}>AI</a>
   {/if}
-  <a href={href('/o/[org]/settings/roles', { org })} aria-current={active === 'roles' ? 'page' : undefined}>Roles</a>
+  <a href={href('/a/[acct]/settings/roles', { acct: org })} aria-current={active === 'roles' ? 'page' : undefined}>Roles</a>
   {#if data.owner || data.managesSystemAccounts}
-    <a href={href('/o/[org]/settings/system-accounts', { org })} aria-current={active === 'system-accounts' ? 'page' : undefined}>System accounts</a>
+    <a href={href('/a/[acct]/settings/system-accounts', { acct: org })} aria-current={active === 'system-accounts' ? 'page' : undefined}>System accounts</a>
   {/if}
 </nav>
 

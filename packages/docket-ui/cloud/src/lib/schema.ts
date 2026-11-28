@@ -69,7 +69,7 @@ const json = (data: FormData, name: string): unknown => {
 
 /** The Schema tab's forms: start or import a draft, save, rebase, discard and publish it. */
 export function schemaActions(docket: () => Docket): Record<string, PageAction> {
-  const here = () => `/o/${docket().acct}/w/${docket().docket}/ontology`
+  const here = () => `/a/${docket().acct}/d/${docket().docket}/ontology`
   const guarded =
     (action: PageAction): PageAction =>
     async (data, at) => {
@@ -136,7 +136,7 @@ export function historyActions(docket: () => Docket): Record<string, PageAction>
     },
     draft: async (data) => {
       const { id } = await call(fetch, 'ontology.drafts.create', { params: docket(), body: { from: `v${text(data, 'from')}` } })
-      return redirectTo(`/o/${docket().acct}/w/${docket().docket}/ontology?draft=${id}`)
+      return redirectTo(`/a/${docket().acct}/d/${docket().docket}/ontology?draft=${id}`)
     },
   }
 }

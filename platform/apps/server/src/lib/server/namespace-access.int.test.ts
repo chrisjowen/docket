@@ -12,12 +12,12 @@ import type { Runtime } from './runtime'
 
 let runtime: Runtime
 vi.mock('$lib/server/runtime', () => ({ getRuntime: () => runtime }))
-const { load: orgLayout } = await import('../../routes/o/[org]/+layout.server')
+const { load: orgLayout } = await import('../../routes/a/[acct]/+layout.server')
 // The casebook the web UI draws (accounts.casebook) answers from casebookOf, as the page's load did.
 const { casebookOf } = await import('./casebook')
 const { orgAccess } = await import('./request')
-const { load: docketLayout } = await import('../../routes/o/[org]/w/[ws]/+layout.server')
-const { GET: proposalsApi } = await import('../../routes/api/o/[org]/w/[ws]/proposals/+server')
+const { load: docketLayout } = await import('../../routes/a/[acct]/d/[docket]/+layout.server')
+const { GET: proposalsApi } = await import('../../routes/api/o/[acct]/w/[docket]/proposals/+server')
 const { inWorkspace } = await import('./workspace')
 const { orgWorkspaces } = await import('./ask-runtime')
 
@@ -46,10 +46,10 @@ describe.skipIf(!TEST_PG_URL)('namespace access in the web app', () => {
     )
 
   function event(name: string, ws?: string): RequestEvent {
-    const path = ws ? `/o/${slug}/w/${ws}` : `/o/${slug}`
+    const path = ws ? `/a/${slug}/d/${ws}` : `/a/${slug}`
     const url = new URL(`https://docket.example${path}`)
     return {
-      params: { org: slug, ...(ws ? { ws } : {}) },
+      params: { acct: slug, ...(ws ? { docket: ws } : {}) },
       locals: { user: { ...users[name]!, name: null, avatarUrl: null, emails: [], allowlisted: false }, startedAt: performance.now(), requestId: randomUUID() },
       url,
       request: new Request(url),

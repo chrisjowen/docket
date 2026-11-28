@@ -43,8 +43,8 @@ const statusOf = (url: URL) => {
 }
 
 /** One load of the tab: `id` is the proposal shown in full (the first listed when null). */
-export async function loadQueue(fetcher: typeof fetch, params: { org: string; ws: string }, url: URL, here: { write: boolean; decide: boolean }, id: string | null) {
-  const listed = await call(fetcher, 'proposals.list', { params: { acct: params.org, docket: params.ws }, query: { status: statusOf(url), id: id ?? undefined } })
+export async function loadQueue(fetcher: typeof fetch, params: { acct: string; docket: string }, url: URL, here: { write: boolean; decide: boolean }, id: string | null) {
+  const listed = await call(fetcher, 'proposals.list', { params: { acct: params.acct, docket: params.docket }, query: { status: statusOf(url), id: id ?? undefined } })
   return queueOf(listed, here)
 }
 

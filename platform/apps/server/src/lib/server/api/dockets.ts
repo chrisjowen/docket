@@ -88,7 +88,7 @@ export function activityEvent(entry: IngestEvent, display: (actor: string, label
 
 export const DOCKET_HANDLERS: Record<string, Handler> = {
   'dockets.graph': async (call) => ({
-    body: await inDocket(call, ({ acct, workspace, ctx }) => workspaceGraph(ctx, workspace, { root: `/o/${acct.org.slug}/w/${workspace.slug}` })),
+    body: await inDocket(call, ({ acct, workspace, ctx }) => workspaceGraph(ctx, workspace, { root: `/a/${acct.org.slug}/d/${workspace.slug}` })),
   }),
 
   'activity.list': async (call) => {
