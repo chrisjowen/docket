@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { env } from '$env/dynamic/private'
 import { API_VERSION, ERROR_STATUS, matchOperation, type ApiErrorCode, type Operation } from '@docket/api'
 import { CapError, ProviderKeyError, SettingsError } from '@docket/platform-ai'
 import { ApiTokenError, ConnectionError, TokenRevocationError } from '@docket/platform-auth'
@@ -29,7 +30,10 @@ import { HANDLERS, recordCall, type ApiCall } from './handlers'
  * refused credentials are limited per address like MCP's.
  */
 
-/** Calls a minute per caller: a person's session, or one token or connection. */
+/**
+ * Calls a minute per caller: a person's session, or one token or connection. `DOCKET_API_PER_MINUTE` overrides it
+ * for local test runs, whose few people load every page through the API back to back.
+ */
 export const CALLS_PER_MINUTE = 240
 
 const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
@@ -213,7 +217,7 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
     }
     // A read-only token or connection reads, and nothing else (tenancy v2 §3.4).
     if (caller.credential && readsOnly(caller.credential) && !operation.readOnly) throw new ApiFailure('read_only', 'This token or connection is read-only.')
-    const decision = await runtime.limiter.check([{ scope: caller.credential ? 'token' : 'person', key: `api:${caller.credential?.tokenId ?? caller.user.id}`, rule: perMinute(CALLS_PER_MINUTE) }])
+    const decision = await runtime.limiter.check([{ scope: caller.credential ? 'token' : 'person', key: `api:${caller.credential?.tokenId ?? caller.user.id}`, rule: perMinute(env.DOCKET_API_PER_MINUTE ? Number(env.DOCKET_API_PER_MINUTE) : CALLS_PER_MINUTE) }])
     if (!decision.allowed) throw new ApiFailure('rate_limited', rateLimitMessage(decision), undefined, { 'retry-after': String(decision.retryAfterSeconds) })
 
     call.params = parsed('path', operation.params, found.params) as Record<string, string>

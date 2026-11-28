@@ -20,6 +20,8 @@
 //                        that accepts form posts on both loopback hosts (apps/server/svelte.config.js)
 //   E2E_SIGNIN_PER_MINUTE sign-in requests a minute per address (default 1000: the suite signs in often)
 //   E2E_OAUTH_PER_MINUTE requests to each OAuth endpoint's limit a minute (default 1000, for the same reason)
+//   E2E_API_PER_MINUTE   /api/v1 calls a minute per person or token (default 5000: every page loads through
+//                        the API, and the suite's few users click through many pages back to back)
 //   DOCKET_TEST_NEO4J_URL, DOCKET_TEST_NEO4J_PASSWORD, DOCKET_TEST_QDRANT_URL, DOCKET_TEST_QDRANT_API_KEY
 //                        with all four, the worker runs too (repo sync needs it), projecting every org into
 //                        that one Neo4j (scoped per workspace; the cluster gives each org its own pod)
@@ -152,6 +154,7 @@ const child = spawn(process.execPath, [join(root, 'apps/server/server.js')], {
     DOCKET_BETA_ORG_LIMIT: process.env.E2E_ORG_LIMIT ?? '100',
     DOCKET_SIGNIN_PER_MINUTE: process.env.E2E_SIGNIN_PER_MINUTE ?? '1000',
     DOCKET_OAUTH_PER_MINUTE: process.env.E2E_OAUTH_PER_MINUTE ?? '1000',
+    DOCKET_API_PER_MINUTE: process.env.E2E_API_PER_MINUTE ?? '5000',
     DOCKET_OAUTH_TOKEN_PER_MINUTE: process.env.E2E_OAUTH_PER_MINUTE ?? '1000',
     DOCKET_OAUTH_TOKEN_ADDRESS_PER_MINUTE: process.env.E2E_OAUTH_PER_MINUTE ?? '1000',
     DOCKET_OAUTH_REGISTER_PER_MINUTE: process.env.E2E_OAUTH_PER_MINUTE ?? '1000',
