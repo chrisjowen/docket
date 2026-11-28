@@ -2,6 +2,8 @@
 import { CAPABILITIES, type Capability, type ResponseBody } from '@docket/api'
 import { summarise } from '@docket/platform-tenancy/roles'
 
+import type { CloudGraph } from '$platform/graph/types'
+
 /**
  * The API's answers (`@docket/api`, snake_case on the wire) as the server's
  * components take them: the app shell, the docket's frame and the access
@@ -113,3 +115,6 @@ export function adjustment(role: { caps: readonly string[] }, ticked: readonly s
     remove: CAPABILITIES.filter((cap) => role.caps.includes(cap) && !ticked.includes(cap)),
   }
 }
+
+/** A docket's graph (`dockets.graph`), as the pages that draw it read it: the API describes its records loosely. */
+export const asGraph = (graph: ResponseBody<'dockets.graph'>) => graph as unknown as CloudGraph

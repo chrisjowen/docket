@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
+  import { href } from '$platform/href'
   import { ArrowRight, Check, Copy, MessageSquareText, Network } from '@lucide/svelte'
 
-  import { ACTION_LABELS, CHANNEL_LABELS, FILING_KINDS } from '$lib/activity'
-  import { weightClass } from '$lib/docket'
-  import { slotColour } from '$lib/graph/model'
-  import { bandOf } from '$lib/trust/bands'
-  import { countUp } from '$lib/motion'
+  import { ACTION_LABELS, CHANNEL_LABELS, FILING_KINDS } from '$platform/activity'
+  import { weightClass } from '$platform/docket'
+  import { slotColour } from '$platform/graph/model'
+  import { bandOf } from '$platform/trust/bands'
+  import { countUp } from '$platform/motion'
 
   let { data } = $props()
   const ws = $derived({ org: data.org.slug, ws: data.workspace.slug })
@@ -46,8 +46,8 @@
     </p>
   </div>
   <div class="actions">
-    <a class="button" href={resolve('/o/[org]/w/[ws]/graph', ws)}><Network size={16} aria-hidden="true" /> Open the record</a>
-    <a class="button primary" href="{resolve('/o/[org]/ask', { org: data.org.slug })}?ws={encodeURIComponent(data.workspace.slug)}"
+    <a class="button" href={href('/o/[org]/w/[ws]/graph', ws)}><Network size={16} aria-hidden="true" /> Open the record</a>
+    <a class="button primary" href="{href('/o/[org]/ask', { org: data.org.slug })}?ws={encodeURIComponent(data.workspace.slug)}"
       ><MessageSquareText size={16} aria-hidden="true" /> Ask the record</a
     >
   </div>
@@ -88,13 +88,13 @@
       {:else}
         <p class="muted">Nothing on the record yet. File documents, connect a repo or remember something over MCP.</p>
       {/if}
-      <a class="more" href={resolve('/o/[org]/w/[ws]/graph', ws)}>Open the record <ArrowRight size={14} aria-hidden="true" /></a>
+      <a class="more" href={href('/o/[org]/w/[ws]/graph', ws)}>Open the record <ArrowRight size={14} aria-hidden="true" /></a>
     </section>
 
     <section class="card" style="--i: 2" aria-labelledby="filings-title">
       <div class="card-head">
         <h2 id="filings-title">Latest <em>filings</em></h2>
-        <a class="more inline" href={resolve('/o/[org]/w/[ws]/activity', ws)}>Activity <ArrowRight size={14} aria-hidden="true" /></a>
+        <a class="more inline" href={href('/o/[org]/w/[ws]/activity', ws)}>Activity <ArrowRight size={14} aria-hidden="true" /></a>
       </div>
       {#if data.filings.length}
         <table class="sheet">
@@ -110,7 +110,7 @@
                   {#if filing.records.length}
                     <span class="muted">re</span>
                     {#each filing.records as record, index (record.id)}{#if index},
-                      {/if}<a href="{resolve('/o/[org]/w/[ws]/graph', ws)}#{encodeURIComponent(record.id)}">{record.title}</a>{/each}
+                      {/if}<a href="{href('/o/[org]/w/[ws]/graph', ws)}#{encodeURIComponent(record.id)}">{record.title}</a>{/each}
                   {:else if filing.documents}
                     <span class="muted">({filing.documents} {filing.documents === 1 ? 'document' : 'documents'})</span>
                   {/if}
@@ -136,7 +136,7 @@
         <ul class="rows findings" data-testid="needs-corroboration">
           {#each data.corroborate as finding (finding.no)}
             <li>
-              <a class="record" href="{resolve('/o/[org]/w/[ws]/graph', ws)}?view=facts&open={finding.no}"><span class="docket-no">{finding.no}</span> {finding.headline}</a>
+              <a class="record" href="{href('/o/[org]/w/[ws]/graph', ws)}?view=facts&open={finding.no}"><span class="docket-no">{finding.no}</span> {finding.headline}</a>
               {#if finding.confidence !== null}
                 <span class="weight {finding.unevidenced ? 'low' : weightClass(finding.confidence, data.bands)}" title="Weight of evidence">
                   <span class="bar"><i style="width: {percent(finding.confidence)}%"></i></span>{percent(finding.confidence)}%
@@ -151,7 +151,7 @@
             </li>
           {/each}
         </ul>
-        <a class="more" href="{resolve('/o/[org]/w/[ws]/graph', ws)}?view=facts&flag=weak">All needing corroboration <ArrowRight size={14} aria-hidden="true" /></a>
+        <a class="more" href="{href('/o/[org]/w/[ws]/graph', ws)}?view=facts&flag=weak">All needing corroboration <ArrowRight size={14} aria-hidden="true" /></a>
       {:else}
         <p class="muted"><Check size={14} aria-hidden="true" /> Every finding carries at least half its weight in evidence.</p>
       {/if}
@@ -160,7 +160,7 @@
     <section class="card" style="--i: 3" aria-labelledby="status-title">
       <div class="card-head">
         <h2 id="status-title">Filing <em>status</em></h2>
-        <a class="more inline" href={resolve('/o/[org]/w/[ws]/settings/sync', ws)}>Sync <ArrowRight size={14} aria-hidden="true" /></a>
+        <a class="more inline" href={href('/o/[org]/w/[ws]/settings/sync', ws)}>Sync <ArrowRight size={14} aria-hidden="true" /></a>
       </div>
       <ul class="stores">
         <li>
@@ -187,7 +187,7 @@
         </button>
       </div>
       <pre class="code-block"><code><span class="k">claude</span> mcp add --transport http docket {data.endpoint}</code></pre>
-      <a class="more" href={resolve('/o/[org]/w/[ws]/mcp', ws)}>Tokens and clients <ArrowRight size={14} aria-hidden="true" /></a>
+      <a class="more" href={href('/o/[org]/w/[ws]/mcp', ws)}>Tokens and clients <ArrowRight size={14} aria-hidden="true" /></a>
     </section>
   </div>
 </div>

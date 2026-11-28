@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { audit, listAudit, type Outcome } from '@docket/platform-audit'
+import { audit, listAudit } from '@docket/platform-audit'
 import {
   issueApiToken,
   listApiTokens,
@@ -23,7 +23,6 @@ import {
   updateSpace,
   updateWorkspace,
   WorkspaceError,
-  type StoreContext,
 } from '@docket/platform-canonical-store'
 import { dropRoutes } from '@docket/platform-github'
 import { rateLimitMessage, tokenCreateLimits } from '@docket/platform-limits'
@@ -65,18 +64,18 @@ import {
   type Grantee,
   type GrantView,
   type Place,
-  type Tx,
 } from '@docket/platform-tenancy'
 
 import { placeNames, type PlaceNames } from '../grants'
 import { accountRoles } from '../members'
 import { becauseLabel, placeAccess } from '../place-access'
 import { isPlatformAdmin } from '../request'
-import { getRuntime } from '../runtime'
 import { accountShell, commandSearch, docketFacts } from '../shell'
 import { mayChangeAccount, mayManageSystemAccounts } from '../system-accounts'
 import { actorNames, inOrg } from '../workspace'
-import { accountCaller, ApiFailure, readsOnly, type AccountCaller, type Caller } from './caller'
+import { accountCaller, ApiFailure, readsOnly, type AccountCaller } from './caller'
+import { account, auditFields, inPlatform, inTenant, platform, reading, recordCall, refuse, runtime, str, type Answer, type ApiCall, type Handler } from './context'
+import { DOCKET_HANDLERS } from './dockets'
 import {
   accountView,
   connectionView,
@@ -93,6 +92,8 @@ import {
   tokenView,
 } from './views'
 
+export { recordCall, type ApiCall, type CallMeta } from './context'
+
 /**
  * What each `/api/v1` operation does (tenancy v2 §3.5), whatever carried the
  * call: the API route, or an `admin_*` tool at an account's MCP address. Each
@@ -101,103 +102,6 @@ import {
  * credential reaches - and records one audit event in the account's log, in
  * the transaction that made its change.
  */
-
-export interface CallMeta {
-  requestId: string
-  ip: string | null
-  userAgent: string | null
-  startedAt: number
-  /** The session's CSRF token, for `me.get`. */
-  csrf: string | null
-}
-
-export interface ApiCall {
-  caller: Caller
-  meta: CallMeta
-  params: Record<string, string>
-  query: Record<string, unknown>
-  body: Record<string, unknown>
-  /** What the call's audit event says: set as the handler finds out; `written` once it is in the log. */
-  audit: { orgId: string | null; workspaceId?: string; target: string[]; args?: unknown; written: boolean }
-  /** The action it is audited as: `api.<operation id>`, or `mcp.tools/call <tool>`. */
-  action: string
-}
-
-export interface Answer {
-  status?: number
-  body: unknown
-}
-
-export type Handler = (call: ApiCall) => Promise<Answer>
-
-const runtime = () => getRuntime()
-
-/** The account the call names, once: its audit event goes to that account's log. */
-async function account(call: ApiCall, slug = call.params.acct ?? ''): Promise<AccountCaller> {
-  const found = await accountCaller(call.caller, slug)
-  call.audit.orgId = found.org.id
-  return found
-}
-
-function auditFields(call: ApiCall, outcome: Outcome) {
-  return {
-    orgId: call.audit.orgId,
-    ...(call.audit.workspaceId ? { workspaceId: call.audit.workspaceId } : {}),
-    actor: call.caller.actor as `user:${string}`,
-    ip: call.meta.ip,
-    userAgent: call.meta.userAgent,
-    action: call.action,
-    target: call.audit.target,
-    ...(call.audit.args !== undefined ? { args: call.audit.args } : {}),
-    outcome,
-    latencyMs: performance.now() - call.meta.startedAt,
-    requestId: call.meta.requestId,
-  }
-}
-
-/** Records the call's audit event on its own: a read, or a refusal after the change rolled back. */
-export async function recordCall(call: ApiCall, outcome: Outcome): Promise<void> {
-  if (call.audit.written) return
-  const write = (tx: Tx) => audit(tx, auditFields(call, outcome))
-  if (call.audit.orgId) await runtime().router.withTenant(call.audit.orgId, write)
-  else await runtime().router.withPlatform(write)
-  call.audit.written = true
-}
-
-/** A change to the platform's records, with its audit event in the account's log in the same transaction (§10). */
-async function inPlatform<T>(call: ApiCall, acct: AccountCaller, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  const { router } = runtime()
-  const value = await router.withPlatform(async (tx) => {
-    const done = await fn(tx)
-    await router.enterTenant(tx, acct.org.id)
-    await audit(tx, auditFields(call, 'ok'))
-    return done
-  })
-  call.audit.written = true
-  return value
-}
-
-/** A change to the account's own schema, with its audit event in the same transaction. */
-async function inTenant<T>(call: ApiCall, acct: AccountCaller, fn: (ctx: StoreContext) => Promise<T>): Promise<T> {
-  const { router, keyring } = runtime()
-  const keys = await keyring.forOrg(acct.org.id)
-  const value = await router.withTenant(acct.org.id, async (tx) => {
-    const done = await fn({ tx, keys })
-    await audit(tx, auditFields(call, 'ok'))
-    return done
-  })
-  call.audit.written = true
-  return value
-}
-
-const reading = <T>(acct: AccountCaller, fn: (tx: Tx) => Promise<T>) => runtime().router.withTenant(acct.org.id, fn)
-const platform = <T>(fn: (tx: Tx) => Promise<T>) => runtime().router.withPlatform(fn)
-
-function refuse(message = 'You do not have access to that.'): never {
-  throw new ApiFailure('forbidden', message)
-}
-
-const str = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 /** A member a request names, by login (a person's or a system account's name) or id; `everyone` for everyone. */
 async function granteeFrom(acct: AccountCaller, ref: string): Promise<{ who: Grantee; kind: 'human' | 'service' | 'everyone'; login: string }> {
@@ -1037,6 +941,9 @@ export const HANDLERS: Record<string, Handler> = {
       },
     }
   },
+
+  // --- Inside a docket (dockets.ts) ---------------------------------------------
+  ...DOCKET_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

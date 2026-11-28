@@ -3,6 +3,8 @@
   import { resolve } from '$app/paths'
   import { Lock, Plus } from '@lucide/svelte'
 
+  import { href } from '$lib/href'
+
   let { data } = $props()
   /** Docket numbers run across the account, as the sidebar shows them. */
   const numbers = $derived(new Map(data.dockets.map((docket) => [docket.slug, docket.docketNo])))
@@ -23,7 +25,7 @@
       <li class="card docket" data-docket={docket.slug}>
         <span class="mono no muted">{numbers.get(docket.slug) ?? ''}</span>
         {#if docket.open}
-          <a class="name" href={resolve('/o/[org]/w/[ws]/overview', { org: data.org.slug, ws: docket.slug })}>{docket.name}</a>
+          <a class="name" href={href('/o/[org]/w/[ws]/overview', { org: data.org.slug, ws: docket.slug })}>{docket.name}</a>
           <p class="meta">
             {#if docket.standing === 'active'}<span class="status"><i></i>Active</span>{:else}<span class="status warn"><i></i>Dormant</span>{/if}
             <span class="mono">{docket.documents} {docket.documents === 1 ? 'document' : 'documents'}</span>

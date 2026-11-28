@@ -27,6 +27,10 @@ import {
   Usage,
   type ApiErrorCode,
 } from './schemas.js'
+import { acct, AUTH_ERRORS, caps, CREDENTIALS, name, op, SESSION, withAcct, type Credential } from './define.js'
+import { DOCKET_OPERATIONS } from './dockets.js'
+
+export { CREDENTIALS, type Credential }
 
 /**
  * Every `/api/v1` operation (tenancy v2 §3.5; open-source plan §1): the one
@@ -46,7 +50,7 @@ import {
  * Every `/api/v1` answer carries it (`X-Docket-Api-Version`), as does the OpenAPI document; a client built for
  * another major, or a newer minor, says so rather than call what is not there.
  */
-export const API_VERSION = '1.1'
+export const API_VERSION = '1.2'
 
 /** Whether a client built for API `wanted` can use a server answering `served`: the same major, and no newer minor. */
 export function compatible(wanted: string, served: string): boolean {
@@ -55,11 +59,6 @@ export function compatible(wanted: string, served: string): boolean {
   return wantMajor === haveMajor && (wantMinor ?? 0) <= (haveMinor ?? 0)
 }
 
-/** How a call may authenticate: a browser session cookie, an API token, or an OAuth access token from a named connection. */
-export type Credential = 'session' | 'token' | 'oauth'
-export const CREDENTIALS: readonly Credential[] = ['session', 'token', 'oauth']
-const ANY: readonly Credential[] = CREDENTIALS
-const SESSION: readonly Credential[] = ['session']
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -97,27 +96,11 @@ export interface Operation {
   mcpTool?: string
 }
 
-const AUTH_ERRORS = ['unauthenticated', 'invalid_token', 'rate_limited', 'server_error'] as const satisfies readonly ApiErrorCode[]
-const READ_ERRORS = [...AUTH_ERRORS, 'not_found'] as const
-const WRITE_ERRORS = [...READ_ERRORS, 'invalid_request', 'csrf', 'forbidden', 'read_only', 'conflict'] as const
-
-const acct = z.object({ acct: SLUG })
-const withAcct = <T extends z.ZodRawShape>(shape: T) => acct.extend(shape)
-const name = z.string().trim().min(1).max(80)
-const caps = z.array(Capability).max(12)
 const tokenInput = {
   name: z.string().max(80).optional().describe('What it is for: "CI", "laptop"'),
   days: z.number().int().min(1).max(365).optional().describe('Days until it expires: at most 90 for a personal token, 365 for a system account'),
   read_only: z.boolean().optional(),
   dockets: z.array(SLUG).min(1).max(100).nullable().optional().describe('The dockets it reaches, by slug; null or omitted: every docket its owner reaches'),
-}
-
-type Definition = Omit<Operation, 'readOnly' | 'errors' | 'auth'> & { auth?: readonly Credential[]; errors?: readonly ApiErrorCode[] }
-
-/** An operation: GETs are read-only and answer the read errors; anything else may also be refused or invalid. */
-function op<const D extends Definition>(definition: D): D & Pick<Operation, 'readOnly' | 'errors' | 'auth'> {
-  const readOnly = definition.method === 'GET'
-  return { auth: ANY, errors: readOnly ? READ_ERRORS : WRITE_ERRORS, readOnly, ...definition }
 }
 
 export const OPERATIONS = [
@@ -757,6 +740,9 @@ export const OPERATIONS = [
     status: 200,
     mcpTool: 'admin_usage',
   }),
+
+  // --- Inside a docket: its overview, records, documents, ontology and proposals (dockets.ts) ---
+  ...DOCKET_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']

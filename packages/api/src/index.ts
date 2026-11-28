@@ -4,3 +4,4 @@ export type { Credential, Method, Needs, Operation, OperationId, RequestBody, Re
 export { matchOperation, pathOf } from './match.js'
 export type { Match } from './match.js'
 export { openApiDocument } from './openapi.js'
+export * from './dockets.js'

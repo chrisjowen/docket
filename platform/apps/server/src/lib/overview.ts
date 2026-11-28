@@ -1,40 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { mcpResourceUrl } from '@docket/platform-auth'
-import { listIngests, workspaceGraph } from '@docket/platform-canonical-store'
-
-import { typeCode } from '$lib/docket'
-import { exhibitsOf } from '$lib/graph/browse'
-import { countBy, typeSlots } from '$lib/graph/model'
-import { factNotes } from '$lib/graph/notes'
-import { authorise } from '$lib/server/request'
-import { getRuntime } from '$lib/server/runtime'
-import { activityActors, actorNames, inWorkspace } from '$lib/server/workspace'
-
-import type { PageServerLoad } from './$types'
+import { typeCode } from './docket'
+import { exhibitsOf } from './graph/browse'
+import { countBy, typeSlots } from './graph/model'
+import { factNotes } from './graph/notes'
+import type { CloudGraph } from './graph/types'
 
 /** Latest filings the overview lists. */
-const FILINGS_SHOWN = 6
+export const FILINGS_SHOWN = 6
 /** Weak findings the overview lists as needing corroboration. */
 const CORROBORATE_SHOWN = 4
 
+/** A filing, as the docket's activity (`activity.list`) gives it. */
+export interface Filing {
+  id: string
+  at: string
+  channel: string
+  action: string
+  actor_label: string
+  outcome: string
+  evidence_count: number
+  documents: { resource_id: string | null }[]
+}
+
 /**
  * A docket's overview: its key figures, its records by type, what is filed
- * most recently, the findings that need corroborating, how far its stores have
- * caught up and how to connect a client. Everything comes from the graph and
- * the activity log the docket's other pages already read.
+ * most recently, the findings that need corroborating and how far its stores
+ * have caught up - all from its graph (`dockets.graph`) and its latest
+ * activity (`activity.list`), which the docket's other pages read too.
  */
-export const load: PageServerLoad = async (event) => {
-  const read = await inWorkspace(event, async ({ access, workspace, ctx }) => {
-    authorise(access, 'read')
-    return {
-      access,
-      graph: await workspaceGraph(ctx, workspace, { root: `/o/${access.org.slug}/w/${workspace.slug}` }),
-      filings: await listIngests(ctx, { workspaceId: workspace.id, limit: FILINGS_SHOWN, detail: false }),
-      endpoint: mcpResourceUrl(getRuntime().origin, access.org.slug, workspace.slug),
-    }
-  })
-  const { graph } = read
-  const display = activityActors(await actorNames(read.access))
+export function overviewOf(graph: CloudGraph, filings: readonly Filing[], endpoint: string) {
   const titles = new Map(graph.entities.map((entity) => [entity.id, entity.title]))
   const assessed = graph.entities.flatMap((entity) => (entity.assessment ? [{ entity, assessment: entity.assessment }] : []))
   const slots = typeSlots(graph.entities)
@@ -68,15 +62,15 @@ export const load: PageServerLoad = async (event) => {
         standing: standing.label,
       })),
     uncorroborated: weak.length,
-    filings: read.filings.map((filing) => ({
+    filings: filings.map((filing) => ({
       id: filing.id,
-      at: filing.createdAt.toISOString(),
+      at: filing.at,
       channel: filing.channel,
       action: filing.action,
-      actor: display(filing.actor, filing.actorLabel),
+      actor: filing.actor_label,
       outcome: filing.outcome,
-      evidenceCount: filing.evidenceCount,
-      records: [...new Set(filing.documents.map((document) => document.resourceId).filter((id): id is string => Boolean(id)))]
+      evidenceCount: filing.evidence_count,
+      records: [...new Set(filing.documents.map((document) => document.resource_id).filter((id): id is string => Boolean(id)))]
         .slice(0, 3)
         .map((id) => ({ id, title: titles.get(id) ?? id })),
       documents: filing.documents.length,
@@ -92,6 +86,6 @@ export const load: PageServerLoad = async (event) => {
         failures: instance.failures,
       })),
     },
-    endpoint: read.endpoint,
+    endpoint,
   }
 }

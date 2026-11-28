@@ -5,7 +5,7 @@ import { WorkspaceError } from '@docket/platform-canonical-store'
 import { perMinute, rateLimitMessage } from '@docket/platform-limits'
 import { OntologyInvalid, VersionNotFound } from '@docket/platform-ontology-service'
 import { TenancyError } from '@docket/platform-tenancy'
-import type { RequestEvent } from '@sveltejs/kit'
+import { isHttpError, type RequestEvent } from '@sveltejs/kit'
 import type { z } from 'zod'
 
 import { credentialInUrl, refusedCredentials } from '../bearer'
@@ -28,6 +28,15 @@ import { HANDLERS, recordCall, type ApiCall } from './handlers'
 /** Calls a minute per caller: a person's session, or one token or connection. */
 export const CALLS_PER_MINUTE = 240
 
+const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
+  400: 'invalid_request',
+  401: 'unauthenticated',
+  403: 'forbidden',
+  404: 'not_found',
+  409: 'conflict',
+  429: 'rate_limited',
+}
+
 /** What a refusal from the stores reads as on the API. */
 export function errorOf(cause: unknown): ApiFailure {
   if (cause instanceof ApiFailure) return cause
@@ -48,6 +57,11 @@ export function errorOf(cause: unknown): ApiFailure {
   if (cause instanceof ConnectionError) return new ApiFailure(/choose/i.test(cause.message) ? 'invalid_request' : 'not_found', cause.message)
   if (cause instanceof OntologyInvalid) return new ApiFailure('invalid_request', 'That is not a docket ontology.')
   if (cause instanceof VersionNotFound) return new ApiFailure('invalid_request', cause.message)
+  // A refusal from the checks the app's pages share with the API (`authorise`, `namespaceAccess`...).
+  if (isHttpError(cause)) {
+    const code = HTTP_CODES[cause.status]
+    if (code) return new ApiFailure(code, cause.body.message)
+  }
   return new ApiFailure('server_error', 'The server failed to answer.')
 }
 

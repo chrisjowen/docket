@@ -14,12 +14,20 @@ components, so a visitor cannot tell which drew a page.
 | Page | Here since | API operations |
 | --- | --- | --- |
 | A docket's Access tab (`/o/{account}/w/{docket}/access`) | B5 | `me.get`, `accounts.navigation`, `accounts.search` (⌘K), `dockets.get`, `dockets.summary`, `access.explain`, `access.who`, `grants.list`, `roles.list`, `grants.create`, `grants.replace`, `grants.delete` |
+| A docket's Overview (`…/w/{docket}/overview`) | B5 | `dockets.graph`, `activity.list` (its latest filings), `dockets.get` (its MCP address) |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the
 server routes, checks and validates every call by the same definition.
 `accounts.navigation`, `accounts.search`, `dockets.summary` and `access.who`
-are there for the app's frame and the Access tab.
+are there for the app's frame and the Access tab; the operations inside a
+docket (`dockets.graph`, `activity.list` and the rest of `@docket/api`'s
+`dockets.ts`) for its pages.
+
+Every page that changes something draws the same forms the server's page
+drew, and makes each of their actions (`?/name`) an API call instead
+(`src/lib/forms.ts`): what the call answers becomes the page's `form`, as an
+action's result did.
 
 ## How it talks to the server
 

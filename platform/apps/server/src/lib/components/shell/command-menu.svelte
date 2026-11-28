@@ -11,6 +11,7 @@
   import { colourIn, type SearchHit, type TypeSlots } from '$lib/ask/model'
   import { typeCode } from '$lib/docket'
   import { exhibitLabel } from '$lib/graph/sheet'
+  import { href } from '$lib/href'
 
   /**
    * The command menu (⌘K): jump to a page, or find a record, note, memory
@@ -64,7 +65,7 @@
     if (workspace) {
       const ws = workspace.slug
       list.push(
-        { group: 'Pages', label: `${workspace.name} overview`, meta: docketNos.get(ws) ?? '', href: resolve('/o/[org]/w/[ws]/overview', { org: org.slug, ws }) },
+        { group: 'Pages', label: `${workspace.name} overview`, meta: docketNos.get(ws) ?? '', href: href('/o/[org]/w/[ws]/overview', { org: org.slug, ws }) },
         { group: 'Pages', label: 'Record · network', meta: '', href: graph(ws) },
         { group: 'Pages', label: 'Record · facts', meta: '', href: `${graph(ws)}?view=facts` },
         { group: 'Pages', label: 'Record · docket sheet', meta: '', href: `${graph(ws)}?view=timeline` },
@@ -85,7 +86,7 @@
     if (canManageAccess) list.push({ group: 'Pages', label: 'System accounts', meta: '', href: resolve('/o/[org]/settings/system-accounts', { org: org.slug }) })
     for (const docket of dockets) {
       if (docket.slug !== workspace?.slug) {
-        list.push({ group: 'Dockets', label: docket.name, meta: docket.docketNo, href: resolve('/o/[org]/w/[ws]/overview', { org: org.slug, ws: docket.slug }), icon: FolderOpen })
+        list.push({ group: 'Dockets', label: docket.name, meta: docket.docketNo, href: href('/o/[org]/w/[ws]/overview', { org: org.slug, ws: docket.slug }), icon: FolderOpen })
       }
     }
     return list

@@ -29,6 +29,7 @@
 
   import Avatar from '$lib/components/avatar.svelte'
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
   import { applyTheme, type Theme } from '$lib/theme'
 
   import CommandMenu from './command-menu.svelte'
@@ -257,7 +258,7 @@
                   <li>
                     {#if entry.open}
                       <a
-                        href={resolve('/o/[org]/w/[ws]/overview', { org: org.slug, ws: entry.slug })}
+                        href={href('/o/[org]/w/[ws]/overview', { org: org.slug, ws: entry.slug })}
                         aria-current={workspace?.slug === entry.slug ? 'page' : undefined}
                       >
                         <span class="sdot" aria-hidden="true"></span>
@@ -384,7 +385,7 @@
       <a href={resolve('/o/[org]', { org: org.slug })} aria-current={current(orgPath(''))}><FolderOpen size={19} aria-hidden="true" /> Casebook</a>
       {#if workspace}
         <a
-          href={resolve('/o/[org]/w/[ws]/overview', { org: org.slug, ws: workspace.slug })}
+          href={href('/o/[org]/w/[ws]/overview', { org: org.slug, ws: workspace.slug })}
           aria-current={current(`/o/${org.slug}/w/${workspace.slug}/overview`)}><LayoutGrid size={19} aria-hidden="true" /> Docket</a
         >
         <a

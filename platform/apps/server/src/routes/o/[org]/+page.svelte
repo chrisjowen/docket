@@ -7,6 +7,7 @@
   import { CAPABILITIES, CAPABILITY_INFO } from '@docket/platform-tenancy/roles'
 
   import { sparkline } from '$lib/docket'
+  import { href } from '$lib/href'
 
   let { data } = $props()
   const rows = $derived(
@@ -75,7 +76,7 @@
             <tr style="--i: {index}">
               <td>
                 {#if workspace.open}
-                  <a class="docket-name" href={resolve('/o/[org]/w/[ws]/overview', { org: data.org.slug, ws: workspace.slug })}>{workspace.name}</a>
+                  <a class="docket-name" href={href('/o/[org]/w/[ws]/overview', { org: data.org.slug, ws: workspace.slug })}>{workspace.name}</a>
                 {:else}
                   <span class="docket-name muted">{workspace.name}</span>
                 {/if}
