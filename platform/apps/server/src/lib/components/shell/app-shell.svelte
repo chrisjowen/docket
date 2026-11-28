@@ -201,7 +201,7 @@
           </li>
           {#if data.permissions?.settings}
             <li>
-              <a href={resolve('/o/[org]/templates', { org: org.slug })} aria-current={current(orgPath('/templates'))}>
+              <a href={href('/o/[org]/templates', { org: org.slug })} aria-current={current(orgPath('/templates'))}>
                 <LayoutTemplate size={17} aria-hidden="true" /> Templates
               </a>
             </li>

@@ -1,13 +1,41 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { resolve } from '$app/paths'
   import { LayoutTemplate, Lock, Plus } from '@lucide/svelte'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import { TYPES_SHOWN, typeLabel } from '$lib/ontology/catalogue'
+  import { fail, text, useActions } from '$lib/actions'
+  import { call } from '$lib/api'
+  import Csrf from '$platform/components/csrf.svelte'
+  import { href } from '$platform/href'
+  import { TYPES_SHOWN, typeLabel } from '$platform/ontology/catalogue'
 
   let { data, form } = $props()
+  const acct = () => data.org.slug
+  const details = (form: FormData) => ({ name: text(form, 'name'), description: text(form, 'description'), tags: text(form, 'tags') })
+
+  // The page's forms, as the server's page posted them: templates.create, .update and .delete.
+  useActions({
+    save: async (form) => {
+      if (!text(form, 'workspace')) return fail(400, { problem: 'Choose the docket to save.' })
+      const saved = await call(fetch, 'templates.create', { params: { acct: acct() }, body: { ...details(form), docket: text(form, 'workspace') } })
+      return { flash: `Saved "${saved.name}". New docket offers it now.` }
+    },
+    edit: async (form) => {
+      const edited = await call(fetch, 'templates.update', { params: { acct: acct(), id: text(form, 'template') }, body: details(form) })
+      return { flash: `Saved "${edited.name}".` }
+    },
+    update: async (form) => {
+      if (!text(form, 'workspace')) return fail(400, { problem: 'Choose the docket to update it from.' })
+      const updated = await call(fetch, 'templates.update', { params: { acct: acct(), id: text(form, 'template') }, body: { docket: text(form, 'workspace') } })
+      return { flash: `"${updated.name}" now holds that docket's published ontology. Dockets already started from it keep theirs.` }
+    },
+    delete: async (form) => {
+      const id = text(form, 'template')
+      const name = data.templates.find((each) => each.templateId === id)?.name ?? id
+      await call(fetch, 'templates.delete', { params: { acct: acct(), id } })
+      return { flash: `Deleted "${name}". Dockets started from it keep their ontology.` }
+    },
+  })
   const full = $derived(data.templates.length >= data.max)
 </script>
 
@@ -24,7 +52,7 @@
       settings sees and changes these, and no other organisation ever sees them.
     </p>
   </div>
-  <a class="button" href={resolve('/o/[org]/workspaces/new', { org: data.org.slug })}><Plus size={16} aria-hidden="true" /> New docket</a>
+  <a class="button" href={href('/o/[org]/workspaces/new', { org: data.org.slug })}><Plus size={16} aria-hidden="true" /> New docket</a>
 </div>
 
 {#if form && 'flash' in form && form.flash}<p class="flash" role="status">{form.flash}</p>{/if}

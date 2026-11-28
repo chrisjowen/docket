@@ -103,6 +103,24 @@ export const AuditOverview = z.object({
   ),
 })
 
+/**
+ * The account's ontology templates, as their page shows them (`templates.overview`): its own (saved from a docket's
+ * published ontology, never its documents), the built-in ones read-only, and the dockets one may be saved from.
+ */
+export const TemplatesOverview = z.object({
+  templates: z.array(loose),
+  builtIn: z.array(loose),
+  dockets: z.array(z.object({ id: z.string(), name: z.string(), slug: z.string() })),
+  max: z.number().int(),
+})
+
+const templateDetails = {
+  name: z.string().max(80).optional(),
+  description: z.string().max(500).optional(),
+  tags: z.string().max(300).optional().describe('Comma-separated'),
+}
+const template = withAcct({ id: z.string().min(1).max(80) })
+
 const systemAccount = withAcct({ id: z.string().min(1).max(80) })
 
 export const ACCOUNT_OPERATIONS = [
@@ -116,6 +134,52 @@ export const ACCOUNT_OPERATIONS = [
     needs: { capability: 'member', on: 'account', text: 'A member who is not a guest; invites and emails where you manage access' },
     response: MembersOverview,
     status: 200,
+  }),
+  op({
+    id: 'templates.overview',
+    method: 'GET',
+    path: '/api/v1/accounts/{acct}/templates',
+    tag: 'Templates',
+    summary: "The account's ontology templates, the built-in ones, and the dockets a template may be saved from.",
+    params: acct,
+    needs: { capability: 'settings', on: 'account', text: 'Change settings on the account' },
+    response: TemplatesOverview,
+    status: 200,
+  }),
+  op({
+    id: 'templates.create',
+    method: 'POST',
+    path: '/api/v1/accounts/{acct}/templates',
+    tag: 'Templates',
+    summary: "Saves a docket's published ontology (never its documents) as one of the account's templates; New docket offers it.",
+    params: acct,
+    body: z.object({ ...templateDetails, docket: z.string().min(1).max(80).describe('The docket to save, by id or slug, one you read') }),
+    needs: { capability: 'settings', on: 'account', text: 'Change settings on the account, reading the docket' },
+    response: z.object({ id: z.string(), name: z.string() }),
+    status: 201,
+  }),
+  op({
+    id: 'templates.update',
+    method: 'PATCH',
+    path: '/api/v1/accounts/{acct}/templates/{id}',
+    tag: 'Templates',
+    summary: 'Renames or describes a template, or with `docket` makes it hold that docket’s published ontology now.',
+    params: template,
+    body: z.object({ ...templateDetails, docket: z.string().min(1).max(80).optional() }),
+    needs: { capability: 'settings', on: 'account', text: 'Change settings on the account, reading the docket' },
+    response: z.object({ id: z.string(), name: z.string() }),
+    status: 200,
+  }),
+  op({
+    id: 'templates.delete',
+    method: 'DELETE',
+    path: '/api/v1/accounts/{acct}/templates/{id}',
+    tag: 'Templates',
+    summary: 'Deletes a template; dockets started from it keep their ontology.',
+    params: template,
+    needs: { capability: 'settings', on: 'account', text: 'Change settings on the account' },
+    response: null,
+    status: 204,
   }),
   op({
     id: 'audit.overview',

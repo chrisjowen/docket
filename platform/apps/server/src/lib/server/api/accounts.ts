@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { renameApiToken } from '@docket/platform-auth'
+import { listWorkspaces } from '@docket/platform-canonical-store'
+import { TemplateError, VersionNotFound, deleteOrgTemplate, saveOrgTemplate, updateOrgTemplate } from '@docket/platform-ontology-service'
 import { describeServiceAccount } from '@docket/platform-tenancy'
 
 import { auditOverview } from '../audit-log'
 import { placeNames, type PlaceNames } from '../grants'
 import { membersOverview } from '../members'
+import { readsDocket } from '../request'
 import { systemAccountDetail, systemAccountsOverview } from '../system-accounts'
-import { account, inPlatform, refuse, type ApiCall, type Handler } from './context'
+import { templatesOverview } from '../templates'
+import { ApiFailure, type AccountCaller } from './caller'
+import { account, inPlatform, inTenant, reading, refuse, type ApiCall, type Handler } from './context'
 
 /**
  * What the account's own pages read (`@docket/api`'s accounts.ts), with the
@@ -36,7 +41,67 @@ async function changeableSystemAccount(call: ApiCall) {
   return { acct, detail }
 }
 
+/** A docket a template is saved from, by id or slug: one the caller reads. */
+async function templateDocket(acct: AccountCaller, ref: unknown): Promise<string> {
+  const wanted = String(ref ?? '')
+  const docket = (await reading(acct, listWorkspaces)).find((each) => each.id === wanted || each.slug === wanted)
+  if (!docket || !readsDocket(acct, docket.id)) throw new ApiFailure('invalid_request', 'Choose the docket to save.')
+  return docket.id
+}
+
+/** A template change, as whoever may change the account's settings, audited in its log. */
+async function templateChange<T>(call: ApiCall, fn: (acct: AccountCaller, actor: string) => Promise<T>): Promise<T> {
+  const acct = await account(call)
+  if (!acct.can('settings')) refuse('You cannot change this account’s templates.')
+  try {
+    return await fn(acct, call.caller.actor)
+  } catch (caught) {
+    if (caught instanceof TemplateError) throw new ApiFailure(caught.code === 'not-found' ? 'not_found' : 'invalid_request', caught.message)
+    if (caught instanceof VersionNotFound) throw new ApiFailure('invalid_request', caught.message)
+    throw caught
+  }
+}
+
+const details = (body: Record<string, unknown>) => ({
+  ...(typeof body.name === 'string' ? { name: body.name } : {}),
+  ...(typeof body.description === 'string' ? { description: body.description } : {}),
+  ...(typeof body.tags === 'string' ? { tags: body.tags } : {}),
+})
+
 export const ACCOUNT_HANDLERS: Record<string, Handler> = {
+  'templates.overview': async (call) => ({ body: await templatesOverview(await account(call)) }),
+
+  'templates.create': async (call) => {
+    const saved = await templateChange(call, async (acct, actor) => {
+      const workspace = await templateDocket(acct, call.body.docket)
+      call.audit.workspaceId = workspace
+      return inTenant(call, acct, async (ctx) => {
+        const made = await saveOrgTemplate(ctx.tx, { name: '', description: '', tags: '', ...details(call.body), fromWorkspaceId: workspace, actor })
+        call.audit.target = [`template:${made.id}`]
+        return made
+      })
+    })
+    return { status: 201, body: { id: saved.id, name: saved.name } }
+  },
+
+  'templates.update': async (call) => {
+    const updated = await templateChange(call, async (acct, actor) => {
+      const workspace = call.body.docket !== undefined ? await templateDocket(acct, call.body.docket) : null
+      if (workspace) call.audit.workspaceId = workspace
+      call.audit.target = [`template:${call.params.id}`]
+      return inTenant(call, acct, (ctx) => updateOrgTemplate(ctx.tx, call.params.id ?? '', { ...details(call.body), ...(workspace ? { fromWorkspaceId: workspace } : {}), actor }))
+    })
+    return { body: { id: updated.id, name: updated.name } }
+  },
+
+  'templates.delete': async (call) => {
+    await templateChange(call, async (acct) => {
+      call.audit.target = [`template:${call.params.id}`]
+      return inTenant(call, acct, (ctx) => deleteOrgTemplate(ctx.tx, call.params.id ?? ''))
+    })
+    return { status: 204, body: null }
+  },
+
   'members.overview': async (call) => {
     const acct = await account(call)
     const [view, names] = await Promise.all([membersOverview(acct, call.caller.user.login), placeNames(acct.org.id)])

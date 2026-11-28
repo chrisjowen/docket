@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Cpu, LayoutTemplate, Trash2 } from '@lucide/svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
@@ -103,7 +102,7 @@
     <p class="muted">
       Saves this docket's published ontology - its record types, relationships, sources and policies, never its documents - as one
       of {data.org.name}'s templates, which New docket offers when someone starts another docket.
-      <a href={resolve('/o/[org]/templates', { org: data.org.slug })}>Manage templates</a>
+      <a href={href('/o/[org]/templates', { org: data.org.slug })}>Manage templates</a>
     </p>
     {#if form && 'templateProblem' in form}<p class="alert" role="alert">{form.templateProblem}</p>{/if}
     {#if form && 'templateFlash' in form}<p class="flash" role="status">{form.templateFlash}</p>{/if}

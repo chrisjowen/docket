@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { tokenResolver } from '@docket/platform-auth'
+import { hashContent } from '@docket/platform-canonical-store'
 import { TEST_PG_URL } from '@docket/platform-tenancy/testing'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -166,6 +167,35 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       // Whoever reads nothing in the account is refused; an outsider is not told it exists.
       expect(await f.api(f.as('nobody'), 'GET', f.acct('/audit/overview'))).toMatchObject({ status: 403 })
       expect(await f.api(f.as('outsider'), 'GET', f.acct('/audit/overview'))).toMatchObject({ status: 404 })
+    })
+  })
+
+  describe('templates', () => {
+    it('templates.*: whoever changes the account’s settings saves a docket’s published ontology, edits, updates and deletes it', async () => {
+      const yaml = 'version: 1\nresourceTypes:\n  service:\n    description: A service.\nrelationships: {}\n'
+      await f.org.router.withTenant(f.org.orgId, (tx) =>
+        tx.query(
+          `INSERT INTO ontology_versions (workspace_id, number, status, yaml, yaml_hash, source, author, published_at, published_by)
+           VALUES ($1, 1, 'published', $2, $3, 'import', $4, now(), $4)`,
+          [f.main, yaml, hashContent(yaml), f.org.userId],
+        ),
+      )
+      expect(await f.api(f.as('writer'), 'GET', f.acct('/templates'))).toMatchObject({ status: 403 })
+      expect(await f.api(f.as('writer'), 'POST', f.acct('/templates'), { name: 'Services', docket: 'main' })).toMatchObject({ status: 403 })
+      expect(await f.api(f.bearer('adminReadOnly'), 'POST', f.acct('/templates'), { name: 'Services', docket: 'main' })).toMatchObject({ status: 403, body: { error: 'read_only' } })
+      const listed = await f.api(f.as('admin'), 'GET', f.acct('/templates'))
+      expect(listed.status).toBe(200)
+      f.conforms('templates.overview', listed.body)
+      expect(listed.body.dockets.map((docket: Body) => docket.slug)).toEqual(['main'])
+      expect(listed.body.builtIn.length).toBeGreaterThan(0)
+      const saved = await f.api(f.as('admin'), 'POST', f.acct('/templates'), { name: 'Services', description: 'What we run', tags: 'ops', docket: 'main' })
+      expect(saved).toMatchObject({ status: 201, body: { name: 'Services' } })
+      expect(await f.api(f.as('admin'), 'POST', f.acct('/templates'), { name: 'Nothing', docket: 'other' })).toMatchObject({ status: 400 })
+      expect((await f.api(f.as('admin'), 'PATCH', f.acct(`/templates/${saved.body.id}`), { name: 'Our services' })).body).toMatchObject({ name: 'Our services' })
+      expect((await f.api(f.as('admin'), 'PATCH', f.acct(`/templates/${saved.body.id}`), { docket: 'main' })).status).toBe(200)
+      expect((await f.api(f.as('admin'), 'GET', f.acct('/templates'))).body.templates).toEqual([expect.objectContaining({ name: 'Our services', from: 'Main' })])
+      expect((await f.api(f.as('admin'), 'DELETE', f.acct(`/templates/${saved.body.id}`))).status).toBe(204)
+      expect(await f.api(f.as('admin'), 'DELETE', f.acct(`/templates/${saved.body.id}`))).toMatchObject({ status: 404 })
     })
   })
 })

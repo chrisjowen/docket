@@ -6,6 +6,7 @@
   import { untrack } from 'svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
   import { TYPES_SHOWN, catalogueTags, filterCatalogue, typeLabel, type CatalogueKind } from '$lib/ontology/catalogue'
 
   let { data, form } = $props()
@@ -237,7 +238,7 @@
           <p class="muted fine picked">
             {#if picked}Starting from <strong>{picked.name}</strong>.{:else}Choose a template.{/if}
             {#if data.manageTemplates}
-              <a href={resolve('/o/[org]/templates', { org: data.org.slug })}><Settings2 size={13} aria-hidden="true" /> Manage your organisation's templates</a>
+              <a href={href('/o/[org]/templates', { org: data.org.slug })}><Settings2 size={13} aria-hidden="true" /> Manage your organisation's templates</a>
             {/if}
           </p>
         </div>
