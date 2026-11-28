@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { resolve } from '$app/paths'
   import { Bot, FileText, GitBranch, Globe, Network, Sparkles, SquareTerminal } from '@lucide/svelte'
 
-  import { ACTION_LABELS, CHANNEL_LABELS } from '$lib/activity'
-  import EvidenceItem from '$lib/components/graph/evidence-item.svelte'
-  import type { UiEvidence } from '$lib/graph/model'
-  import { href } from '$lib/href'
+  import { ACTION_LABELS, CHANNEL_LABELS } from '$platform/activity'
+  import EvidenceItem from '$platform/components/graph/evidence-item.svelte'
+  import type { UiEvidence } from '$platform/graph/model'
+  import { href } from '$platform/href'
 
   let { data } = $props()
 
@@ -116,7 +115,7 @@
         {#if entry.detailError}<p class="alert small">The detail of this entry did not open: {entry.detailError}</p>{/if}
 
         <footer class="muted small">
-          <a href="{resolve('/o/[org]/audit', { org: data.org.slug })}?request={encodeURIComponent(entry.requestId)}">Audit event</a> · request <span class="mono">{entry.requestId}</span>
+          <a href="{href('/o/[org]/audit', { org: data.org.slug })}?request={encodeURIComponent(entry.requestId)}">Audit event</a> · request <span class="mono">{entry.requestId}</span>
         </footer>
       </li>
     {/each}

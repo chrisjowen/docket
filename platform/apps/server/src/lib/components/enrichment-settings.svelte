@@ -2,11 +2,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { invalidateAll } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { Sparkles } from '@lucide/svelte'
   import { onMount } from 'svelte'
 
   import Csrf from '$lib/components/csrf.svelte'
+  import { href } from '$lib/href'
 
   interface RunSummary {
     found: Record<string, number>
@@ -187,7 +187,7 @@
               <p class="muted small">Retired by {run.retiredBy} · {when(run.retiredAt)}</p>
             {:else if run.live > 0}
               <div class="actions">
-                <a class="small" href="{resolve('/o/[org]/w/[ws]/activity', ws)}?channel=enrichment">See it in the activity log</a>
+                <a class="small" href="{href('/o/[org]/w/[ws]/activity', ws)}?channel=enrichment">See it in the activity log</a>
                 {#if canManage && run.status !== 'running'}
                   <form method="POST" action="?/retireRun" use:enhance>
                     <Csrf token={csrf} />

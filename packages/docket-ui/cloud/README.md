@@ -19,6 +19,7 @@ components, so a visitor cannot tell which drew a page.
 | A docket's Documents (`…/w/{docket}/documents`, `…/documents/{path}`) | B5 | `documents.list`, `documents.get`, `documents.import`, `documents.retire` |
 | A docket's Record (`…/w/{docket}/graph`) | B5 | `dockets.graph`, `records.vocabulary`, `records.history`, `records.search`, `records.explain`, `records.write`, `records.link`, `records.evidence`, `dockets.rebuild` |
 | A docket's Schema and its history (`…/w/{docket}/ontology`, `…/ontology/history`) | B5 | `ontology.get`, `ontology.versions`, `ontology.export`, `ontology.drafts.create`, `ontology.drafts.update`, `ontology.drafts.delete`, `ontology.check`, `ontology.convert`, `ontology.score`, `ontology.publish`, `ontology.rollback`, `trust.people.update`, `trust.sources.register`, `trust.sources.unregister` |
+| A docket's Activity (`…/w/{docket}/activity`) | B5 | `activity.list` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the
