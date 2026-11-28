@@ -18,7 +18,7 @@ export const SRC = join(here, 'src')
 const OWN_LIB = join(SRC, 'lib')
 
 /** Packages the UI may import, by name or name prefix (`d3-` is every d3 module). */
-const PACKAGES = ['svelte', '@sveltejs/kit', '@lucide/svelte', '@fontsource/', '@fontsource-variable/', 'd3-', 'clsx', 'devalue', 'yaml']
+const PACKAGES = ['svelte', '@sveltejs/kit', '@lucide/svelte', '@fontsource/', '@fontsource-variable/', 'd3-', 'clsx', 'devalue', 'yaml', 'zod', '@openuidev/svelte-lang']
 /**
  * The Docket modules that are client-safe - plain data, schemas and functions, no database or Node: the public
  * API's definition, which the UI calls by, and the capability vocabulary.

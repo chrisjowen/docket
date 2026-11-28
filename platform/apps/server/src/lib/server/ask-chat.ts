@@ -2,7 +2,8 @@
 import type { TurnMessage } from '@docket/platform-ai'
 import { appendChatMessages, createChat, readChat } from '@docket/platform-canonical-store'
 import { askLimits, rateLimitMessage } from '@docket/platform-limits'
-import type { RequestEvent } from '@sveltejs/kit'
+import type { Outcome } from '@docket/platform-audit'
+import type { Tx } from '@docket/platform-tenancy'
 
 import {
   MAX_QUESTION,
@@ -19,7 +20,7 @@ import {
 import { askAcross } from './ask'
 import { runAgent, type AgentEvent } from './ask-agent'
 import { agentDeps, askDeps, orgWorkspaces } from './ask-runtime'
-import { recordAudit, recordStandalone, type OrgAccess } from './request'
+import type { OrgAccess } from './request'
 import { getRuntime } from './runtime'
 import { inOrg } from './workspace'
 
@@ -40,6 +41,14 @@ export interface Question {
 
 export type Asked = { chat: string } | { status: number; problem: string }
 
+/** How an ask is audited (`ask.question`), whatever carried it: a refusal on its own, an answer with its chat. */
+export interface AskAudit {
+  /** A refusal that spent nothing, recorded on its own. */
+  refused(fields: { outcome: Outcome; target: string[] }): Promise<void>
+  /** The answer's event, in the transaction that saves it to the chat. */
+  saved(tx: Tx, fields: { outcome: Outcome; target: string[]; args: unknown }): Promise<void>
+}
+
 /** Earlier turns of a chat the agent reads as context, newest last. */
 const HISTORY_TURNS = 3
 const HISTORY_CHARS = 4_000
@@ -57,7 +66,7 @@ export function chatHistory(messages: readonly { role: string; body: ChatBody }[
 }
 
 export async function askQuestion(
-  event: RequestEvent,
+  record: AskAudit,
   access: OrgAccess,
   userId: string,
   input: Question,
@@ -75,7 +84,7 @@ export async function askQuestion(
   // At most 20 questions a minute per person, however many workspaces each goes to.
   const decision = await getRuntime().limiter.check(askLimits(userId))
   if (!decision.allowed) {
-    await recordStandalone(event, { action: 'ask.question', outcome: 'denied', orgId: access.org.id, target: ['rate-limit'] })
+    await record.refused({ outcome: 'denied', target: ['rate-limit'] })
     return { status: 429, problem: rateLimitMessage(decision) }
   }
 
@@ -117,13 +126,7 @@ export async function askQuestion(
       ],
     })
     if (!appended) return null
-    await recordAudit(ctx.tx, event, {
-      action: 'ask.question',
-      orgId: access.org.id,
-      outcome: failed ? 'error' : 'ok',
-      target: ids,
-      args: { question, workspaces: ids },
-    })
+    await record.saved(ctx.tx, { outcome: failed ? 'error' : 'ok', target: ids, args: { question, workspaces: ids } })
     return id
   })
   if (saved === 'gone') return { status: 409, problem: 'The dockets asked were deleted while answering.' }

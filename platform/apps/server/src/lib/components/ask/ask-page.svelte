@@ -2,7 +2,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
-  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { ArrowRight, Check, ChevronDown, History, Plus, Trash2 } from '@lucide/svelte'
   import { tick } from 'svelte'
@@ -32,18 +31,20 @@
   import { layoutCards } from '$lib/graph/cards'
   import { href } from '$lib/href'
 
-  import type { ActionData, PageData } from '../../../routes/o/[org]/ask/$types'
+  import type { AskView } from '$lib/server/ask-page'
 
   /**
    * The Ask page, shared by the casebook's Ask and a docket's Chat tab: the
    * conversation, its saved chats, and the scope chip choosing the dockets
    * asked. On a Chat tab (`data.docket`) the scope is that docket alone.
    */
-  let { data, form }: { data: PageData; form: ActionData } = $props()
+  /** The page's data: the Ask view (`chats.overview`) and the account's, from its layouts. */
+  type AskData = AskView & { org: { slug: string; name: string }; csrf: string | null }
+  let { data, form }: { data: AskData; form: { problem?: string; question?: string } | null | undefined } = $props()
 
   /** This page's address: the docket's Chat tab, or the casebook's Ask. */
   const base = $derived(
-    data.docket ? resolve('/o/[org]/w/[ws]/ask', { org: data.org.slug, ws: data.docket.slug }) : resolve('/o/[org]/ask', { org: data.org.slug }),
+    data.docket ? href('/o/[org]/w/[ws]/ask', { org: data.org.slug, ws: data.docket.slug }) : href('/o/[org]/ask', { org: data.org.slug }),
   )
 
   const me = $derived((page.data.user as { login: string; name: string | null } | null) ?? null)
@@ -173,12 +174,17 @@
       pending = null
     }
     try {
-      const response = await fetch(resolve('/o/[org]/ask/stream', { org: data.org.slug }), {
+      // `chats.ask`: the answer streamed, one JSON object a line.
+      const chat = String(form.get('chat') ?? '')
+      const response = await fetch(`/api/v1/accounts/${encodeURIComponent(data.org.slug)}/ask`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-csrf-token': data.csrf ?? '' },
-        body: JSON.stringify({ question: text, chat: form.get('chat') ?? '', ws: form.getAll('ws') }),
+        body: JSON.stringify({ question: text, ...(chat ? { chat } : {}), ws: form.getAll('ws').map(String) }),
       })
-      if (!response.ok || !response.body) return finish((await response.text()) || 'The question could not be asked just now.')
+      if (!response.ok || !response.body) {
+        const refused = (await response.json().catch(() => null)) as { error_description?: string } | null
+        return finish(refused?.error_description ?? 'The question could not be asked just now.')
+      }
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       let buffered = ''
       for (;;) {
@@ -320,7 +326,7 @@
     <div class="scope" data-testid="scope" data-kind="one">
       <input type="hidden" name="ws" value={data.docket.slug} />
       <span class="scope-chip fixed">asking <b>{data.docket.name}</b> only</span>
-      <a class="widen" href="{resolve('/o/[org]/ask', { org: data.org.slug })}?ws={encodeURIComponent(data.docket.slug)}" data-testid="widen">Ask across dockets</a>
+      <a class="widen" href="{href('/o/[org]/ask', { org: data.org.slug })}?ws={encodeURIComponent(data.docket.slug)}" data-testid="widen">Ask across dockets</a>
     </div>
   {:else}
     <details class="scope" data-testid="scope" data-kind={kind} bind:open={picking} bind:this={picker}>

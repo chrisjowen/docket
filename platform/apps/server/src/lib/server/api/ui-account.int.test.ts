@@ -171,6 +171,36 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
     })
   })
 
+  describe('Ask', () => {
+    it('chats.overview: the dockets the caller may ask, their chats, and a Chat tab fixed to its docket', async () => {
+      const writer = await f.api(f.as('writer'), 'GET', f.acct('/ask'))
+      expect(writer.status).toBe(200)
+      f.conforms('chats.overview', writer.body)
+      expect(writer.body.workspaces.map((each: Body) => each.slug).sort()).toEqual(expect.arrayContaining(['main', 'other']))
+      expect(writer.body).toMatchObject({ docket: null, mode: 'chat', chats: [], chat: null, moved: null })
+      // The address's scope is the one to remember; a Chat tab asks its docket alone.
+      expect((await f.api(f.as('writer'), 'GET', f.acct('/ask?ws=main'))).body).toMatchObject({ selected: ['main'], remember: expect.any(String) })
+      expect((await f.api(f.as('writer'), 'GET', f.acct('/ask?docket=main'))).body).toMatchObject({ docket: { slug: 'main' }, selected: ['main'] })
+      // A guest is offered only what they read; a docket they do not see, or a chat not theirs, is not found.
+      expect((await f.api(f.as('guest'), 'GET', f.acct('/ask'))).body.workspaces.map((each: Body) => each.slug)).toEqual(['main'])
+      expect(await f.api(f.as('guest'), 'GET', f.acct('/ask?docket=other'))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('writer'), 'GET', f.acct('/ask?chat=00000000-0000-0000-0000-000000000000'))).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('nobody'), 'GET', f.acct('/ask'))).toMatchObject({ status: 403 })
+    })
+
+    it('chats.ask: a stream from your own session, saying why there is no answer', async () => {
+      const asked = await f.api(f.as('writer'), 'POST', f.acct('/ask'), { question: '  ', ws: ['main'] })
+      expect(asked.headers.get('content-type')).toMatch(/^application\/x-ndjson/)
+      expect(asked).toMatchObject({ status: 200, body: { type: 'problem', status: 400, problem: 'Ask something: the question is empty.' } })
+      expect((await f.api(f.as('writer'), 'POST', f.acct('/ask'), { question: 'Who?', ws: [] })).body).toMatchObject({ type: 'problem', problem: 'Choose at least one docket to ask.' })
+      // Never a token; never without the session's CSRF token; never in another account.
+      expect(await f.api(f.bearer('writer'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] })).toMatchObject({ status: 403, body: { error: 'forbidden' } })
+      expect(await f.api(f.as('writer'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] }, { csrf: false })).toMatchObject({ status: 403, body: { error: 'csrf' } })
+      expect(await f.api(f.as('outsider'), 'POST', f.acct('/ask'), { question: 'Who?', ws: ['main'] })).toMatchObject({ status: 404 })
+      expect(await f.api(f.as('writer'), 'DELETE', f.acct('/chats/00000000-0000-0000-0000-000000000000'))).toMatchObject({ status: 404 })
+    })
+  })
+
   describe('the audit log', () => {
     it("audit.overview: everyone's entries and the chain's verdict for whoever sees audit, their own for anyone else who reads", async () => {
       // Something of the writer's own in the log.

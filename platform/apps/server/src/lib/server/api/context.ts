@@ -38,6 +38,8 @@ export interface ApiCall {
 export interface Answer {
   status?: number
   body: unknown
+  /** A streamed answer (an operation with `stream`): sent as it comes, with the operation's content type. */
+  stream?: ReadableStream<Uint8Array>
 }
 
 export type Handler = (call: ApiCall) => Promise<Answer>

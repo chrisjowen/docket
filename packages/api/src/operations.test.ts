@@ -21,7 +21,8 @@ describe('the /api/v1 operations', () => {
     for (const each of all) {
       expect(each.readOnly, each.id).toBe(each.method === 'GET')
       if (each.method === 'GET' || each.method === 'DELETE') expect(each.body, each.id).toBeUndefined()
-      expect(each.status === 204, each.id).toBe(each.response === null)
+      // No body: 204, unless the answer is a stream.
+      expect(each.status === 204, each.id).toBe(each.response === null && !each.stream)
     }
   })
 

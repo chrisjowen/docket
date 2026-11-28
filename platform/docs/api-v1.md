@@ -50,6 +50,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | Spaces | `GET/POST …/spaces`, `GET/PATCH …/spaces/{space}`, `GET …/spaces/{space}/overview` (its Dockets tab), `GET …/spaces/{space}/new-docket` (New docket), `POST …/spaces/{space}/docket-drafts` (an AI draft to review) |
 | Dockets | `GET/POST …/dockets`, `GET/PATCH/DELETE …/dockets/{docket}`, `GET …/dockets/{docket}/summary` |
 | System accounts | `GET/POST …/system-accounts`, `GET …/system-accounts/overview` and `…/{id}/overview` (their pages), `GET/PATCH/DELETE …/system-accounts/{id}`, `PATCH …/tokens/{token}`, `GET/POST …/system-accounts/{id}/tokens`, `DELETE …/tokens/{token}` |
+| Ask | `GET …/ask` (the page), `POST …/ask` (the question, answered as an NDJSON stream; sessions only), `DELETE …/chats/{id}` |
 | Templates | `GET/POST …/templates`, `PATCH/DELETE …/templates/{id}` |
 | Oversight | `GET …/audit`, `GET …/audit/overview` (the audit log page), `GET …/usage` |
 | Inside a docket | `GET …/dockets/{docket}/graph` (its records and how they connect), `GET …/dockets/{docket}/activity`; `GET …/dockets/{docket}/proposals`, `POST …/proposals/{id}/decision`; `GET/POST …/dockets/{docket}/documents`, `GET/DELETE …/dockets/{docket}/document?path=`; `GET …/records/vocabulary`, `…/records/history`, `…/records/search`, `…/records/explain`, `POST …/records`, `…/records/links`, `…/records/evidence`, `POST …/dockets/{docket}/rebuild` |

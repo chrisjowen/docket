@@ -118,7 +118,7 @@
     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
     event.preventDefault()
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- Ask's resolved path, on the open docket
-    void goto(`${resolve('/o/[org]/ask', { org: org.slug })}${askScope}`)
+    void goto(`${href('/o/[org]/ask', { org: org.slug })}${askScope}`)
   }
 </script>
 
@@ -180,7 +180,7 @@
           </li>
           <li>
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Ask's resolved path, on the open docket -->
-            <a href="{resolve('/o/[org]/ask', { org: org.slug })}{askScope}" aria-current={current(orgPath('/ask'))}>
+            <a href="{href('/o/[org]/ask', { org: org.slug })}{askScope}" aria-current={current(orgPath('/ask'))}>
               <MessageSquareText size={17} aria-hidden="true" /> Ask
             </a>
           </li>
@@ -364,7 +364,7 @@
       <span class="grow"></span>
       {#if docketNo}<span class="docket-no hide-sm" data-testid="crumb-docket-no">{docketNo}</span>{/if}
       {#if org}
-        <a class="button primary small ask" href="{resolve('/o/[org]/ask', { org: org.slug })}{askScope}">
+        <a class="button primary small ask" href="{href('/o/[org]/ask', { org: org.slug })}{askScope}">
           <MessageSquareText size={15} aria-hidden="true" /> Ask
         </a>
       {/if}
@@ -394,7 +394,7 @@
         >
       {/if}
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Ask's resolved path, on the open docket -->
-      <a href="{resolve('/o/[org]/ask', { org: org.slug })}{askScope}" aria-current={current(orgPath('/ask'))}
+      <a href="{href('/o/[org]/ask', { org: org.slug })}{askScope}" aria-current={current(orgPath('/ask'))}
         ><MessageSquareText size={19} aria-hidden="true" /> Ask</a
       >
     {:else}

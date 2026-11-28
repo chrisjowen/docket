@@ -31,6 +31,7 @@ components, so a visitor cannot tell which drew a page.
 | The casebook (`/o/{account}`) | B5 | `accounts.casebook` |
 | New space (`/o/{account}/spaces/new`) | B5 | `spaces.create` |
 | New docket (`/o/{account}/s/{space}/new`) | B5 | `dockets.new`, `dockets.create`, `docket-drafts.create` |
+| Ask and a docket's Chat tab (`/o/{account}/ask`, `…/w/{docket}/ask`) | B5 | `chats.overview`, `chats.ask` (streamed), `chats.delete` |
 
 It calls the operations `@docket/api` defines ([`packages/api`](../../api),
 served at `GET /api/v1/openapi.json`), by their ids and with their types; the

@@ -58,7 +58,7 @@
         group: 'Pages',
         label: 'Ask',
         meta: '/',
-        href: `${resolve('/o/[org]/ask', { org: org.slug })}${workspace ? `?ws=${encodeURIComponent(workspace.slug)}` : ''}`,
+        href: `${href('/o/[org]/ask', { org: org.slug })}${workspace ? `?ws=${encodeURIComponent(workspace.slug)}` : ''}`,
         icon: MessageSquareText,
       },
     ]
@@ -70,7 +70,7 @@
         { group: 'Pages', label: 'Record · facts', meta: '', href: `${graph(ws)}?view=facts` },
         { group: 'Pages', label: 'Record · docket sheet', meta: '', href: `${graph(ws)}?view=timeline` },
         { group: 'Pages', label: 'Record · exhibits', meta: '', href: `${graph(ws)}?view=evidence` },
-        { group: 'Pages', label: `Chat · ${workspace.name} only`, meta: '', href: resolve('/o/[org]/w/[ws]/ask', { org: org.slug, ws }), icon: MessageSquareText },
+        { group: 'Pages', label: `Chat · ${workspace.name} only`, meta: '', href: href('/o/[org]/w/[ws]/ask', { org: org.slug, ws }), icon: MessageSquareText },
         { group: 'Pages', label: 'Documents', meta: '', href: href('/o/[org]/w/[ws]/documents', { org: org.slug, ws }) },
         { group: 'Pages', label: 'Schema', meta: '', href: href('/o/[org]/w/[ws]/ontology', { org: org.slug, ws }) },
         { group: 'Pages', label: 'Activity', meta: '', href: href('/o/[org]/w/[ws]/activity', { org: org.slug, ws }) },
@@ -129,7 +129,7 @@
         })
       }
     }
-    const ask = resolve('/o/[org]/ask', { org: org.slug })
+    const ask = href('/o/[org]/ask', { org: org.slug })
     const scope = workspace ? `&ws=${encodeURIComponent(workspace.slug)}` : ''
     listed.push(
       { group: 'Ask', label: `Search everything for “${wanted}”`, meta: 'no AI', href: `${ask}?mode=search&q=${encodeURIComponent(wanted)}${scope}`, icon: Search },

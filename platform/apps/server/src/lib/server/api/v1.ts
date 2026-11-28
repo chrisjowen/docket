@@ -171,6 +171,13 @@ export async function handleApiV1(event: RequestEvent): Promise<Response> {
     const answer = await handler(call)
     const status = answer.status ?? operation.status
     await recordCall(call, 'ok')
+    // A stream audits itself as it ends (the answer and its event are saved together).
+    if (answer.stream && operation.stream) {
+      return new Response(answer.stream, {
+        status,
+        headers: { 'content-type': `${operation.stream.contentType}; charset=utf-8`, 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-request-id': requestId, 'x-docket-api-version': API_VERSION },
+      })
+    }
     return respond(status, status === 204 ? null : answer.body, requestId)
   } catch (cause) {
     const error = errorOf(cause)

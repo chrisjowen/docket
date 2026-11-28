@@ -29,6 +29,7 @@ import {
 } from './schemas.js'
 import { acct, AUTH_ERRORS, caps, CREDENTIALS, name, op, SESSION, withAcct, type Credential } from './define.js'
 import { ACCOUNT_OPERATIONS } from './accounts.js'
+import { ASK_OPERATIONS } from './ask.js'
 import { DOCKET_OPERATIONS } from './dockets.js'
 import { ONTOLOGY_OPERATIONS } from './ontology.js'
 
@@ -61,7 +62,6 @@ export function compatible(wanted: string, served: string): boolean {
   return wantMajor === haveMajor && (wantMinor ?? 0) <= (haveMinor ?? 0)
 }
 
-
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** What a call needs, as data and as words. */
@@ -93,7 +93,7 @@ export interface Operation {
   status: 200 | 201 | 204
   errors: readonly ApiErrorCode[]
   /** For a streamed answer: its content type and each event's shape. */
-  stream?: { contentType: 'text/event-stream'; event: z.ZodType }
+  stream?: { contentType: 'text/event-stream' | 'application/x-ndjson'; event: z.ZodType }
   /** The opt-in MCP management tool that makes the same call, at the account's MCP address. */
   mcpTool?: string
 }
@@ -747,6 +747,7 @@ export const OPERATIONS = [
   ...DOCKET_OPERATIONS,
   ...ONTOLOGY_OPERATIONS,
   ...ACCOUNT_OPERATIONS,
+  ...ASK_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']
