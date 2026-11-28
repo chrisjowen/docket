@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { audit } from '@docket/platform-audit'
 import {
   addEvidence,
   describeResource,
@@ -25,7 +26,7 @@ import { askDeps } from '../ask-runtime'
 import { captureVocabulary, shown } from '../capture'
 import { activityActors, actorNames } from '../workspace'
 import { ApiFailure } from './caller'
-import { inDocket, writerOf, type ApiCall, type Handler } from './context'
+import { auditFields, inDocket, writerOf, type ApiCall, type DocketScope, type Handler } from './context'
 
 /**
  * A docket's record (the graph tab): what the capture forms offer, the
@@ -46,19 +47,25 @@ function refused(diagnostics: readonly Diagnostic[]): never {
   )
 }
 
-/** One capture as the caller (`writerOf`), its audit event in the same transaction. */
-async function capture(call: ApiCall, write: (scope: Parameters<Parameters<typeof inDocket>[1]>[0]) => Promise<WriteResult>) {
+/**
+ * One capture as the caller (`writerOf`), its audit event in the same transaction. A refused write is kept as the
+ * page kept it - the activity log's refused entry and the audit event saying invalid - and answered as an
+ * `invalid_request` once that is committed.
+ */
+async function capture(call: ApiCall, write: (scope: DocketScope) => Promise<WriteResult>) {
   const id = String(call.body.id ?? '')
   call.audit.target = [id.slice(0, 200)]
   const result = await inDocket(
     call,
     async (scope) => {
       const done = await write(scope)
-      if (hasErrors(done.diagnostics)) refused(done.diagnostics)
+      await audit(scope.ctx.tx, auditFields(call, hasErrors(done.diagnostics) ? 'invalid' : 'ok'))
       return done
     },
-    { cap: 'write', change: true, denied: 'You cannot write to this docket.' },
+    { cap: 'write', denied: 'You cannot write to this docket.' },
   )
+  call.audit.written = true
+  if (hasErrors(result.diagnostics)) refused(result.diagnostics)
   return { body: { id, created: result.created, changed: result.changed, diagnostics: shown(result.diagnostics) } }
 }
 

@@ -5,7 +5,7 @@
   import { FileText, FolderOpen, LoaderCircle, MessageSquareText, Search, Tag, Waypoints } from '@lucide/svelte'
   import { tick } from 'svelte'
 
-  import { handoff } from '$lib/ask/handoff.svelte'
+  import { handOff } from '$lib/ask/handoff.svelte'
   import { SHEET_KINDS } from '$lib/graph/browse'
   import type { ResultGroups } from '$lib/ask/groups'
   import { colourIn, type SearchHit, type TypeSlots } from '$lib/ask/model'
@@ -138,9 +138,10 @@
         label: `Ask: “${wanted}”`,
         meta: '↵',
         run: async () => {
+          // Handed over first: Ask may be a full page load away.
+          handOff(wanted)
           // eslint-disable-next-line svelte/no-navigation-without-resolve -- Ask's resolved path, with the open docket chosen
           await goto(scope ? `${ask}?${scope.slice(1)}` : ask)
-          handoff.question = wanted
         },
         icon: MessageSquareText,
       },

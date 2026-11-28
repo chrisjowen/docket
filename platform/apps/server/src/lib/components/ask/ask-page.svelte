@@ -14,7 +14,7 @@
   import CardGraph, { type CardLink, type CardNode } from '$lib/components/graph/card-graph.svelte'
   import Csrf from '$lib/components/csrf.svelte'
   import DocketMark from '$lib/components/shell/docket-mark.svelte'
-  import { handoff } from '$lib/ask/handoff.svelte'
+  import { clearHandoff, handedOff, handoff } from '$lib/ask/handoff.svelte'
   import {
     colourIn,
     isAgentAnswer,
@@ -215,9 +215,10 @@
 
   // The command menu's "Ask: …" lands here with the question to send.
   $effect(() => {
-    const question = handoff.question
+    void handoff.question
+    const question = handedOff()
     if (question === null || data.mode !== 'chat' || !composer) return
-    handoff.question = null
+    clearHandoff()
     void send(question)
   })
 

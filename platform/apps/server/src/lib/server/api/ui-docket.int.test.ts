@@ -268,6 +268,9 @@ describe.skipIf(!TEST_PG_URL)("the web UI's docket pages over /api/v1", () => {
       const refusedWrite = await f.api(f.as('writer'), 'POST', docket('/records'), { id: 'robot.x', type: 'robot', title: 'X', evidence })
       expect(refusedWrite).toMatchObject({ status: 400, body: { error: 'invalid_request', issues: [expect.objectContaining({ code: expect.any(String) })] } })
       expect((await f.api(f.as('writer'), 'GET', docket('/graph'))).body.entities.map((entity: Body) => entity.id)).not.toContain('robot.x')
+      // The refusal is kept, as the page kept it: in the activity log, and as invalid in the audit log.
+      expect(((await f.api(f.as('writer'), 'GET', docket('/activity'))).body.events as Body[]).find((event) => event.resource_id === 'robot.x')).toMatchObject({ outcome: 'refused' })
+      expect(((await f.api(f.as('owner'), 'GET', f.acct('/audit?docket=main&action=api.records.write'))).body.events as Body[]).map((event) => event.outcome)).toContain('invalid')
       expect(await f.api(f.as('writer'), 'POST', docket('/records/links'), { id: 'service.none', rel: 'uses', target: 'service.queue' })).toMatchObject({
         status: 400,
         body: { error_description: 'There is no resource service.none in this docket.' },

@@ -40,13 +40,15 @@ test.describe('isolation (Postgres)', () => {
     await carol.getByRole('button', { name: 'Create docket' }).click()
     await expect(carol).toHaveURL(new RegExp(`/o/${orgB}/w/secret/ontology$`))
     const workspace = `/o/${orgB}/w/secret`
-    for (const path of [`/o/${orgB}`, `/o/${orgB}/members`, `/o/${orgB}/audit`, workspace]) {
+    for (const path of [`/o/${orgB}`, workspace]) {
       const page = await alice.request.get(path)
       expect(page.status(), path).toBe(404)
     }
     // The pages the web UI draws read the API, which answers the same.
     const docketApi = `/api/v1/accounts/${orgB}/dockets/secret`
     for (const path of [
+      `/api/v1/accounts/${orgB}/members/overview`,
+      `/api/v1/accounts/${orgB}/audit/overview`,
       `${docketApi}/ontology`,
       `${docketApi}/ontology/versions`,
       `${docketApi}/ontology/export`,

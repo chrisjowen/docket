@@ -55,6 +55,16 @@ describe.skipIf(!TEST_PG_URL)("the web UI's account pages over /api/v1", () => {
       expect(asOwner.body.people.find((person: Body) => person.login === f.logins.lead)?.grants).toEqual([expect.objectContaining({ place: expect.objectContaining({ key: 'docket:main' }) })])
     })
 
+    it('members.remove: the Users page removes someone, and the next request of theirs answers as if the account did not exist', async () => {
+      await f.member('leaving', 'reader')
+      expect((await f.api(f.as('leaving'), 'GET', f.acct('/navigation'))).status).toBe(200)
+      expect(await f.api(f.as('writer'), 'DELETE', f.acct(`/members/${f.ids.leaving}`))).toMatchObject({ status: 403 })
+      expect((await f.api(f.as('owner'), 'DELETE', f.acct(`/members/${f.ids.leaving}`))).status).toBe(204)
+      expect(await f.api(f.as('leaving'), 'GET', f.acct('/navigation'))).toMatchObject({ status: 404 })
+      const events = (await f.api(f.as('owner'), 'GET', f.acct('/audit?action=api.members.remove'))).body.events as Body[]
+      expect(events.find((event) => event.outcome === 'ok')).toMatchObject({ actor: `user:${f.ids.owner}`, target: [`user:${f.ids.leaving}`] })
+    })
+
     it('is for members who are not guests: a guest, an outsider and the signed-out are refused', async () => {
       expect(await f.api(f.as('guest'), 'GET', f.acct('/members/overview'))).toMatchObject({ status: 404 })
       expect(await f.api(f.as('outsider'), 'GET', f.acct('/members/overview'))).toMatchObject({ status: 404 })

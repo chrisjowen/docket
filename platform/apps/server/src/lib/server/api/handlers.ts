@@ -473,15 +473,20 @@ export const HANDLERS: Record<string, Handler> = {
     const acct = await account(call)
     const { who, kind } = await granteeFrom(acct, call.params.user ?? '')
     if (who.kind !== 'user') throw new ApiFailure('not_found', 'No such member.')
-    await inPlatform(call, acct, async (tx) => {
+    // One transaction: the membership and its grants, then - as the account - what the directory said about them
+    // (no policy trusts a role they no longer hold here) and the audit event. Not inPlatform, which would enter
+    // the account a second time.
+    const { router } = runtime()
+    await router.withPlatform(async (tx) => {
       const removed = await removeMember(tx, { orgId: acct.org.id, userId: who.id, actor: acct.principal })
       if (kind === 'service') await notifyRevoked(tx, `user:${who.id}`)
       call.audit.target = [`user:${who.id}`]
       call.audit.args = removed
-      await runtime().router.enterTenant(tx, acct.org.id)
-      // What the directory said about them goes too: no policy trusts a role they no longer hold here.
+      await router.enterTenant(tx, acct.org.id)
       if (await removeMemberAttributes({ tx }, who.id)) await trustChanged(tx)
+      await audit(tx, auditFields(call, 'ok'))
     })
+    call.audit.written = true
     return { status: 204, body: null }
   },
 

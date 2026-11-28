@@ -44,9 +44,9 @@ test('G1: create an org, invite a writer who can write but not publish', async (
   const members = await (await bobPage.request.get(`/api/o/${slug}/members`)).json()
   const aliceId = members.members.find((member: { login: string }) => member.login === 'alice')
   expect(aliceId?.role).toBe('Owner')
-  const refused = await bobPage.request.post(`/o/${slug}/members?/invite`, {
-    form: { csrf: await csrfOf(bobPage), who: '@someone', role: 'admin' },
-    headers: { origin: new URL(bobPage.url()).origin },
+  const refused = await bobPage.request.post(`/api/v1/accounts/${slug}/invites`, {
+    data: { to: '@someone', role: 'admin', place: 'account' },
+    headers: { 'x-csrf-token': await csrfOf(bobPage) },
   })
   expect(refused.status()).toBe(403)
 
