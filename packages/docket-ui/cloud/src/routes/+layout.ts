@@ -10,9 +10,9 @@ import type { LayoutLoad } from './$types'
 export const ssr = false
 export const prerender = false
 
-/** The screens drawn signed out: signing in, and an invite's link. */
-const SIGNED_OUT = new Set(['/signin'])
-const signedOut = (path: string) => SIGNED_OUT.has(path) || path.startsWith('/invite/')
+/** The screens drawn signed out: signing in, an invite's link, and the quick start's public pages. */
+const SIGNED_OUT = new Set(['/signin', '/quickstart', '/quickstart/signin', '/quickstart/agent'])
+const signedOut = (path: string) => SIGNED_OUT.has(path) || path.startsWith('/invite/') || path.startsWith('/quickstart/agent/')
 
 const cookieTheme = (): Theme => themeOf(document.cookie.match(new RegExp(`(?:^|;\\s*)${THEME_COOKIE}=([^;]*)`))?.[1])
 

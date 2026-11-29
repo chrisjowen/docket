@@ -34,6 +34,15 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   sign-in (never a pasted key), check it worked, how to look things up and
   write them down, and, in the coding tools, ask before adding the
   post-tool and session-end capture hooks, with each tool's specifics.
+- The quick start (`/quickstart`), two simple ways in. On the website: sign
+  in, have a personal account and Me made at once ("Opening your case file"),
+  pick Claude, ChatGPT, Grok or Muse and whether you use its app or its
+  coding tool, and copy one thing - the address for a chat app, with its
+  clicks, or the one line for a coding tool - then choose how it remembers
+  and watch Me fill. Or ask your assistant: paste "Set up Docket using
+  <server>/AGENTS.md", with a click-through of how it goes in each one.
+  Someone signing in for the first time, with no account or invite, lands
+  there; Set up a team keeps the account wizard.
 
 ### Automatic capture into Docket Cloud from coding agents
 
