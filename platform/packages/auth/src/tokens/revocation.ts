@@ -102,6 +102,31 @@ export async function revokeWorkspaceCredentials(
   return { tokens: tokens.rowCount ?? 0, grants: grants.length }
 }
 
+/**
+ * Revokes every credential a user holds besides their sessions (§8.5), as
+ * setting a new password does: each API token they own, in every account, and
+ * each OAuth grant they approved, with its named connection and every access
+ * and refresh token issued under it. System accounts' tokens they made stay:
+ * those belong to the account, not to them.
+ */
+export async function revokeUserCredentials(tx: Tx, input: { userId: string; by: string; now?: Date }): Promise<{ tokens: number; grants: number }> {
+  const tokens = await tx.query(
+    'UPDATE platform.api_tokens SET revoked_at = $3, revoked_by = $2 WHERE owner_id = $1 AND revoked_at IS NULL',
+    [input.userId, input.by, input.now ?? new Date()],
+  )
+  const { rows } = await tx.query<{ grant_id: string }>(
+    `SELECT grant_id FROM platform.oauth_store WHERE account_id = $1 AND grant_id IS NOT NULL
+     UNION SELECT grant_id FROM platform.oauth_connections WHERE user_id = $1`,
+    [input.userId],
+  )
+  const grants = rows.map((row) => row.grant_id)
+  // Every row the authorization server keeps for them: grants and their tokens, and its own sessions.
+  await tx.query('DELETE FROM platform.oauth_store WHERE grant_id = ANY($1) OR account_id = $2', [grants, input.userId])
+  await tx.query('DELETE FROM platform.oauth_connections WHERE grant_id = ANY($1) OR user_id = $2', [grants, input.userId])
+  await notifyRevoked(tx, `user:${input.userId}`)
+  return { tokens: tokens.rowCount ?? 0, grants: grants.length }
+}
+
 export interface RevocationListener {
   /** False while the connection is down: lookups then lean on the TTL alone. */
   readonly connected: boolean

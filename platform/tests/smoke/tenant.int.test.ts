@@ -286,14 +286,14 @@ ${workerSources}auth:
       expect(google.headers.get('location')).toBe('/')
       expect(cookieOf(google, 'docket_session')).toBeDefined()
 
-      // An email and a password: signing up mails a link, which confirms the email and signs in.
+      // An email and a password: signing up mails a link, whose page takes the password, confirms the email and signs in.
       const post = (path: string, body: unknown) =>
         fetch(`${url}/api/v1/auth/${path}`, { method: 'POST', headers: { origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      expect((await post('email/signup', { email: 'kim@example.com', password: 'kim chose this password' })).status).toBe(204)
+      expect((await post('email/signup', { email: 'kim@example.com' })).status).toBe(204)
       const mails = await Promise.all((await readdir(join(dir, 'mail'))).map(async (file) => JSON.parse(await readFile(join(dir, 'mail', file), 'utf8'))))
       const token = /\/signin\/verify\?token=([A-Za-z0-9_-]+)/.exec(mails.find((mail) => mail.to === 'kim@example.com')?.text ?? '')?.[1]
       expect(token).toBeDefined()
-      const verified = await post('email/verify', { token })
+      const verified = await post('email/verify', { token, password: 'kim chose this password' })
       expect(verified.status).toBe(200)
       expect(cookieOf(verified, 'docket_session')).toBeDefined()
       expect(cookieOf(await post('password', { login: 'kim@example.com', password: 'kim chose this password' }), 'docket_session')).toBeDefined()

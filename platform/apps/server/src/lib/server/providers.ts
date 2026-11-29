@@ -16,8 +16,8 @@ import { isSelfChosenLogin, signinAllowEntry, type SigninAllowEntry } from '@doc
  *   `[{ name, label, issuer, clientId, clientSecret | clientSecretFile, scopes }]`.
  * - `DOCKET_PASSWORD_USERS`: a JSON list of password users,
  *   `[{ login, name, email, password | passwordFile }]`.
- * - `DOCKET_PASSWORD_SELF_SERVICE`: `true` lets anyone sign up with an email
- *   and a password, confirmed by an emailed link.
+ * - `DOCKET_PASSWORD_SELF_SERVICE`: `true` lets anyone sign up with an email,
+ *   choosing their password on the page an emailed link opens.
  * - `DOCKET_SIGNIN_ALLOW`: comma-separated emails, `@domain`s and non-GitHub
  *   logins that may sign in and create accounts (GitHub logins stay in
  *   `DOCKET_BETA_ALLOWLIST`), never a login email sign-up or Google gives.

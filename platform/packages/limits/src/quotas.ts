@@ -17,8 +17,13 @@ export const RATE_LIMITS = {
   writesPerToken: perMinute(30),
   /** Sign-in requests (the sign-in page, GitHub redirect and callback) per client address. */
   signInPerAddress: perMinute(30),
-  /** Password attempts per login, from anywhere: 10, then one every 6 minutes, so guessing one person's password is slow even from many addresses. */
+  /**
+   * Password attempts per login (or email) from one client address: 10, then one every 6 minutes. Counted per
+   * address, so someone guessing from one place cannot lock the person out from everywhere else.
+   */
   passwordPerLogin: { capacity: 10, perSecond: 1 / 360 },
+  /** Password attempts per login (or email) across every address: 100 an hour, so guessing one person's password stays slow even from many addresses. */
+  passwordPerLoginCeiling: { capacity: 100, perSecond: 100 / 3600 },
   /** Password attempts per client address, across every login and email: 20, then one every 30 seconds. */
   passwordPerAddress: { capacity: 20, perSecond: 1 / 30 },
   /** Sign-up and password-reset emails per address emailed: 3, then one every 20 minutes, so nobody's mailbox is flooded. */
@@ -75,11 +80,17 @@ export function signInLimits(address: string, rule: BucketRule = RATE_LIMITS.sig
 
 /**
  * The limits a password attempt counts against, beside its address's sign-in
- * limit: its login's (or email's), and, given one, its client address's.
+ * limit: its login's (or email's) from its client address, the login's
+ * ceiling across every address, and the client address's across every login.
+ * The tight limit is per login and address, so wrong guesses from one address
+ * never lock the login's owner out from another; the ceiling still bounds
+ * guessing from many. Without an address, the tight limit is the login's alone.
  */
 export function passwordLimits(login: string, address?: string | null): Limit[] {
+  const name = login.toLowerCase()
   return [
-    { scope: 'login', what: 'password attempts', key: `password:${login.toLowerCase()}`, rule: RATE_LIMITS.passwordPerLogin },
+    { scope: 'login', what: 'password attempts', key: address ? `password:${name}:${address}` : `password:${name}`, rule: RATE_LIMITS.passwordPerLogin },
+    { scope: 'login', what: 'password attempts', key: `password-login:${name}`, rule: RATE_LIMITS.passwordPerLoginCeiling },
     ...(address ? [{ scope: 'address', what: 'password attempts', key: `password-address:${address}`, rule: RATE_LIMITS.passwordPerAddress } satisfies Limit] : []),
   ]
 }

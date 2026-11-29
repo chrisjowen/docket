@@ -164,23 +164,16 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
   },
 
   /**
-   * Signing up with an email and a password: a link that confirms the email goes to it, or, when it already has an
-   * account, a note telling its owner so. Either way the answer is the same.
+   * Signing up with an email alone: a link whose page lets the mailbox owner choose their password goes to it, or,
+   * when it already has an account, a note telling its owner so. Either way the answer is the same.
    */
   'auth.email.signup': async ({ event, body }) => {
     const { emailSignup, router, origin } = getRuntime()
     if (!emailSignup) throw new ApiFailure('not_found', NO_EMAIL_SIGNUP)
     const email = signupAddress(String(body.email ?? ''))
-    const secret = String(body.password ?? '')
-    checkNewPassword(secret)
     await limited(emailRequestLimits('signup', email, clientAddress(event)), 'Too many sign-ups.')
     const started = await router.withPlatform(async (tx) => {
-      const result = await signUpWithEmail(tx, {
-        email,
-        password: secret,
-        name: typeof body.name === 'string' ? body.name : null,
-        next: typeof body.next === 'string' ? safeNext(body.next) : null,
-      })
+      const result = await signUpWithEmail(tx, { email, next: typeof body.next === 'string' ? safeNext(body.next) : null })
       await audit(tx, auditInput(event, { action: 'auth.signup', outcome: 'ok', orgId: null, target: ['email'] }))
       return result
     })
@@ -189,12 +182,21 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
     return { status: 204, body: null }
   },
 
-  /** A sign-up's emailed link: confirms the email, makes the account, and signs in where the server lets that email in. */
+  /**
+   * A sign-up's emailed link, with the password its reader chose on the page it opened: confirms the email, makes
+   * the account with that password, and signs in where the server lets that email in.
+   */
   'auth.email.verify': async ({ event, body }) => {
     const { emailSignup, router } = getRuntime()
     if (!emailSignup) throw new ApiFailure('not_found', NO_EMAIL_SIGNUP)
+    const secret = String(body.password ?? '')
+    checkNewPassword(secret)
     const outcome = await router.withPlatform(async (tx) => {
-      const entry = await followVerifyLink(tx, { token: String(body.token ?? '') })
+      const entry = await followVerifyLink(tx, {
+        token: String(body.token ?? ''),
+        password: secret,
+        name: typeof body.name === 'string' ? body.name : null,
+      })
       if (!entry) {
         await audit(tx, auditInput(event, { action: 'auth.verify', outcome: 'invalid', orgId: null, target: ['email'] }))
         return { kind: 'invalid' as const }
@@ -205,7 +207,7 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
     })
     event.locals.audited = true
     if (outcome.kind === 'invalid') throw new ApiFailure('invalid_request', 'That link has expired or was already used. If you confirmed your email already, sign in; otherwise sign up again.')
-    if (outcome.kind === 'refused') throw new ApiFailure('forbidden', `Your email is confirmed. ${INVITE_ONLY}`)
+    if (outcome.kind === 'refused') throw new ApiFailure('forbidden', `Your email is confirmed and your password is set. ${INVITE_ONLY}`)
     signedIn(event, outcome.session)
     return { status: 200, body: { next: outcome.next } }
   },
@@ -226,7 +228,10 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
     return { status: 204, body: null }
   },
 
-  /** A password-reset link: sets the new password, ends every other session, and signs in where the server lets that email in. */
+  /**
+   * A password-reset link: sets the new password, ends every other session, revokes the user's API tokens and OAuth
+   * grants, and signs in where the server lets that email in.
+   */
   'auth.email.reset': async ({ event, body }) => {
     const { emailSignup, router } = getRuntime()
     if (!emailSignup) throw new ApiFailure('not_found', NO_EMAIL_SIGNUP)

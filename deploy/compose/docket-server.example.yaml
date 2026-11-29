@@ -32,7 +32,7 @@ auth:
     clientSecret: { env: DOCKET_GITHUB_CLIENT_SECRET }
   # Other ways in, beside GitHub or instead of it (docs/self-hosting.md, Sign-in):
   # google: { clientId: replace-me.apps.googleusercontent.com, clientSecret: { env: DOCKET_GOOGLE_CLIENT_SECRET } }
-  # password: { selfService: true }   # email sign-up, confirmed by an emailed link
+  # password: { selfService: true }   # email sign-up: the emailed link's page sets the password
   access:
     # A private install: only the people listed sign in (invite-only, the default; open lets any GitHub account sign up).
     signup: invite-only

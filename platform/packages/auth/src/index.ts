@@ -82,6 +82,7 @@ export {
   listenForRevocations,
   notifyRevoked,
   revokeApiToken,
+  revokeUserCredentials,
   revokeWorkspaceCredentials,
 } from './tokens/revocation.js'
 export type { RevocationListener } from './tokens/revocation.js'

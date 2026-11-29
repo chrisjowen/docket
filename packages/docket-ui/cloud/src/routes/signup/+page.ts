@@ -6,7 +6,7 @@ import { safeNext } from '$platform/next'
 
 import type { PageLoad } from './$types'
 
-/** Signing up with an email and a password (§8.1), where the server offers it; someone already signed in goes on. */
+/** Signing up with an email (§8.1), where the server offers it; someone already signed in goes on. */
 export const load: PageLoad = async ({ fetch, url, parent }) => {
   const next = safeNext(url.searchParams.get('next'))
   const { user } = await parent()

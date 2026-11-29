@@ -414,7 +414,7 @@ auth:                              # turn on any of these, together or alone
   password:
     users:                         # people you give a password; the list is the config's
       - { login: ops.admin, email: ops@example.com, password: { file: /run/secrets/docket/ops-admin-password } }
-    selfService: true              # and anyone may sign up with an email and a password, confirmed by email
+    selfService: true              # and anyone may sign up with an email, choosing a password on the emailed link
   access:
     signup: invite-only                       # the default; open: anyone who signs in may create an account
     allow: [ada, '@example.com', ops.admin]   # invite-only: besides members and invitees, GitHub logins, emails, @domains, other logins
@@ -446,7 +446,7 @@ integrations:
 | `auth.google` | Sign-in with Google: an OAuth client of your own, `clientId` and `clientSecret`. Called back at `<publicUrl>/auth/oidc/google/callback`. Always Google's own issuer, accounts.google.com; `issuer` stands a test's fake issuer on this machine in for it, outside production only. |
 | `auth.oidc.<name>` | Sign-in with an OpenID Connect provider: `issuer`, `clientId`, `clientSecret`, and optionally `label` and `scopes` (default `profile email`). Called back at `<publicUrl>/auth/oidc/<name>/callback`. |
 | `auth.password.users` | People who sign in with a login and a password you give them: `login`, `password`, and optionally `name` and `email`. |
-| `auth.password.selfService` | `true`: anyone may sign up with an email and a password, confirm the email by an emailed link, and reset a forgotten password by another. `users` may then be left out. Default `false`. |
+| `auth.password.selfService` | `true`: anyone may sign up with an email, choose their password on the page an emailed link opens, and reset a forgotten password by another. `users` may then be left out. Default `false`. |
 | `auth.local` | `{ login }`: one-click sign-in as that login, with no provider: on loopback and outside production only, for a local preview. |
 | `auth.access` | `signup`: `invite-only` (the default), or `open`, where anyone a sign-in provider vouches for may sign in and create an account. `allow`: on an invite-only server, who may sign in and create accounts besides members and invitees: GitHub logins, emails, `@domain`s and other providers' logins. `admins`: platform administrators, by login or email. A login email sign-up or Google gives (`ada.email`, `ada.google`) is refused in both: anyone may choose it, so list those people by email. |
 | `mail` | How invite and sign-in emails are sent: `smtp` (`smtp://host[:port]` or `smtps://host[:port]`), `from`, and optionally `user` and `password` (a secret). Without it, the `DOCKET_MAIL` variables below, if set. |
@@ -517,22 +517,29 @@ off until the config names it.
   new hash when you change their secret and restart, and stops the password
   of anyone you take off the list. A password login has a `.` or `_` in it,
   like `jo.bloggs` or `ops_admin`, so no GitHub account can ever have it.
-  Attempts are limited per address and per login.
+  Attempts are limited per address, and per login from each address (10,
+  then one every 6 minutes), so wrong guesses from one place never lock the
+  person out from another, with a ceiling per login across every address
+  (100 an hour).
 - **Email sign-up** (`selfService: true`) lets anyone make their own password
-  sign-in: they give an email, a password of at least 10 characters and
-  optionally a name, and the server emails them a link that confirms the
-  address. Their account exists only once that link is followed, with the
-  password chosen at that sign-up, so signing up with someone else's email
-  first plants nothing. They then sign in with the email and password on the
-  same form, and a forgotten password is reset by an emailed link, which also
-  ends every session they had. Passwords are kept only as salted scrypt
+  sign-in: they give an email alone, and the server emails them a link. The
+  page it opens asks for a password of at least 10 characters and optionally
+  a name, and nothing is sent until they submit it: their account exists only
+  once the mailbox's owner has chosen its password there. Signing up takes no
+  password, so someone who signs up with another person's email never learns
+  the password of the account that person makes. They then sign in with the
+  email and password on the same form, and a forgotten password is reset by
+  an emailed link, which also ends every session they had and revokes every
+  API token they own and every OAuth grant (connected app) they approved.
+  Passwords are kept only as salted scrypt
   hashes and each link only as a SHA-256 hash; a link works once, a
   confirmation for 24 hours and a reset for one hour. The pages and the API
   answer a sign-up or a reset alike whether or not the email has an account,
   and an email that has one gets a note saying so instead of a link. Sign-up
   and reset requests are limited per address and per email (three emails to
-  one address, then one every 20 minutes), and password attempts per email
-  and per address. Signing in this way gives a login like `ada.email`.
+  one address, then one every 20 minutes), and password attempts as a
+  login's are: per address, per email from each address, and per email
+  across every address. Signing in this way gives a login like `ada.email`.
   Turning `selfService` off turns email sign-in off too. Its emails go
   through `mail` (or `DOCKET_MAIL`), below: set it to an SMTP server, or
   nobody outside a local preview receives them. Anyone may sign up with any
@@ -694,7 +701,8 @@ rebuilds from Postgres.
 
 - **Linking identities.** A person who signs in with a second provider is a
   second user until an account settings page can link the two.
-- **Password changes** happen in the config. There is no page for changing
-  your own password or resetting it by email yet.
+- **Password changes** for the users the config lists happen in the config.
+  There is no page for changing your own password yet; an email sign-up's
+  password is reset by email.
 - **Per-space stores and models.** Every account uses the stores and models
   in the config. Choosing them per space is not built yet.
