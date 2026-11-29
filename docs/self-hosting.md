@@ -502,8 +502,11 @@ holding an open invite's link (an invite by email; one to a GitHub login only
 for that login), and whoever `auth.access.allow` names; only those on `allow`
 may create accounts. Anyone else who signs in is told the server is
 invite-only. With `signup: open`, anyone a sign-in provider you configured
-vouches for may sign in and create accounts, at `/start`, which then walks
-them through a first space, docket, AI client and invites. A GitHub OAuth App
+vouches for may sign in and create accounts. Someone signing in for the first
+time, with no account or invite, starts the quick start (`/quickstart`): a
+personal account of their own with a docket called Me, made at once, then
+connecting their assistant; `/start` still walks them through setting up a
+team account's first space, docket, AI client and invites. A GitHub OAuth App
 lets any GitHub account in, so open sign-up with GitHub is open to everyone
 on GitHub, each spending your AI key.
 
@@ -514,7 +517,7 @@ account already past one keeps everything it has. The operator console
 
 | Variable | Default | What it limits |
 | --- | --- | --- |
-| `DOCKET_ACCOUNTS_PER_PERSON` | none; `1` with open sign-up | Accounts one person may own. Someone who already owns more keeps them; platform admins (`auth.access.admins`) are exempt. |
+| `DOCKET_ACCOUNTS_PER_PERSON` | none; `1` with open sign-up | Accounts one person may own, not counting their personal account. Someone who already owns more keeps them; platform admins (`auth.access.admins`) are exempt. |
 | `DOCKET_ACCOUNT_SEATS` | `25` | Seats per account: people, system accounts and open invites. |
 | `DOCKET_ACCOUNT_DOCKETS` | `5` | Dockets per account. |
 | `DOCKET_DOCUMENTS_PER_DOCKET` | `10000` | Documents per docket. |
