@@ -3,8 +3,8 @@ name: docket
 description: Self-hosted Docket over local files or Postgres, with an opt-in multi-tenant API, web UI and worker.
 type: application
 # The chart and the image release together, at docket's version.
-version: 0.16.0
-appVersion: "0.16.0"
+version: 0.17.0
+appVersion: "0.17.0"
 home: https://github.com/chrisjowen/docket/blob/main/docs/deploy.md
 sources:
   - https://github.com/chrisjowen/docket
