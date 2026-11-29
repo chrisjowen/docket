@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { PLATFORM_SCOPE, verifyAllChains } from '@docket/platform-audit'
+import { pruneEmailTokens } from '@docket/platform-auth'
 import { pruneBuckets } from '@docket/platform-limits'
 import type { TenantRouter } from '@docket/platform-tenancy'
 import type pg from 'pg'
@@ -49,7 +50,8 @@ export async function runChainCheckIfDue(pool: pg.Pool, router: TenantRouter): P
 
 /**
  * The API's housekeeping, until the worker takes it over: the nightly audit
- * chain check (§10) and pruning idle rate-limit buckets. Runs shortly after
+ * chain check (§10), pruning idle rate-limit buckets, and deleting emailed
+ * sign-in links long expired. Runs shortly after
  * start and then every 15 minutes; errors are logged, never thrown.
  */
 export function startJobs(pool: pg.Pool, router: TenantRouter): () => void {
@@ -63,6 +65,11 @@ export function startJobs(pool: pg.Pool, router: TenantRouter): () => void {
       await pruneBuckets(pool)
     } catch (error) {
       console.error(`jobs: prune rate buckets: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    try {
+      await router.withPlatform((tx) => pruneEmailTokens(tx))
+    } catch (error) {
+      console.error(`jobs: prune email links: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
   const first = setTimeout(() => void tick(), 30_000)

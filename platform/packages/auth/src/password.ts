@@ -26,7 +26,7 @@ import {
 /** OWASP's scrypt parameters: N = 2^17, r = 8, p = 1 (128 MiB per hash). */
 const PARAMS = { N: 2 ** 17, r: 8, p: 1 } as const
 const KEY_LENGTH = 32
-const MAX_PASSWORD = 1024
+export const MAX_PASSWORD = 1024
 /** At least this long: a password the operator set for someone, not a PIN. */
 export const MIN_PASSWORD = 12
 

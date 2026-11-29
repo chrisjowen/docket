@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { oidcProviders, passwordUsers, signinAllowList } from './providers'
+import { googleFromEnv, oidcProviders, passwordSelfService, passwordUsers, signinAllowList } from './providers'
 
 const dir = mkdtempSync(join(tmpdir(), 'docket-providers-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -50,6 +50,45 @@ describe('sign-in providers from the environment', () => {
     expect(() => oidcProviders(JSON.stringify([{ name: 'a', issuer: 'https://x.example', clientId: 'c' }]), site)).toThrow(/clientSecret or clientSecretFile/)
     const twice = { name: 'a', issuer: 'https://x.example', clientId: 'c', clientSecret: 's' }
     expect(() => oidcProviders(JSON.stringify([twice, twice]), site)).toThrow(/twice/)
+  })
+
+  it('reads Google as the OIDC provider google, needing only a client id and secret', () => {
+    expect(googleFromEnv({}, site)).toBeNull()
+    const google = googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id.apps.googleusercontent.com', DOCKET_GOOGLE_CLIENT_SECRET: 'g-secret' }, site)
+    expect(google).toEqual({
+      name: 'google',
+      label: 'Google',
+      issuer: 'https://accounts.google.com',
+      clientId: 'id.apps.googleusercontent.com',
+      clientSecret: 'g-secret',
+      redirectUri: 'https://docket.example/auth/oidc/google/callback',
+      scopes: ['profile', 'email'],
+    })
+    writeFileSync(join(dir, 'google'), 'g-from-file\n')
+    expect(googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id', DOCKET_GOOGLE_CLIENT_SECRET_FILE: join(dir, 'google') }, site)?.clientSecret).toBe('g-from-file')
+    // Beside the other providers, and before them on the sign-in page.
+    const providers = oidcProviders(JSON.stringify([{ name: 'okta', issuer: 'https://login.example.com', clientId: 'c', clientSecret: 's' }]), { ...site, google })
+    expect([...providers.keys()]).toEqual(['google', 'okta'])
+    expect(() => oidcProviders(JSON.stringify([{ name: 'google', issuer: 'https://x.example', clientId: 'c', clientSecret: 's' }]), { ...site, google })).toThrow(/Google sign-in's own/)
+  })
+
+  it('stands a fake issuer on this machine in for Google outside production only, and refuses half a Google client', () => {
+    const local = { origin: 'http://127.0.0.1:4390', production: false }
+    const fake = { DOCKET_GOOGLE_CLIENT_ID: 'id', DOCKET_GOOGLE_CLIENT_SECRET: 's', DOCKET_GOOGLE_ISSUER: 'http://127.0.0.1:4472' }
+    expect(googleFromEnv(fake, local)).toMatchObject({ name: 'google', issuer: 'http://127.0.0.1:4472', allowHttp: true })
+    expect(() => googleFromEnv(fake, { ...local, production: true })).toThrow(/https/)
+    expect(() => googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id' }, site)).toThrow(/DOCKET_GOOGLE_CLIENT_SECRET/)
+    expect(() => googleFromEnv({ DOCKET_GOOGLE_CLIENT_SECRET: 's' }, site)).toThrow(/DOCKET_GOOGLE_CLIENT_ID/)
+    expect(() => googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id', DOCKET_GOOGLE_CLIENT_SECRET: 's', DOCKET_GOOGLE_CLIENT_SECRET_FILE: '/x' }, site)).toThrow(/not both/)
+  })
+
+  it('reads whether anyone may sign up with an email and a password', () => {
+    expect(passwordSelfService(undefined)).toBe(false)
+    expect(passwordSelfService('')).toBe(false)
+    expect(passwordSelfService('false')).toBe(false)
+    expect(passwordSelfService('true')).toBe(true)
+    expect(passwordSelfService('1')).toBe(true)
+    expect(() => passwordSelfService('yes')).toThrow(/true or false/)
   })
 
   it('reads password users, each password inline or from a file', () => {

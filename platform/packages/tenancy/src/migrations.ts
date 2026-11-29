@@ -46,6 +46,7 @@ import platform0021 from '../migrations/platform/0021_invite_links.sql?raw'
 import platform0022 from '../migrations/platform/0022_account_limits.sql?raw'
 import platform0023 from '../migrations/platform/0023_ai_tier_grandfathering.sql?raw'
 import platform0024 from '../migrations/platform/0024_personal_accounts.sql?raw'
+import platform0025 from '../migrations/platform/0025_email_signins.sql?raw'
 
 export interface Migration {
   version: number
@@ -89,6 +90,7 @@ export const PLATFORM_MIGRATIONS: readonly Migration[] = [
   { version: 22, name: '0022_account_limits', sql: platform0022 },
   { version: 23, name: '0023_ai_tier_grandfathering', sql: platform0023 },
   { version: 24, name: '0024_personal_accounts', sql: platform0024 },
+  { version: 25, name: '0025_email_signins', sql: platform0025 },
 ]
 
 export const ORG_MIGRATIONS: readonly Migration[] = [
