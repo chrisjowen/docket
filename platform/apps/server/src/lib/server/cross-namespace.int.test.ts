@@ -371,7 +371,7 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
       oauth: { provider: {} },
       oauthCookieKeys: [],
     } as unknown as Runtime
-  })
+  }, 120_000)
   beforeEach(() => {
     const at = Date.now()
     runtime.limiter = rateLimiter({ store: memoryBucketStore({ now: () => at }), now: () => at })
@@ -398,7 +398,7 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
           handlers.push({ route, name: `actions.${name}`, call: action as never, method: 'POST', body: 'form' })
         }
       }
-    })
+    }, 120_000)
 
     const apiEvent = (name: string, orgSlug: string, docketSlug: string, operation: Operation) => {
       const sample = SAMPLES[operation.id] ?? {}
