@@ -28,6 +28,11 @@ export const ConsentView = z.object({
   }),
   /** The MCP address asked for: a docket's, or the account's. */
   resource: z.string().nullable(),
+  /**
+   * The bare address (`/mcp`, quick start): the signed-in person's personal account, whose Me docket comes first.
+   * With no personal account yet, `target` is null: allowing makes the account (or `personal.ensure` first).
+   */
+  personal: z.boolean(),
   /** The connection's name to start from: the client's, and where this browser signs in from. */
   suggestedName: z.string(),
   /** What it would reach; null where the user cannot let a client in (no access to the docket, or to any). */

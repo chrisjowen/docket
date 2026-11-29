@@ -23,6 +23,11 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   to it with OAuth in the browser, no keys pasted, and reaches the signed-in
   person's personal account. Its metadata is at
   `/.well-known/oauth-protected-resource/mcp`.
+- A simpler consent screen for the bare address: "Let Claude Code use your
+  Docket?", with Me already ticked and the connection already named; naming
+  it and read-only sit under More options, and where the browser goes back to
+  stays in plain view. Someone with no personal account yet has theirs made
+  first ("Opening your case file").
 
 ### The multi-tenant server from `docket serve` and `docket open`
 

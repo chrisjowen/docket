@@ -1,13 +1,34 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { Building2, KeyRound, Laptop, ShieldAlert, ShieldCheck } from '@lucide/svelte'
+  import { Building2, Check, KeyRound, Laptop, ShieldAlert, ShieldCheck } from '@lucide/svelte'
+  import { invalidateAll } from '$app/navigation'
+  import { onMount } from 'svelte'
 
   import { text, useActions } from '$lib/actions'
-  import { call } from '$lib/api'
+  import { ApiError, call } from '$lib/api'
   import AuthFrame from '$platform/components/auth-frame.svelte'
   import Csrf from '$platform/components/csrf.svelte'
 
   let { data, form } = $props()
+
+  // The bare address (quick start) for someone with no personal account yet: it is made here, before they are
+  // asked, as "Opening your case file", so the screen can show Me ticked. Allowing would make it too.
+  let making = $state<'idle' | 'making' | 'failed'>('idle')
+  let makingProblem = $state('')
+  onMount(async () => {
+    if (!data.personal || data.target) return
+    making = 'making'
+    try {
+      await call(fetch, 'personal.ensure', { body: {} })
+      await invalidateAll()
+      making = 'idle'
+    } catch (cause) {
+      making = 'failed'
+      makingProblem = cause instanceof ApiError ? cause.message : 'Your Docket could not be set up. Try again.'
+    }
+  })
+  /** Where the browser goes back to, as a person reads it. */
+  const backTo = $derived(data.client.localApp ? `${data.client.redirectHost} (this computer)` : (data.client.redirectHost ?? 'your assistant'))
 
   // Its forms, as the server's page posted them: oauth.consent.approve and .deny record the answer, then the browser
   // goes on to the authorization server, which sends it back to the client.
@@ -55,12 +76,21 @@
 
 <AuthFrame>
   {#snippet pitch()}
+    {#if data.personal}
+      <h1 class="hero">Your assistant is asking to use your <em>Docket</em>.</h1>
+      <p class="lede">
+        Docket is a memory you both can check: it looks things up there before it asks you again, and writes down what
+        it learns with where it learned it. You can see every memory, and disconnect it any time from Your tokens &
+        connections.
+      </p>
+    {:else}
     <h1 class="hero">An MCP client is asking to connect as you.</h1>
     <p class="lede">
       It becomes a named connection that acts as you: never more than you can do, and narrower if you choose. Its
       tokens last 15 minutes at a time, renewed for up to 30 days. You can rename or revoke it at any time on Your
       tokens & connections.
     </p>
+    {/if}
   {/snippet}
 
   {#if form && 'continueTo' in form}
@@ -71,6 +101,62 @@
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
       <a href={String(form.continueTo)} data-sveltekit-reload>continue to the client</a>.
     </p>
+  {:else if data.personal && !data.target && making !== 'failed'}
+    <div class="personal" data-testid="consent-making">
+      <span class="label">Opening your case file</span>
+      <h2>Setting up your <em>Docket</em>…</h2>
+      <div class="ledger">
+        <div class="on"><span class="tick"><Check size={12} aria-hidden="true" /></span><span>Signed in as <b>{data.user?.name ?? data.user?.login}</b></span></div>
+        <div class:on={making === 'making'}><span class="tick"><Check size={12} aria-hidden="true" /></span><span>Made your personal Docket</span></div>
+        <div class:on={making === 'making'}><span class="tick"><Check size={12} aria-hidden="true" /></span><span>Opened your docket, <b>Me</b></span></div>
+      </div>
+    </div>
+  {:else if data.personal && data.target}
+    <div class="personal" data-testid="consent-personal">
+      <div class="asker">
+        <span class="logo" aria-hidden="true">{data.client.name.slice(0, 1).toUpperCase()}</span>
+        <div>
+          <span class="label">Asking for access</span>
+          <h2>Let {data.client.name} use your <em>Docket</em>?</h2>
+        </div>
+      </div>
+      {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
+      <form method="POST" action="?/approve" class="stack">
+        <Csrf token={data.csrf} />
+        <input type="hidden" name="reach" value="chosen" />
+        <p class="muted small">It will be able to look things up and save new memories in:</p>
+        <div class="checks" data-testid="consent-dockets">
+          {#each data.target.dockets as docket (docket.id)}
+            <label class="check">
+              <input type="checkbox" name="docket" value={docket.id} checked={docket.slug === 'me'} />
+              <span><b>{docket.name}</b><span class="muted small">{docket.slug === 'me' ? 'your personal docket' : docket.space}</span></span>
+            </label>
+          {/each}
+        </div>
+        {#if data.client.device}
+          <p class="small" data-testid="device-sign-in">It signs in on <b>the device that showed you the code</b>. Only allow this if you just asked it to connect.</p>
+        {:else}
+          <p class="small" data-testid="redirect-host">
+            After you allow it, you go back to <b class="host-inline">{backTo}</b>. Only allow this if you just asked {data.client.name} to connect.
+          </p>
+        {/if}
+        <details class="fold">
+          <summary>More options</summary>
+          <label>
+            Name this connection
+            <input name="name" value={data.suggestedName} maxlength="80" required autocomplete="off" data-testid="connection-name" />
+          </label>
+          <label class="choice">
+            <input type="checkbox" name="readOnly" data-testid="connection-read-only" />
+            <span>Only let it read, never save</span>
+          </label>
+        </details>
+        <div class="actions end">
+          <button class="button ghost" type="submit" formaction="?/deny" formnovalidate>Cancel</button>
+          <button class="button accent" type="submit">Allow</button>
+        </div>
+      </form>
+    </div>
   {:else}
     <h2>Allow <span class="client">{data.client.name}</span>?</h2>
 
@@ -197,8 +283,12 @@
       </form>
     {:else}
       <p class="alert" role="alert">
-        This client asks for a docket, or an account, you do not have access to{data.resource ? ` (${data.resource})` : ''}.
-        You can only deny it.
+        {#if data.personal}
+          {makingProblem || 'Your Docket could not be set up.'} You can only deny this request.
+        {:else}
+          This client asks for a docket, or an account, you do not have access to{data.resource ? ` (${data.resource})` : ''}.
+          You can only deny it.
+        {/if}
       </p>
       <form method="POST" action="?/deny">
         <Csrf token={data.csrf} />
@@ -209,6 +299,113 @@
 </AuthFrame>
 
 <style>
+  .personal {
+    display: grid;
+    gap: 1rem;
+  }
+  .personal h2 {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    font-size: 1.6rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .personal h2 em {
+    font-style: italic;
+    color: var(--signal);
+  }
+  .asker {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  .asker > div {
+    display: grid;
+    gap: 0.2rem;
+  }
+  .logo {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 600;
+  }
+  .checks {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .check {
+    display: flex;
+    gap: 0.7rem;
+    align-items: flex-start;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-weight: 400;
+  }
+  .check input {
+    margin-top: 0.2rem;
+    accent-color: var(--signal);
+  }
+  .check > span {
+    display: grid;
+    gap: 0.1rem;
+  }
+  .host-inline {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+  .fold {
+    font-size: 0.8125rem;
+    color: var(--mute);
+  }
+  .fold summary {
+    cursor: pointer;
+  }
+  .fold label {
+    margin-top: 0.6rem;
+    color: var(--ink);
+  }
+  .actions.end {
+    justify-content: flex-end;
+  }
+  .ledger {
+    display: grid;
+  }
+  .ledger > div {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--rule);
+    opacity: 0.25;
+    transition: opacity 0.4s;
+  }
+  .ledger > div:last-child {
+    border-bottom: 0;
+  }
+  .ledger > div.on {
+    opacity: 1;
+  }
+  .tick {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid var(--rule-2);
+  }
+  .ledger > div.on .tick {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #fff;
+  }
   .client {
     color: var(--primary);
   }

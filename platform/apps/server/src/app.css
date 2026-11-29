@@ -287,6 +287,15 @@ code {
   border-color: var(--signal);
   color: var(--signal-ink);
 }
+.button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--mute);
+}
+.button.ghost:hover {
+  color: var(--ink);
+  border-color: var(--rule-2);
+}
 .button.danger {
   background: transparent;
   border-color: color-mix(in srgb, var(--signal) 60%, transparent);
