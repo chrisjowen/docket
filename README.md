@@ -10,10 +10,9 @@
 </p>
 
 <p align="center">
+  <a href="#get-started-with-docket-cloud"><strong>Get started</strong></a> ·
+  <a href="#run-it-yourself">Run it yourself</a> ·
   <a href="#the-case-file">The case file</a> ·
-  <a href="#an-exhibit">An exhibit</a> ·
-  <a href="#how-to-use-it">How to use it</a> ·
-  <a href="#install">Install</a> ·
   <a href="#browse-it-docket-open">Browse it</a>
 </p>
 
@@ -34,6 +33,65 @@ projections of them, deleted and rebuilt byte-for-byte whenever you like:
 rm -rf .docket/.index
 docket rebuild
 ```
+
+## Get started with Docket Cloud
+
+The quickest way in is [Docket Cloud](https://docket.chrisjowen.net): nothing
+to install, free to start, and about a minute from sign-up to your first
+memory. It works with Claude, ChatGPT, Grok, Muse and anything else that
+speaks MCP.
+
+**1. Sign up.** Go to
+[docket.chrisjowen.net/quickstart](https://docket.chrisjowen.net/quickstart)
+and sign in with **GitHub** or **Google**. Signing up with an **email**
+address is not switched on yet: once it is, you enter your address, click
+the link Docket sends you, and then choose a password.
+
+**2. Your Me docket.** The first time you sign in, Docket makes your own
+personal space with a docket called **Me** in it, straight away. There is
+nothing to fill in. Me is where your assistant keeps what it learns about you.
+
+**3. Connect your assistant.** The quick start offers two ways:
+
+- *On the website:* pick the assistant you use, copy the one thing it shows
+  you into that assistant, and sign in once in your browser.
+- *In your assistant:* paste this one line into the chat, and it sets Docket
+  up for you, asking before it changes anything:
+
+  ```text
+  Set up Docket using docket.chrisjowen.net/AGENTS.md
+  ```
+
+  [`/AGENTS.md`](https://docket.chrisjowen.net/AGENTS.md) is the set of plain
+  instructions your assistant follows. You never paste a password, key or
+  token: signing in always happens in your browser.
+
+**4. Your first remember and search.** Once connected, your assistant offers
+to save a first memory, such as "You set up Docket today". After that, tell
+it "remember that…" whenever something is worth keeping, and ask "what do you
+remember about…" to look it up. It checks Docket before asking you things it
+should already know, and notes where each fact came from. You can open, check
+and correct every memory on the website, under **Me**.
+
+**5. Invite your team.** To share a docket with other people, choose
+**Set up a team** on the quick start page. You create an account for your
+team, with a first space called **General**, and then invite people by their
+GitHub login or email. Each invite is a link that works once, for 7 days.
+
+# Run it yourself
+
+Everything below is for running docket yourself instead of using Docket
+Cloud: the `docket` CLI and the Claude Code plugin keeping a case file in
+your own repository, and your own Docket server.
+
+- [How to use it](#how-to-use-it) and [Install](#install): the `docket` CLI
+  and plugin, with the files kept in your repository.
+- [Self-hosted: `docket serve`](#self-hosted-docket-serve): your own server,
+  for one team ([docs/self-hosting.md](docs/self-hosting.md)) or many, from a
+  `docket-server.yaml`, with sign-in through GitHub, Google, OpenID Connect
+  or email and a password ([The multi-tenant server](docs/self-hosting.md#the-multi-tenant-server)).
+- [docs/deploy.md](docs/deploy.md): the same server with Docker Compose or
+  Kubernetes (Helm).
 
 ## The case file
 
@@ -653,7 +711,7 @@ with no database and offer Postgres and the other stores as opt-ins: see
 
 The same command runs the multi-tenant Docket server, the one Docket Cloud
 runs, from a `docket-server.yaml` with `version: 1` and `mode: multi-tenant`:
-accounts, members, sign-in with GitHub, OpenID Connect or a password, OAuth
+accounts, members, sign-in with GitHub, Google, OpenID Connect or a password, OAuth
 for MCP clients, the web app and the worker, in one process over Postgres. `docket open --config` runs the same file
 as a local preview. Its source is [`platform/`](platform), and
 [The multi-tenant server](docs/self-hosting.md#the-multi-tenant-server) covers

@@ -1,5 +1,9 @@
 # Deploying `docket serve`: Docker Compose and Helm
 
+> **Run it yourself.** This page is for running your own Docket server. To
+> use Docket without installing anything, start with Docket Cloud instead:
+> [Get started](../README.md#get-started-with-docket-cloud).
+
 [`docket serve`](self-hosting.md) ships as an image,
 `ghcr.io/chrisjowen/docket`, with a Docker Compose stack
 ([`deploy/compose`](../deploy/compose)) and a Helm chart
