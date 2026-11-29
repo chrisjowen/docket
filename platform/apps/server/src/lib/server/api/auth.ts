@@ -98,7 +98,7 @@ async function emailPasswordSignIn(event: RequestEvent, email: string, password:
     return session ? { kind: 'session' as const, session } : { kind: 'refused' as const }
   })
   event.locals.audited = true
-  if (outcome.kind === 'mismatch') throw new ApiFailure('forbidden', 'That email and password do not match, or the email is not confirmed yet.')
+  if (outcome.kind === 'mismatch') throw new ApiFailure('forbidden', 'That email and password do not match, or the email is not confirmed yet. Forgot your password? Reset it by email.')
   if (outcome.kind === 'refused') throw new ApiFailure('forbidden', INVITE_ONLY)
   return signedIn(event, outcome.session)
 }

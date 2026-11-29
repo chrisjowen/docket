@@ -201,6 +201,21 @@ describe.skipIf(!TEST_PG_URL)('self-service email sign-in', () => {
     expect(connections.rows).toEqual([{ user_id: other }])
   })
 
+  it('signs nobody in to an account whose password was cleared, as for a wrong one, until a reset sets a new one', async () => {
+    const address = email()
+    const entered = await account(address, 'planted by someone else')
+    // What platform 0026 leaves an email sign-in made before it: no password.
+    await db.superuser.query('UPDATE platform.email_signins SET hash = NULL WHERE user_id = $1', [entered.user.id])
+    expect(await signIn(address, 'planted by someone else')).toBeNull()
+    expect(await signIn(address, '')).toBeNull()
+
+    const reset = await router.withPlatform((tx) => requestPasswordReset(tx, { email: address }))
+    expect(reset).toMatchObject({ email: address })
+    expect(await router.withPlatform((tx) => resetPassword(tx, { token: reset!.token, password: 'chosen by the owner' }))).toMatchObject({ user: { id: entered.user.id } })
+    expect((await signIn(address, 'chosen by the owner'))?.user.id).toBe(entered.user.id)
+    expect(await signIn(address, 'planted by someone else')).toBeNull()
+  })
+
   it('expires a reset link after an hour', async () => {
     const address = email()
     await account(address)

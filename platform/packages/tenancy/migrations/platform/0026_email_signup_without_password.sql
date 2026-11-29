@@ -10,3 +10,19 @@
 DELETE FROM platform.email_tokens WHERE purpose = 'verify' AND used_at IS NULL;
 -- Drops the CHECK that a confirmation carries a password hash, with the column.
 ALTER TABLE platform.email_tokens DROP COLUMN password_hash, DROP COLUMN name;
+
+-- Every email sign-in made until now was made that way too, so none of their
+-- passwords can be trusted to be the owner's: each is cleared (null: no
+-- password until its owner sets one by an emailed reset), and everything
+-- those people were signed in with goes, as a reset does: sessions, the API
+-- tokens they own or made, and their OAuth grants with their connections.
+UPDATE platform.sessions s SET revoked_at = now()
+  FROM platform.email_signins e WHERE s.user_id = e.user_id AND s.revoked_at IS NULL;
+UPDATE platform.api_tokens t SET revoked_at = now(), revoked_by = 'migration:0026'
+  FROM platform.email_signins e WHERE (t.owner_id = e.user_id OR t.created_by = e.user_id) AND t.revoked_at IS NULL;
+DELETE FROM platform.oauth_store WHERE account_id IN (SELECT user_id FROM platform.email_signins)
+  OR grant_id IN (SELECT grant_id FROM platform.oauth_connections WHERE user_id IN (SELECT user_id FROM platform.email_signins));
+DELETE FROM platform.oauth_connections WHERE user_id IN (SELECT user_id FROM platform.email_signins);
+ALTER TABLE platform.email_signins ALTER COLUMN hash DROP NOT NULL;
+UPDATE platform.email_signins SET hash = NULL, updated_at = now();
+SELECT pg_notify('docket_token_revoked', 'migration:0026');

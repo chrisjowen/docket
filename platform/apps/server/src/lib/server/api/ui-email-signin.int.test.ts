@@ -99,7 +99,7 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     expect(await signUp(to, { next: '/a/acme' })).toMatchObject({ status: 204, cookies: {} })
     expect(mailer.sent.at(-1)).toMatchObject({ to, kind: 'signin', subject: 'Confirm your email for Docket' })
     // Not yet: the same answer as a wrong password.
-    expect(await signIn(to, 'correct horse battery')).toMatchObject({ status: 403, body: { error_description: 'That email and password do not match, or the email is not confirmed yet.' } })
+    expect(await signIn(to, 'correct horse battery')).toMatchObject({ status: 403, body: { error_description: 'That email and password do not match, or the email is not confirmed yet. Forgot your password? Reset it by email.' } })
     // The link alone makes nothing: it needs the password chosen on its page.
     expect(await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
 

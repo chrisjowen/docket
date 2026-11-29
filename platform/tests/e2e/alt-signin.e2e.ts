@@ -91,7 +91,7 @@ test.describe('signing in other than with GitHub', () => {
 
     // Not before the link is followed and a password chosen there.
     await signInWithPassword(page, email, 'analytical engine 1843')
-    await expect(page.getByRole('alert')).toContainText('That email and password do not match, or the email is not confirmed yet.')
+    await expect(page.getByRole('alert')).toContainText('That email and password do not match, or the email is not confirmed yet. Forgot your password? Reset it by email.')
 
     // The emailed link opens a page that asks for the password, and submits nothing until it is given; its secret
     // leaves the address bar.

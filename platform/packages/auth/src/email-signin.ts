@@ -84,7 +84,7 @@ export function checkNewPassword(password: string): void {
 const cleanName = (name: string | null | undefined) => name?.trim().slice(0, MAX_NAME) || null
 const cleanNext = (next: string | null | undefined) => (next && next.length <= MAX_NEXT ? next : null)
 
-type SigninRow = { id: string; email: string; hash: string; user_id: string }
+type SigninRow = { id: string; email: string; hash: string | null; user_id: string }
 
 async function signinByEmail(tx: Tx, email: string): Promise<SigninRow | null> {
   const { rows } = await tx.query<SigninRow>('SELECT id, email, hash, user_id FROM platform.email_signins WHERE email = $1', [email])
@@ -177,11 +177,11 @@ export async function verifyEmail(
 /** A hash no password matches, checked when the email is unknown so a miss takes as long as a wrong password. */
 let decoy: Promise<string> | undefined
 
-/** The person an email and password sign in as, or null: an unknown email, an unconfirmed one and a wrong password look the same, and take as long. */
+/** The person an email and password sign in as, or null: an unknown email, an unconfirmed one, one with no password until it is reset and a wrong password look the same, and take as long. */
 export async function emailSignIn(tx: Tx, input: { email: string; password: string; now?: Date }): Promise<EmailEntry | null> {
   const email = normaliseEmail(input.email)
   const row = email ? await signinByEmail(tx, email) : null
-  if (!row) {
+  if (!row?.hash) {
     await verifyPassword(input.password, await (decoy ??= hashPassword(randomBytes(16).toString('hex'))))
     return null
   }

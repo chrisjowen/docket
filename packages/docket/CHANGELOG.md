@@ -105,6 +105,10 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   are listed by email.
   `DOCKET_MAIL=dir:<path>` writes each email to a file, outside production,
   for a test or a local preview.
+  Email sign-ins made before this fix had their password set by whoever filled
+  in the sign-up form, so the upgrade clears those passwords and revokes their
+  sessions, API tokens and OAuth grants; those people set a new password by an
+  emailed reset.
 
 ### Users, system accounts, tokens and named connections (multi-tenant server)
 
