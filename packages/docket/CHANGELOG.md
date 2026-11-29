@@ -9,6 +9,17 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   `docket-server.yaml`. The image runs the worker inline or separately with
   `docket serve worker --config`.
 
+### Quick start: a personal account and a Me docket (multi-tenant server)
+
+- Each person may have a personal account of their own, made on their first
+  sign-in with a docket called Me, started from the personal-knowledge
+  template. It is named for them: their GitHub login, or for an identity with
+  no handle a name from their email, with `-2`, `-3`... when that is taken.
+  `GET /api/v1/me/personal` reads it; `POST /api/v1/me/personal` makes it,
+  or answers the one they have. A personal account is not counted against
+  the accounts one person may own, so setting up a team stays open. The API's
+  version is now 1.6.
+
 ### The multi-tenant server from `docket serve` and `docket open`
 
 - `docket serve --config docket-server.yaml` runs the multi-tenant Docket

@@ -263,11 +263,15 @@ export async function countLiveOrgs(tx: Tx): Promise<number> {
   return Number(rows[0]?.count ?? 0)
 }
 
-/** The live accounts a person owns: what `DOCKET_ACCOUNTS_PER_PERSON` counts. */
+/**
+ * The live accounts a person owns: what `DOCKET_ACCOUNTS_PER_PERSON` counts. A
+ * personal account (`personal_of`, one to a person) is not counted: setting up
+ * a team is open to someone who has only their own.
+ */
 export async function countOwnedOrgs(tx: Tx, userId: string): Promise<number> {
   const { rows } = await tx.query<{ count: string }>(
     `SELECT count(*) FROM platform.memberships m JOIN platform.orgs o ON o.id = m.org_id
-      WHERE m.user_id = $1 AND m.owner AND o.status <> 'deleted'
+      WHERE m.user_id = $1 AND m.owner AND o.status <> 'deleted' AND o.personal_of IS NULL
         AND NOT (o.status = 'provisioning' AND o.created_at < now() - make_interval(secs => $2))`,
     [userId, PROVISIONING_TIMEOUT_MS / 1000],
   )
