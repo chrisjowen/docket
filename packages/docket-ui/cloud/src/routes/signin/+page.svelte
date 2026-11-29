@@ -98,13 +98,13 @@
           placeholder={data.password && !data.emailSignup ? 'jo.bloggs' : 'you@example.com'}
         />
       </label>
-      <label>
-        <span class="label-row">
-          Password
-          {#if data.emailSignup}<a class="aside" href={`${href('/signin/forgot')}${query}`}>Forgot your password?</a>{/if}
-        </span>
-        <input name="password" type="password" autocomplete="current-password" required />
-      </label>
+      <div class="password-field">
+        <label>
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="current-password" required />
+        </label>
+        {#if data.emailSignup}<a class="aside" href={`${href('/signin/forgot')}${query}`}>Forgot your password?</a>{/if}
+      </div>
       {#if form && 'passwordProblem' in form}<p class="alert" role="alert">{form.passwordProblem}</p>{/if}
       <input type="hidden" name="next" value={data.next} />
       <button class="button primary" type="submit"><KeyRound size={16} aria-hidden="true" /> Sign in with password</button>
@@ -179,12 +179,14 @@
     flex: 1;
     border-top: 1px solid var(--border);
   }
-  .label-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.5rem;
+  /* "Forgot your password?" sits at the field's top right, beside its label rather than in it. */
+  .password-field {
+    position: relative;
   }
   .aside {
+    position: absolute;
+    top: 0;
+    right: 0;
     font-size: 0.8125rem;
   }
   .demo {

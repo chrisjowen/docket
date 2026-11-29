@@ -3,9 +3,6 @@
   import { KeyRound } from '@lucide/svelte'
   import { onMount, untrack } from 'svelte'
 
-  import { replaceState } from '$app/navigation'
-  import { page } from '$app/state'
-
   import { ApiError, call } from '$lib/api'
   import AuthFrame from '$platform/components/auth-frame.svelte'
   import { href } from '$platform/href'
@@ -18,7 +15,8 @@
   const token = untrack(() => data.token)
   let problem = $state<string | null>(untrack(() => data.token) ? null : 'This link has no token. Open the link from your email again.')
   let sending = $state(false)
-  onMount(() => replaceState(location.pathname, page.state))
+  // The browser's own call, keeping the router's state: SvelteKit's is not ready on a page's first load.
+  onMount(() => history.replaceState(history.state, '', location.pathname))
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
@@ -53,8 +51,8 @@
     <label>
       <span>New password</span>
       <input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="1024" aria-describedby="new-password-hint" />
-      <small id="new-password-hint" class="muted">At least 10 characters.</small>
     </label>
+    <small id="new-password-hint" class="muted hint">At least 10 characters.</small>
     <label>
       <span>New password, again</span>
       <input name="confirm" type="password" autocomplete="new-password" required minlength="10" maxlength="1024" />

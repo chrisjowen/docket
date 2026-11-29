@@ -69,8 +69,8 @@
       <label>
         <span>Password</span>
         <input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="1024" aria-describedby="password-hint" />
-        <small id="password-hint" class="muted">At least 10 characters.</small>
       </label>
+      <small id="password-hint" class="muted hint">At least 10 characters.</small>
       {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
       <button class="button primary" type="submit"><UserPlus size={16} aria-hidden="true" /> Sign up</button>
     </form>

@@ -150,7 +150,8 @@
     font-style: normal;
     color: var(--muted-foreground);
   }
-  .panel-body :global(.fields small) {
+  .panel-body :global(.fields .hint) {
+    margin-top: -0.4rem;
     font-size: 0.8125rem;
   }
   .panel-body :global(.switch) {

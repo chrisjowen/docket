@@ -3,9 +3,6 @@
   import { LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { onMount } from 'svelte'
 
-  import { replaceState } from '$app/navigation'
-  import { page } from '$app/state'
-
   import { ApiError, call } from '$lib/api'
   import AuthFrame from '$platform/components/auth-frame.svelte'
   import { href } from '$platform/href'
@@ -20,7 +17,8 @@
   onMount(() => {
     // The link's secret leaves the address bar (and the history) once read.
     const token = data.token
-    replaceState(location.pathname, page.state)
+    // The browser's own call, keeping the router's state: SvelteKit's is not ready on a page's first load.
+    history.replaceState(history.state, '', location.pathname)
     if (!token) {
       problem = 'This link has no token. Open the link from your email again.'
       return
