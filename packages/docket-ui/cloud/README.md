@@ -71,7 +71,7 @@ alone.
   page came from: the server itself, or a host that serves this UI and passes
   `/api` through. The session cookie goes with it; every change carries the
   session's CSRF token in `X-CSRF-Token` (`me.get` hands it over).
-- **Signed out**, a page sends the browser to `/signin` (this app's, on `auth.*`) and back; signing in, its waitlist and an invite's link draw signed out.
+- **Signed out**, a page sends the browser to `/signin` (this app's, on `auth.*`) and back; signing in and an invite's link draw signed out.
 - **Versions.** The build records the API version it was made for
   (`@docket/api`'s `API_VERSION`, in `_ui/manifest.json`). Every `/api/v1`
   answer carries the server's (`X-Docket-Api-Version`), and the page refuses
