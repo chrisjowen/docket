@@ -2840,9 +2840,15 @@ PlatformConfig
               oauthUrl: string | null;
               apiUrl: string | null;
           } | null;
+          google: {
+              clientId: string;
+              clientSecret: SecretRef;
+              issuer: string | null;
+          } | null;
           oidc: Record<string, OidcProvider>;
           password: {
               users: PasswordUser[];
+              selfService: boolean;
           } | null;
           local: {
               login: string;
