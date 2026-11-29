@@ -28,6 +28,12 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   it and read-only sit under More options, and where the browser goes back to
   stays in plain view. Someone with no personal account yet has theirs made
   first ("Opening your case file").
+- `/AGENTS.md`: the setup instructions any AI assistant follows when its
+  person pastes "Set up Docket using <server>/AGENTS.md". Public Markdown,
+  naming the server's own address and ways in: connect `/mcp` with browser
+  sign-in (never a pasted key), check it worked, how to look things up and
+  write them down, and, in the coding tools, ask before adding the
+  post-tool and session-end capture hooks, with each tool's specifics.
 
 ### The multi-tenant server from `docket serve` and `docket open`
 
