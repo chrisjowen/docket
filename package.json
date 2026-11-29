@@ -11,6 +11,7 @@
     "test:e2e": "pnpm --filter @docket/platform-e2e test:e2e"
   },
   "devDependencies": {
+    "@chrisjowen/docket": "workspace:*",
     "@chrisjowen/docket-server": "workspace:*",
     "@docket/server-platform": "workspace:*"
   }

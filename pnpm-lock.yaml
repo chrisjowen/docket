@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@chrisjowen/docket':
+        specifier: workspace:*
+        version: link:packages/docket
       '@chrisjowen/docket-server':
         specifier: workspace:*
         version: link:packages/server
