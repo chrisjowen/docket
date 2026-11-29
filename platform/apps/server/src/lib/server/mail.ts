@@ -189,12 +189,13 @@ function smtpConversation(socket: Socket) {
       current.removeAllListeners('close')
       current.setTimeout(0)
       const secure = tlsConnect({ ...options, socket: current })
+      current = secure
+      listen(secure)
       await new Promise<void>((resolve, reject) => {
         secure.once('secureConnect', resolve)
         secure.once('error', reject)
+        secure.once('close', () => reject(failed ?? new Error('SMTP server closed the connection')))
       })
-      current = secure
-      listen(secure)
     },
   }
 }

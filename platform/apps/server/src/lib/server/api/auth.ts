@@ -22,6 +22,7 @@ import type { RequestEvent } from '@sveltejs/kit'
 import { auditInput, clientAddress } from '../request'
 import { getRuntime } from '../runtime'
 import { inviteLinkOf, safeNext } from '../signin'
+import type { Mail } from '../mail'
 import { resetEmail, signupEmail, verifyEmail } from '../signin-mail'
 import { ApiFailure } from './caller'
 import type { Answer } from './context'
@@ -51,6 +52,13 @@ function signedIn(event: RequestEvent, session: { id: string; expiresAt: Date })
 }
 
 /** Refuses a call over any of its limits with 429 and `Retry-After`. */
+/** Sends a sign-in email without waiting on it, so every sign-up and reset request answers alike, however delivery goes. */
+function sendDetached(mail: Mail, what: string): void {
+  getRuntime()
+    .mailer.send(mail)
+    .catch((cause) => console.error(`${what} email: ${cause instanceof Error ? cause.message : String(cause)}`))
+}
+
 async function limited(limits: Limit[], message: string): Promise<void> {
   const decision = await getRuntime().limiter.check(limits)
   if (!decision.allowed) {
@@ -160,7 +168,7 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
    * account, a note telling its owner so. Either way the answer is the same.
    */
   'auth.email.signup': async ({ event, body }) => {
-    const { emailSignup, router, mailer, origin } = getRuntime()
+    const { emailSignup, router, origin } = getRuntime()
     if (!emailSignup) throw new ApiFailure('not_found', NO_EMAIL_SIGNUP)
     const email = signupAddress(String(body.email ?? ''))
     const secret = String(body.password ?? '')
@@ -177,7 +185,7 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
       return result
     })
     event.locals.audited = true
-    await mailer.send(started.kind === 'verify' ? verifyEmail({ origin, to: email, token: started.token }) : signupEmail({ origin, to: email }))
+    sendDetached(started.kind === 'verify' ? verifyEmail({ origin, to: email, token: started.token }) : signupEmail({ origin, to: email }), 'sign-up')
     return { status: 204, body: null }
   },
 
@@ -204,7 +212,7 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
 
   /** Asks for a password-reset link, emailed to an email with an account; the answer is the same either way. */
   'auth.email.reset.request': async ({ event, body }) => {
-    const { emailSignup, router, mailer, origin } = getRuntime()
+    const { emailSignup, router, origin } = getRuntime()
     if (!emailSignup) throw new ApiFailure('not_found', NO_EMAIL_SIGNUP)
     const email = signupAddress(String(body.email ?? ''))
     await limited(emailRequestLimits('reset', email, clientAddress(event)), 'Too many password resets.')
@@ -214,7 +222,7 @@ export const PUBLIC_HANDLERS: Record<string, PublicHandler> = {
       return issued
     })
     event.locals.audited = true
-    if (reset) await mailer.send(resetEmail({ origin, to: email, token: reset.token }))
+    if (reset) sendDetached(resetEmail({ origin, to: email, token: reset.token }), 'password reset')
     return { status: 204, body: null }
   },
 
