@@ -22,8 +22,8 @@ export const RATE_LIMITS = {
    * address, so someone guessing from one place cannot lock the person out from everywhere else.
    */
   passwordPerLogin: { capacity: 10, perSecond: 1 / 360 },
-  /** Password attempts per login (or email) across every address: 100 an hour, so guessing one person's password stays slow even from many addresses. */
-  passwordPerLoginCeiling: { capacity: 100, perSecond: 100 / 3600 },
+  /** Password attempts per login (or email) across every address: 20, then 20 an hour, so guessing one person's password stays slow even from many addresses. */
+  passwordPerLoginCeiling: { capacity: 20, perSecond: 20 / 3600 },
   /** Password attempts per client address, across every login and email: 20, then one every 30 seconds. */
   passwordPerAddress: { capacity: 20, perSecond: 1 / 30 },
   /** Sign-up and password-reset emails per address emailed: 3, then one every 20 minutes, so nobody's mailbox is flooded. */

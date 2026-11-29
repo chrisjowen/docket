@@ -520,7 +520,7 @@ off until the config names it.
   Attempts are limited per address, and per login from each address (10,
   then one every 6 minutes), so wrong guesses from one place never lock the
   person out from another, with a ceiling per login across every address
-  (100 an hour).
+  (20, then 20 an hour).
 - **Email sign-up** (`selfService: true`) lets anyone make their own password
   sign-in: they give an email alone, and the server emails them a link. The
   page it opens asks for a password of at least 10 characters and optionally
