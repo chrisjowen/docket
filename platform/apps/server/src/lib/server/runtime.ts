@@ -13,6 +13,7 @@ import {
   listenForRevocations,
   oauthCookieKeys,
   parseMcpResourceUrl,
+  personalMcpUrl,
   syncPasswordUsers,
   tokenResolver,
   type GitHubOAuthConfig,
@@ -43,6 +44,7 @@ import {
   countLiveOrgs,
   migrateBehindOrgs,
   migratePlatform,
+  personalAccountOf,
   replaceSigninAllowlist,
   tenantRouter,
   userById,
@@ -319,7 +321,13 @@ async function boot(key: Uint8Array, requests: pg.Pool, attempt = 1): Promise<vo
       platform,
       cookieKeys,
       isHuman: async (userId) => (await platform((tx) => userById(tx, userId)))?.kind === 'human',
-      resourceFor: async (url) => {
+      resourceFor: async (url, accountId) => {
+        // The bare address (quick start): the personal account of whoever signs in; before anyone has, no org yet.
+        if (url === personalMcpUrl(origin)) {
+          if (accountId === undefined) return { orgId: null, workspaceId: null }
+          const personal = await platform((tx) => personalAccountOf(tx, accountId))
+          return { orgId: personal?.status === 'active' ? personal.id : null, workspaceId: null }
+        }
         // A docket's MCP URL, or an account's (tenancy v2 §4): one address for every docket, with a docket argument.
         const named = parseMcpResourceUrl(origin, url, { account: true })
         if (!named) return null

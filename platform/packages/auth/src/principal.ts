@@ -68,6 +68,14 @@ export function accountMcpUrl(origin: string, orgSlug: string): string {
 }
 
 /**
+ * The bare MCP address (quick start): one for everyone, `https://docket.example.com/mcp`.
+ * A client that signs in to it reaches the signed-in person's personal account.
+ */
+export function personalMcpUrl(origin: string): string {
+  return new URL('/mcp', origin).toString()
+}
+
+/**
  * The org and workspace slugs of a canonical MCP URL on this origin, or null
  * when it is not one: a docket's (`/mcp/{org}/{workspace}`), or, with
  * `account: true`, an account's too (`/mcp/{org}`, workspace null).

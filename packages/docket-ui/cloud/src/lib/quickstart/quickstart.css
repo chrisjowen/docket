@@ -1,0 +1,248 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*
+ * The quick start's pages (`/quickstart`), in the Case Record look: ivory paper, Instrument Serif titles with the
+ * key word in red italic, Geist, Geist Mono labels. Everything is under `.qs`, the frame's root, so nothing here
+ * reaches the product's other pages.
+ */
+.qs {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.qs h1,
+.qs h2,
+.qs h3 {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.08;
+  margin: 0;
+}
+.qs h1 {
+  font-size: clamp(2.3rem, 5vw, 3.6rem);
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+.qs h2 {
+  font-size: clamp(1.7rem, 3.2vw, 2.3rem);
+}
+.qs h3 {
+  font-size: 1.35rem;
+}
+.qs h1 em,
+.qs h2 em,
+.qs h3 em {
+  font-style: italic;
+  color: var(--signal);
+  padding-right: 0.06em;
+}
+.qs h1 em {
+  display: inline-block;
+  animation: qs-ink-in 0.9s 0.15s var(--ease-io) both;
+}
+@keyframes qs-ink-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.qs p {
+  margin: 0;
+}
+.qs .lede {
+  color: var(--ink-2);
+  font-size: 1.08rem;
+  max-width: 36rem;
+}
+.qs .muted {
+  color: var(--mute);
+}
+.qs .mini,
+.qs .fine {
+  font-size: 13px;
+  color: var(--mute);
+}
+.qs .button {
+  min-height: 2.6rem;
+  padding: 0 1.05rem;
+  font-size: 14.5px;
+}
+.qs .button.small {
+  min-height: 2rem;
+  padding: 0 0.7rem;
+  font-size: 13px;
+}
+.qs .card {
+  border-radius: var(--r-card);
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+  border: 0;
+}
+.qs .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.35rem;
+  padding: 0 0.5rem;
+  border-radius: 5px;
+  background: var(--sunk);
+  color: var(--ink-2);
+  font: 500 11px/1 var(--font-mono);
+  white-space: nowrap;
+}
+.qs .badge.ok {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.qs .badge.warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.qs main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1.25rem 4rem;
+}
+.qs .screen {
+  animation: qs-rise 0.45s var(--ease-out) both;
+}
+@keyframes qs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qs .screen,
+  .qs h1 em {
+    animation: none;
+  }
+}
+
+/* A step of the website flow, and its frame. */
+.qs .frame {
+  max-width: 40rem;
+  margin: 2rem auto 0;
+  display: grid;
+  gap: 1.25rem;
+}
+.qs .frame.wide {
+  max-width: 56rem;
+}
+.qs .panel {
+  padding: 1.5rem;
+  display: grid;
+  gap: 1rem;
+}
+.qs .row {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.qs .row.end {
+  justify-content: flex-end;
+}
+.qs .between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.qs .hero {
+  padding: 3.2rem 0 2.2rem;
+  display: grid;
+  gap: 1.1rem;
+  max-width: 46rem;
+}
+.qs .how {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.45rem;
+  color: var(--ink-2);
+}
+.qs .how b {
+  color: var(--ink);
+}
+.qs details.more {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.8rem;
+}
+.qs details.more summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  color: var(--mute);
+}
+.qs pre.code {
+  margin: 0.7rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--code-block-bg);
+  color: var(--code-block-fg);
+  font: 12.5px/1.55 var(--font-mono);
+  overflow-x: auto;
+  white-space: pre;
+}
+.qs .instructions {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  font: 13px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  color: var(--ink-2);
+}
+.qs .ledger {
+  display: grid;
+}
+.qs .ledger > div {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--rule);
+  opacity: 0.25;
+  transition: opacity 0.4s;
+}
+.qs .ledger > div:last-child {
+  border-bottom: 0;
+}
+.qs .ledger > div.on {
+  opacity: 1;
+}
+.qs .tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rule-2);
+}
+.qs .ledger > div.on .tick {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+.qs .unverified {
+  font-size: 12px;
+  color: var(--info);
+}
+
+/* Long code never widens a grid at phone width. */
+.qs .frame > *,
+.qs .panel > *,
+.qs .hero > * {
+  min-width: 0;
+}

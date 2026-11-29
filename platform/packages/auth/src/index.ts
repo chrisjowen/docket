@@ -36,7 +36,7 @@ export {
   parseScopeString,
 } from './scopes.js'
 export type { Scope } from './scopes.js'
-export { accountMcpUrl, mcpResourceUrl, parseMcpResourceUrl } from './principal.js'
+export { accountMcpUrl, mcpResourceUrl, parseMcpResourceUrl, personalMcpUrl } from './principal.js'
 export type { AccountPrincipal, McpResource, Principal } from './principal.js'
 export { checkScope, effectiveScopes, scopesOn } from './effective-permission.js'
 export { actsFor, principalLabel } from './label.js'

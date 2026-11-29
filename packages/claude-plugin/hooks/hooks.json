@@ -1,5 +1,5 @@
 {
-  "description": "docket session context injection and background evidence reviews during and at the end of the session",
+  "description": "docket session context injection, background evidence reviews during and at the end of the session, and automatic capture into Docket Cloud",
   "hooks": {
     "SessionStart": [
       {
@@ -33,12 +33,31 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/capture.js\" post-tool",
+            "async": true
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/review.js\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/capture.js\" session-end"
           }
         ]
       }

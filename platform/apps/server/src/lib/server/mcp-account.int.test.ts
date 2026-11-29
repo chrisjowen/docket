@@ -18,7 +18,7 @@ import type { Runtime } from './runtime'
 
 let runtime: Runtime
 vi.mock('./runtime', () => ({ getRuntime: () => runtime }))
-const { handleAccountMcp } = await import('./mcp-account')
+const { handleAccountMcp, handlePersonalMcp } = await import('./mcp-account')
 const { handleMcp } = await import('./mcp')
 
 const graph = (query: string): SearchGraph => ({
@@ -389,5 +389,55 @@ describe.skipIf(!TEST_PG_URL)("an account's MCP address", () => {
     expect(elsewhere.body).toMatchObject({ error: 'invalid_token' })
     const legacy = await oauthToken(ids.owner as string, { resource: `https://docket.example/mcp/${slug()}/legal`, workspaceId: dockets.legal })
     expect((await mcp(legacy, 'tools/list')).status).toBe(401)
+  })
+
+  it('reaches the personal account of whoever signed in at the bare address, /mcp (quick start), and nobody else’s', async () => {
+    // This account is the owner's own (as the quick start makes one); the writer has none.
+    await org.db.admin.query('UPDATE platform.orgs SET personal_of = $2 WHERE id = $1', [org.orgId, ids.owner])
+    const bare = async (bearer: string | null, method = 'tools/call', params: Record<string, unknown> = { name: 'docket_list', arguments: {} }) => {
+      const url = new URL('https://docket.example/mcp')
+      const event = {
+        url,
+        params: {},
+        request: new Request(url, {
+          method: 'POST',
+          headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: (calls += 1), method, params }),
+        }),
+        locals: { requestId: randomUUID(), startedAt: performance.now() },
+        getClientAddress: () => '192.0.2.31',
+      } as unknown as RequestEvent
+      const response = await handlePersonalMcp(event)
+      const text = await response.text()
+      return { status: response.status, challenge: response.headers.get('www-authenticate'), body: text ? (JSON.parse(text) as Record<string, any>) : null }
+    }
+    try {
+      // Signed out: the challenge sends the client to sign in for the bare address itself.
+      const anonymous = await bare(null)
+      expect(anonymous.status).toBe(401)
+      expect(anonymous.challenge).toContain('resource_metadata="https://docket.example/.well-known/oauth-protected-resource/mcp"')
+
+      // A connection made at the bare address (bound to the personal account at consent) reaches what it was given there.
+      const connected = await oauthToken(ids.owner as string, { resource: 'https://docket.example/mcp', connection: { dockets: null, readOnly: false } })
+      const listed = await bare(connected)
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200)
+      expect(listed.body?.result.structuredContent.dockets.map((docket: { docket: string }) => docket.docket)).toEqual(
+        (await call(tokens.owner as string, 'docket_list', {})).body?.result.structuredContent.dockets.map((docket: { docket: string }) => docket.docket),
+      )
+      expect(listed.body?.result.structuredContent.dockets.map((docket: { docket: string }) => docket.docket)).toContain('legal')
+      expect((await bare(connected, 'initialize', { protocolVersion: '2025-06-18' })).body?.result.instructions).toContain('docket_list')
+      // The owner's own token for the account works too: it is theirs.
+      expect((await bare(tokens.owner as string)).status).toBe(200)
+
+      // Someone with no personal account, and a token for another account, are told to sign in again.
+      for (const bearer of [tokens.writer as string, tokens.otherOwner as string, 'not-a-token-at-all-but-long-enough-to-look-up']) {
+        const refused = await bare(bearer)
+        expect(refused.status).toBe(401)
+        expect(refused.body).toMatchObject({ error: 'invalid_token' })
+        expect(refused.challenge).toContain('oauth-protected-resource/mcp"')
+      }
+    } finally {
+      await org.db.admin.query('UPDATE platform.orgs SET personal_of = NULL WHERE id = $1', [org.orgId])
+    }
   })
 })

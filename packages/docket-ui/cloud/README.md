@@ -19,6 +19,7 @@ export. Both apps share one shell, one look and one set of components
 | Page | Here since | API operations |
 | --- | --- | --- |
 | Signing up and setting an account up (`/start`, `/a/{account}/start/space`, `…/start/docket`, `…/start/connect`, `…/start/invite`) | B5 | `signup.overview`, `accounts.create`, `me.invites.accept`; `setup.get`, `setup.spaces`, `setup.invites`; step 4 is New docket |
+| The quick start: its hub, way 1 on the website (`/quickstart`, `…/signin`, `…/making`, `…/assistant`, `…/connect`, `…/remember`, `…/done`) and way 2 through an assistant (`/quickstart/agent`, `…/agent/{assistant}/{app or tool}`); someone new lands here from Home | Quick start | `auth.methods`, `auth.demo`, `personal.get`, `personal.ensure`, `me.connections.list`, `documents.list`; the one line points an assistant at the server's `/AGENTS.md` |
 | Sign in (`/signin`), which says whether sign-up is open and the limits a new account gets | B5 | `auth.methods`, `auth.password`, `auth.demo`; GitHub and OIDC sign-in stay redirects through the server |
 | The operator console: accounts (`/admin/accounts`) | B5 | `operator.accounts.list`, `operator.accounts.update` |
 | Home, and an invite's link (`/`, `/invite/{link}`) | B5 | `me.invites.list`, `me.invites.accept`, `me.invites.decline`; `invite-links.get`, `invite-links.accept`, `invite-links.decline` |

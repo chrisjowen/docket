@@ -2,7 +2,7 @@
 name: docket-platform
 
 x-image: &image
-  image: ${DOCKET_IMAGE:-ghcr.io/chrisjowen/docket:0.16.0}
+  image: ${DOCKET_IMAGE:-ghcr.io/chrisjowen/docket:0.17.0}
   pull_policy: never
 
 x-postgres-env: &postgres-env

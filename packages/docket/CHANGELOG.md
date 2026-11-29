@@ -3,11 +3,68 @@
 Changes to `@chrisjowen/docket`. Earlier releases are described on the
 repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
 
-## Unreleased
+## 0.17.0
 
 - Deploy a multi-tenant server with Docker Compose or Helm using the same
   `docket-server.yaml`. The image runs the worker inline or separately with
   `docket serve worker --config`.
+
+### Quick start: a personal account and a Me docket (multi-tenant server)
+
+- Each person may have a personal account of their own, made on their first
+  sign-in with a docket called Me, started from the personal-knowledge
+  template. It is named for them: their GitHub login, or for an identity with
+  no handle a name from their email, with `-2`, `-3`... when that is taken.
+  `GET /api/v1/me/personal` reads it; `POST /api/v1/me/personal` makes it,
+  or answers the one they have. A personal account is not counted against
+  the accounts one person may own, so setting up a team stays open. The API's
+  version is now 1.6.
+- One MCP address for everyone, `https://<server>/mcp`: an assistant signs in
+  to it with OAuth in the browser, no keys pasted, and reaches the signed-in
+  person's personal account. Its metadata is at
+  `/.well-known/oauth-protected-resource/mcp`.
+- A simpler consent screen for the bare address: "Let Claude Code use your
+  Docket?", with Me already ticked and the connection already named; naming
+  it and read-only sit under More options, and where the browser goes back to
+  stays in plain view. Someone with no personal account yet has theirs made
+  first ("Opening your case file").
+- `/AGENTS.md`: the setup instructions any AI assistant follows when its
+  person pastes "Set up Docket using <server>/AGENTS.md". Public Markdown,
+  naming the server's own address and ways in: connect `/mcp` with browser
+  sign-in (never a pasted key), check it worked, how to look things up and
+  write them down, and, in the coding tools, ask before adding the
+  post-tool and session-end capture hooks, with each tool's specifics.
+- The quick start (`/quickstart`), two simple ways in. On the website: sign
+  in, have a personal account and Me made at once ("Opening your case file"),
+  pick Claude, ChatGPT, Grok or Muse and whether you use its app or its
+  coding tool, and copy one thing - the address for a chat app, with its
+  clicks, or the one line for a coding tool - then choose how it remembers
+  and watch Me fill. Or ask your assistant: paste "Set up Docket using
+  <server>/AGENTS.md", with a click-through of how it goes in each one.
+  Someone signing in for the first time, with no account or invite, lands
+  there; Set up a team keeps the account wizard.
+
+### Automatic capture into Docket Cloud from coding agents
+
+- `docket capture --event <post-tool|session-end> --agent <claude-code|codex|grok-build|muse-code>`
+  runs from a coding agent's hooks, with the hook's JSON on stdin. It decides
+  whether the part of the session no review has seen is worth a review - 200
+  unreviewed transcript lines after a tool call, or whatever is left at session
+  end - starts it in the background and returns at once, without loading the
+  rest of the CLI. The review runs the agent's own headless mode (`claude -p` on
+  Haiku, `codex exec`, `grok -p`, `muse -p`), which searches the docket `me` and
+  saves people, preferences, commitments and
+  decisions, with evidence, through the Docket MCP server the user already
+  connected. The transcript never goes to Docket. A hook run always exits 0 and
+  prints nothing; state and logs live in `~/.cache/docket/capture/`.
+  `DOCKET_CAPTURE=off` turns it off.
+- The Claude Code plugin can capture into Docket Cloud, once turned on with
+  `DOCKET_CAPTURE=cloud` (nothing changes on upgrade): its new PostToolUse
+  (run in the background) and SessionEnd hooks run `docket capture` when the
+  MCP server named `docket` Claude Code uses is Docket's personal address,
+  `https://<server>/mcp`, and the repository has no `.docket/` (where the
+  local review still runs). A team account's or a single docket's address is
+  never captured into.
 
 ### The multi-tenant server from `docket serve` and `docket open`
 

@@ -53,6 +53,7 @@ export { DEFAULT_LIMITS, INVITE_TTL_MS, LIMITS, LIMIT_MESSAGES, OPEN_SIGNUP_LIMI
 export * from './model.js'
 export * from './operator.js'
 export * from './identity.js'
+export * from './personal.js'
 export { lookupMasterKey } from './master-key.js'
 export type { MasterKeyPrincipal } from './master-key.js'
 

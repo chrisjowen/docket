@@ -3,11 +3,11 @@ import { createMcpServer, InvalidArgumentsError, type CanonicalSource, type Tool
 import { operation, type OperationId } from '@docket/api'
 import { docketCapScope } from '@docket/platform-ai'
 import { audit, type AuditEventInput } from '@docket/platform-audit'
-import { accountMcpUrl, actsFor, principalLabel, scopesOn, type AccountPrincipal, type Principal, type Scope } from '@docket/platform-auth'
+import { accountMcpUrl, actsFor, personalMcpUrl, principalLabel, scopesOn, type AccountPrincipal, type Principal, type Scope } from '@docket/platform-auth'
 import { listSpaces, listWorkspaces, type StoreContext, type Writer } from '@docket/platform-canonical-store'
 import { mcpRateLimit } from '@docket/platform-limits'
 import { SERVER_INSTRUCTIONS, cloudTools, type CloudTool } from '@docket/platform-mcp-tools'
-import { ACCOUNT, accessOf, mayCreateSpace, placeKey, userById, type Tx } from '@docket/platform-tenancy'
+import { ACCOUNT, accessOf, mayCreateSpace, personalAccountOf, placeKey, userById, type Tx } from '@docket/platform-tenancy'
 import type { RequestEvent } from '@sveltejs/kit'
 import { z } from 'zod'
 
@@ -224,10 +224,51 @@ function jsonSchemaOf(schema: z.ZodObject): Record<string, unknown> {
 
 const truthy = (value: string | null) => value === '1' || value === 'true'
 
+/** An address an account is served at: its own `/mcp/{acct}`, or the bare `/mcp` for the caller's personal account. */
+interface AccountAddress {
+  resourceUrl: string
+  /** The account a resolved credential reaches here, or null when it reaches none. */
+  account: (credential: AccountPrincipal) => Promise<{ id: string; slug: string } | null>
+  /** Why a credential that reaches no account here is refused. */
+  denied: string
+}
+
 export async function handleAccountMcp(event: RequestEvent): Promise<Response> {
   const runtime = getRuntime()
-  const orgSlug = event.params.acct ?? ''
-  const resourceUrl = accountMcpUrl(runtime.origin, orgSlug)
+  const slug = event.params.acct ?? ''
+  return serveAccountMcp(event, {
+    resourceUrl: accountMcpUrl(runtime.origin, slug),
+    account: async () =>
+      /^[a-z0-9-]{1,40}$/.test(slug)
+        ? await runtime.router.withPlatform(async (tx) => (await tx.query<{ id: string; slug: string }>("SELECT id, slug FROM platform.orgs WHERE slug = $1 AND status = 'active'", [slug])).rows[0] ?? null)
+        : null,
+    denied: 'This token is not valid for this account.',
+  })
+}
+
+/**
+ * The bare MCP address (quick start): `POST /mcp`, one for everyone. A client
+ * signs in to it with OAuth and reaches the signed-in person's personal
+ * account, as its own address (`/mcp/{acct}`) would: every docket the
+ * connection reaches there, Me first among them. A credential for any other
+ * account is refused here, with the challenge that sends the client to sign
+ * in again.
+ */
+export async function handlePersonalMcp(event: RequestEvent): Promise<Response> {
+  const runtime = getRuntime()
+  return serveAccountMcp(event, {
+    resourceUrl: personalMcpUrl(runtime.origin),
+    account: async (credential) => {
+      const personal = await runtime.router.withPlatform((tx) => personalAccountOf(tx, credential.userId))
+      return personal && personal.status === 'active' ? personal : null
+    },
+    denied: 'This token is not for your personal Docket. Sign in again.',
+  })
+}
+
+async function serveAccountMcp(event: RequestEvent, at: AccountAddress): Promise<Response> {
+  const runtime = getRuntime()
+  const { resourceUrl } = at
   const base = { ip: clientAddress(event), userAgent: event.request.headers.get('user-agent'), requestId: event.locals.requestId }
   const latency = () => performance.now() - event.locals.startedAt
   const recordRefused = refusedCredentials(event, runtime, resourceUrl)
@@ -244,16 +285,15 @@ export async function handleAccountMcp(event: RequestEvent): Promise<Response> {
   const bearer = bearerOf(event.request)
   if (!bearer) return refusal(resourceUrl, null)
 
-  const org = /^[a-z0-9-]{1,40}$/.test(orgSlug)
-    ? await runtime.router.withPlatform(async (tx) => (await tx.query<{ id: string }>("SELECT id FROM platform.orgs WHERE slug = $1 AND status = 'active'", [orgSlug])).rows[0] ?? null)
-    : null
-  const credential = org ? await runtime.tokens.resolveCredential(bearer) : null
+  const credential = await runtime.tokens.resolveCredential(bearer)
+  const org = credential ? await at.account(credential) : null
   // A grant made before named connections is for its one docket's address only.
   if (!org || !credential || credential.orgId !== org.id || (credential.audience !== null && credential.audience !== resourceUrl)) {
     await recordRefused('mcp.auth', 'denied')
-    return refusal(resourceUrl, { status: 401, error: 'invalid_token', description: 'This token is not valid for this account.' })
+    return refusal(resourceUrl, { status: 401, error: 'invalid_token', description: at.denied })
   }
   const principal: AccountPrincipal = credential
+  const orgSlug = org.slug
 
   const record = (fields: Pick<AuditEventInput, 'action' | 'outcome'> & Partial<AuditEventInput>) =>
     runtime.router.withTenant(principal.orgId, (tx: Tx) => audit(tx, { ...base, orgId: principal.orgId, actor: principal.actor, latencyMs: latency(), ...fields }))
@@ -531,4 +571,3 @@ export async function handleAccountMcp(event: RequestEvent): Promise<Response> {
   if (!response) return respond(202, null)
   return respond(200, response)
 }
-

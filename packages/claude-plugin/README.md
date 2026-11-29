@@ -100,6 +100,7 @@ an unbumped change never reaches installed copies.
 | **`docket` on the path** | The plugin's `bin/docket`: the project's or your CLI, else the pinned release through `npx` |
 | **SessionStart hook** | Injects docket context, including when to capture without being asked, and starts a best-effort `docket sync` in the background. Outside a docket repository, such as a supervisor's home that manages other projects, it says only to search the docket of a project Claude is asked about (with a connected docket MCP server's `docket_search`, which draws the matches as a graph in the chat, or else `docket search` in its clone) |
 | **Stop, PreCompact and SessionEnd hooks** | Start a background review of the unreviewed part of the session, which collects evidence into `.docket/` |
+| **PostToolUse and SessionEnd capture hooks** | Once you turn them on, with Docket connected at its personal address and no `.docket/` in the repository, save what the session showed about you into your Me docket in the background (see below) |
 
 ### Capturing without being asked
 
@@ -167,6 +168,34 @@ Claude Code session.
 accepts, for example `DOCKET_REVIEW_MODEL=sonnet`.
 
 Set `DOCKET_REVIEW=1` in the environment to turn the review off.
+
+### Docket Cloud: automatic capture
+
+Off until you turn it on: add `"env": { "DOCKET_CAPTURE": "cloud" }` to
+`~/.claude/settings.json` (your assistant does this when you say yes to automatic
+capture while setting up Docket). Then, when the MCP server named `docket` that Claude
+Code uses in the project is Docket's personal address (`claude mcp add --transport http
+--scope user docket https://<host>/mcp`) and the repository has no `.docket/` of its
+own, the plugin saves what a session shows about you into your Me docket: people and
+how they relate to you, preferences and routines, projects, goals and commitments with
+their dates, decisions and their reasons, and anything you said to remember. A `docket`
+server pointing at a team account or a single docket (`/mcp/<account>[/<docket>]`) is
+never captured into.
+
+The PostToolUse and SessionEnd hooks hand the session to
+`docket capture --event <post-tool|session-end> --agent claude-code` and return straight
+away. It reviews in the background like the local review: once 200 transcript lines
+are unreviewed, and at session end for the tail, with a headless `claude -p` on Haiku.
+The reviewer searches your docket `me` first,
+then saves a few clear sentences with evidence through the `docket` MCP server, updating
+what is there rather than duplicating it. It can only read the transcript and call
+Docket's tools: it edits no files, never sends the transcript itself to Docket, and never
+saves passwords, keys, tokens, card or bank numbers. A repository with `.docket/` is
+reviewed into its files by the local review instead, never both.
+
+Remove the setting, or set `DOCKET_CAPTURE=off`, to turn it off. The plugin finds the
+server in `~/.claude.json` and the project's `.mcp.json`, as Claude Code does. Logs land
+in `~/.cache/docket/capture/`.
 
 ## How it works
 

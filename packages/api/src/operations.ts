@@ -38,6 +38,7 @@ import { AUTH_OPERATIONS } from './auth.js'
 import { CONSENT_OPERATIONS } from './consent.js'
 import { JOINING_OPERATIONS } from './joining.js'
 import { SIGNUP_OPERATIONS } from './signup.js'
+import { PERSONAL_OPERATIONS } from './personal.js'
 import { REPO_OPERATIONS } from './repos.js'
 import { SETTINGS_PAGE_OPERATIONS } from './settings-pages.js'
 import { DOCKET_OPERATIONS } from './dockets.js'
@@ -63,7 +64,7 @@ export { CREDENTIALS, type Credential }
  * Every `/api/v1` answer carries it (`X-Docket-Api-Version`), as does the OpenAPI document; a client built for
  * another major, or a newer minor, says so rather than call what is not there.
  */
-export const API_VERSION = '1.5'
+export const API_VERSION = '1.6'
 
 /** Whether a client built for API `wanted` can use a server answering `served`: the same major, and no newer minor. */
 export function compatible(wanted: string, served: string): boolean {
@@ -939,6 +940,7 @@ export const OPERATIONS = [
   ...CONSENT_OPERATIONS,
   ...JOINING_OPERATIONS,
   ...SIGNUP_OPERATIONS,
+  ...PERSONAL_OPERATIONS,
 ] as const satisfies readonly Operation[]
 
 export type OperationId = (typeof OPERATIONS)[number]['id']

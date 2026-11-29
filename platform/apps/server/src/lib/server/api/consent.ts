@@ -11,11 +11,13 @@ import {
   interactionCookieValid,
   newGrantId,
   parseMcpResourceUrl,
+  personalMcpUrl,
   type ConsentRequest,
 } from '@docket/platform-auth'
 import { listSpaces, listWorkspaces, workspaceBySlug } from '@docket/platform-canonical-store'
-import { ACCOUNT, accessOf, capsAt, docketPlace, membershipBySlug, summarise, type Capability } from '@docket/platform-tenancy'
+import { ACCOUNT, PERSONAL_DOCKET, accessOf, capsAt, docketPlace, membershipBySlug, summarise, type Capability } from '@docket/platform-tenancy'
 
+import { PersonalAccountError, ensurePersonalAccount, findPersonalAccount } from '../personal'
 import { ApiFailure } from './caller'
 import { auditFields, runtime, type ApiCall, type Handler } from './context'
 
@@ -27,7 +29,9 @@ import { auditFields, runtime, type ApiCall, type Handler } from './context'
  * choose the dockets it reaches - for a docket's address the one it asked
  * for and more of the account's; for the account's address (`/mcp/{org}`)
  * chosen ones - or every docket they reach, and whether it only reads. The
- * chosen dockets are stored on the connection. A member with no access to the
+ * bare address (`/mcp`, quick start) is the signed-in person's personal
+ * account's: its Me docket comes first, and allowing it makes the account
+ * when they have none yet. The chosen dockets are stored on the connection. A member with no access to the
  * docket (or to any docket of the account) cannot let a client in. Only the
  * browser that started the request reaches it (its interaction cookie).
  */
@@ -45,6 +49,9 @@ type Target = {
   dockets: { id: string; slug: string; name: string; spaceId: string; space: string; readOnly: boolean }[]
 }
 
+/** Whether a consent is for the bare address (`/mcp`, quick start): the signed-in person's personal account. */
+const isPersonal = (consent: ConsentRequest) => consent.resource !== null && consent.resource === personalMcpUrl(runtime().origin)
+
 async function consentOf(call: ApiCall): Promise<{ consent: ConsentRequest; target: Target | null }> {
   const { oauth, oauthCookieKeys, origin, router } = runtime()
   const uid = call.params.uid ?? ''
@@ -53,7 +60,12 @@ async function consentOf(call: ApiCall): Promise<{ consent: ConsentRequest; targ
   const consent = await describeConsent(oauth.provider, uid)
   if (!consent) throw new ApiFailure('not_found', gone)
   const user = call.caller.user
-  const named = consent.resource ? parseMcpResourceUrl(origin, consent.resource, { account: true }) : null
+  let named = consent.resource ? parseMcpResourceUrl(origin, consent.resource, { account: true }) : null
+  if (isPersonal(consent)) {
+    // The bare address: the person's own account, at its account address, once they have one.
+    const personal = await findPersonalAccount(user.id)
+    named = personal ? { orgSlug: personal.org.slug, workspaceSlug: null } : null
+  }
   if (!named) return { consent, target: null }
   const membership = await router.withPlatform((tx) => membershipBySlug(tx, named.orgSlug, user.id))
   if (!membership) return { consent, target: null }
@@ -87,7 +99,11 @@ async function consentOf(call: ApiCall): Promise<{ consent: ConsentRequest; targ
       workspace: workspace ? { id: workspace.id, slug: workspace.slug, name: workspace.name } : null,
       caps,
       owner: access.owner,
-      dockets: [...reachable.filter((docket) => docket.id === workspace?.id), ...reachable.filter((docket) => docket.id !== workspace?.id)],
+      // The docket asked for first; at the bare address, Me.
+      dockets: [
+        ...reachable.filter((docket) => docket.id === workspace?.id || (isPersonal(consent) && docket.slug === PERSONAL_DOCKET.slug)),
+        ...reachable.filter((docket) => docket.id !== workspace?.id && !(isPersonal(consent) && docket.slug === PERSONAL_DOCKET.slug)),
+      ],
     },
   }
 }
@@ -141,6 +157,7 @@ export const CONSENT_HANDLERS: Record<string, Handler> = {
           preRegistered: consent.preRegistered,
         },
         resource: consent.resource,
+        personal: isPersonal(consent),
         suggestedName: connectionName(device ? `${consent.clientName} — ${device}` : consent.clientName, consent.clientId),
         target: target && {
           orgName: target.orgName,
@@ -160,7 +177,22 @@ export const CONSENT_HANDLERS: Record<string, Handler> = {
   'oauth.consent.approve': async (call) => {
     const { oauth, router } = runtime()
     const user = call.caller.user
-    const { consent, target } = await consentOf(call)
+    let { consent, target } = await consentOf(call)
+    let madeNow = false
+    // The bare address for someone with no personal account yet: allowing it makes theirs, with Me, then connects to it.
+    if (!target && isPersonal(consent) && call.caller.session) {
+      madeNow = true
+      try {
+        await ensurePersonalAccount(call.caller.session, call.meta)
+      } catch (cause) {
+        if (cause instanceof PersonalAccountError) throw new ApiFailure(cause.code === 'forbidden' ? 'forbidden' : 'conflict', cause.message)
+        throw cause
+      }
+      ;({ consent, target } = await consentOf(call))
+    }
+    if (!target && isPersonal(consent)) {
+      throw new ApiFailure('conflict', 'Your personal Docket has no docket to connect to yet, so you cannot allow access to it.')
+    }
     if (!target || !consent.resource) throw new ApiFailure('forbidden', 'You do not have access to that docket, so you cannot allow access to it.')
     const name = connectionName(String(call.body.name ?? ''), consent.clientName)
     const readOnly = call.body.read_only === true
@@ -168,7 +200,10 @@ export const CONSENT_HANDLERS: Record<string, Handler> = {
     // The docket it asked for is always among them; others only of those the user reaches now. At the account's
     // address the user chooses them all, and must choose at least one.
     const asked = target.workspace ? [target.workspace.id] : []
-    const chosen = (call.body.dockets as string[] | undefined) ?? []
+    // An account made by this very answer had no dockets to choose from on the screen: its Me is what it reaches.
+    const me = madeNow ? target.dockets.find((docket) => docket.slug === PERSONAL_DOCKET.slug) : undefined
+    const given = (call.body.dockets as string[] | undefined) ?? []
+    const chosen = given.length === 0 && me ? [me.id] : given
     const dockets = call.body.reach === 'all' ? null : [...asked, ...chosen.filter((id) => !asked.includes(id) && reachable.has(id))]
     // Chosen before the grant exists, so the connection it names can be written first: a grant is only ever live
     // (reachable by a lookup) once its narrowing connection row already is, with no crash window in between.

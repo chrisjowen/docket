@@ -91,6 +91,7 @@ import { ASK_HANDLERS } from './ask'
 import { CONSENT_HANDLERS } from './consent'
 import { JOINING_HANDLERS } from './joining'
 import { SIGNUP_HANDLERS } from './signup'
+import { PERSONAL_HANDLERS } from './personal'
 import { DOCKET_DRAFT_HANDLERS } from './docket-drafts'
 import { DOCKET_SETTINGS_HANDLERS } from './docket-settings'
 import { REPO_HANDLERS } from './repos'
@@ -1204,6 +1205,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...CONSENT_HANDLERS,
   ...JOINING_HANDLERS,
   ...SIGNUP_HANDLERS,
+  ...PERSONAL_HANDLERS,
 }
 
 /** The account a `me.tokens` call's token is in: the caller's own token, found by its id. */

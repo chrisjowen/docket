@@ -121,7 +121,7 @@ const route: Handle = async ({ event, resolve }) => {
   // MCP endpoints, and API calls that carry a bearer token (the CLI's), authenticate by the token alone (§3 step 2):
   // no session cookie is read, so no session CSRF token is asked for.
   const bearerOnly =
-    event.url.pathname.startsWith('/mcp/') || (event.url.pathname.startsWith('/api/') && /^Bearer\s/i.test(event.request.headers.get('authorization') ?? ''))
+    event.url.pathname === '/mcp' || event.url.pathname.startsWith('/mcp/') || (event.url.pathname.startsWith('/api/') && /^Bearer\s/i.test(event.request.headers.get('authorization') ?? ''))
   const secret = bearerOnly ? undefined : event.cookies.get(SESSION_COOKIE)
   if (secret) {
     const user = await runtime.router.withPlatform(async (tx) => {

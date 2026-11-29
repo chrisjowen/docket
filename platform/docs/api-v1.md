@@ -45,7 +45,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 | Signing in (no credential; each change from the server's own origin) | `GET /auth/methods`; `POST /auth/password`, `POST /auth/demo` (set the session cookie). `GET /auth/methods` also says whether sign-up is open and the limits a new account gets. GitHub and OIDC sign-in stay redirects through the server (`/auth/github`, `/auth/oidc/{provider}`) |
 | An invite's link | `GET /invite-links/{link}` (no credential: anyone holding it), `POST /invite-links/{link}/accept`, `POST /invite-links/{link}/decline` (sessions only) |
 | An MCP client's consent | `GET /oauth/consent/{uid}`, `POST /oauth/consent/{uid}/approve`, `POST /oauth/consent/{uid}/deny` (sessions only, from the browser that started the request) |
-| You | `GET /me`; `GET /me/invites`, `POST /me/invites/{id}/accept`, `POST /me/invites/{id}/decline` (the invites waiting for you); `GET/POST /me/tokens`, `PATCH/DELETE /me/tokens/{id}`; `GET /me/connections`, `PATCH/DELETE /me/connections/{id}` |
+| You | `GET /me`; `GET /me/invites`, `POST /me/invites/{id}/accept`, `POST /me/invites/{id}/decline` (the invites waiting for you); `GET/POST /me/tokens`, `PATCH/DELETE /me/tokens/{id}`; `GET /me/connections`, `PATCH/DELETE /me/connections/{id}`; `GET/POST /me/personal` (your personal account and its Me docket: read, or made when you have none) |
 | Signing up | `GET /signup` (steps 1 and 2; the account is `POST /accounts`); `GET …/setup`, `PUT …/setup/spaces`, `POST …/setup/invites` (steps 3, 5 and 6, all or none, for an admin of the whole account) |
 | Accounts | `GET/POST /accounts`; `GET/PATCH/DELETE /accounts/{acct}` (rename, transfer ownership with `{ owner }`, delete: owners only); `GET …/navigation` (the app's sidebar), `GET …/casebook` (its home page), `GET …/search` (the command menu's direct search) |
 | Users | `GET …/members`, `GET …/members/overview` (the Users page; sessions only), `PATCH/DELETE …/members/{user}`; `GET/POST …/invites`, `POST …/invites/{id}/resend`, `DELETE …/invites/{id}` |
@@ -168,3 +168,15 @@ and stores them on the connection; its tokens carry the account, not a
 docket. Writes are the caller's own evidence: a person's through their
 connection or token, a system account's as itself, with no person acting for
 it.
+
+## The bare MCP address
+
+`POST /mcp` is one address for everyone (the quick start's): a client signs in
+to it with OAuth, with `/mcp` as the resource indicator, and reaches the
+signed-in person's personal account (`GET /api/v1/me/personal`), as that
+account's own address would. Its Protected Resource Metadata is at
+`/.well-known/oauth-protected-resource/mcp`. Before anyone signs in the
+resource names no account; the token issued at consent carries the person's
+personal account, made then if they have none. A token or connection for any
+other account is refused at `/mcp` with the challenge that sends the client
+to sign in again.

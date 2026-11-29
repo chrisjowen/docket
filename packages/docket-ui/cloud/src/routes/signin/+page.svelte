@@ -142,6 +142,7 @@
       </div>
     </div>
   {/if}
+  <p class="fine quickstart">New here? <a href={href('/quickstart')}>Give your AI a memory in about a minute</a>.</p>
   <p class="fine">By continuing you agree to the beta terms. Tokens you create are shown once and stored only as hashes.</p>
 </AuthFrame>
 
