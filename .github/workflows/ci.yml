@@ -41,7 +41,8 @@ jobs:
           if-no-files-found: error
 
   # The workspace's unit suites, split so no runner takes much over the build plus a couple of minutes:
-  # docket's own suite (run file by file, so the longest) in two shards, and every other package.
+  # docket's own suite (run file by file, so the longest) in two shards, and every other package (not the
+  # workspace root, whose `test` is `pnpm -r test` and would run them all again).
   unit-tests:
     name: unit-tests (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -54,7 +55,7 @@ jobs:
           - name: docket 2/2
             run: pnpm --filter @chrisjowen/docket exec vitest run --shard=2/2
           - name: workspace
-            run: pnpm -r --filter '!@chrisjowen/docket' test
+            run: pnpm -r --filter '!@chrisjowen/docket' --filter '!docket-workspace' test
     # docket-server's store suites and the Postgres adapter's run against a real Postgres; in CI they fail rather
     # than skip without one. The image is Postgres 17 with pgvector, so the adapter's semantic suites run too.
     services:
