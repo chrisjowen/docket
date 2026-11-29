@@ -11,9 +11,9 @@
 //   E2E_PORT             the app's port (default 4470); E2E_GITHUB_PORT the fake GitHub's (default 4471);
 //                        E2E_GOOGLE_PORT the fake Google's (default 4472)
 //   E2E_ORIGIN           the app's public origin, when a proxy in front serves it (default http://<E2E_HOST>:<E2E_PORT>)
-//   E2E_GITHUB_PUBLIC_URL, E2E_GOOGLE_ISSUER
-//                        where the browser and the app reach the fake GitHub's OAuth and the fake Google's
-//                        issuer, when that proxy serves them too (default: their own addresses)
+//   E2E_GITHUB_PUBLIC_URL where the browser and the app reach the fake GitHub's OAuth, when that proxy serves
+//                        it too (default: its own address). The fake Google is always reached on this machine,
+//                        at http://127.0.0.1:<E2E_GOOGLE_PORT>: the app takes no other issuer for Google
 //   E2E_EMAIL_SIGNUP     true (default) or false: self-service email and password sign-up
 //   E2E_MAIL_DIR         where the app writes each email it sends, a JSON file each (DOCKET_MAIL=dir:);
 //                        default <tmpdir>/docket-<E2E_DB>-mail, emptied at start
@@ -125,7 +125,7 @@ const appKeys = generateKeyPairSync('rsa', {
 })
 const webhookSecret = randomBytes(16).toString('hex')
 // The fake Google: any email signs in, verified unless the picker says otherwise. Local only, never a real client.
-const google = await startFakeOidc({ port: googlePort, issuer: process.env.E2E_GOOGLE_ISSUER || null, clientId: 'e2e-google-client', clientSecret: 'e2e-google-secret' })
+const google = await startFakeOidc({ port: googlePort, clientId: 'e2e-google-client', clientSecret: 'e2e-google-secret' })
 // Every email the app sends, a file each, for the suite (and a preview) to read its links.
 const mailDir = process.env.E2E_MAIL_DIR || join(tmpdir(), `docket-${db}-mail`)
 rmSync(mailDir, { recursive: true, force: true })

@@ -10,8 +10,8 @@
 //   POST /token                               code + PKCE verifier + client secret -> an RS256 ID token
 //   GET  /userinfo                            the person behind the access token
 //
-// `issuer` is the URL it says it is, which can be a path on a proxy in front of it (a
-// local preview serves every fake on one port); its endpoints hang off that URL.
+// Its issuer is its own address on this machine (http://127.0.0.1:<port>), the only kind
+// Docket stands in for Google's; its endpoints hang off that URL.
 //
 //   node tests/fake-oidc/server.mjs   (FAKE_OIDC_PORT, FAKE_OIDC_CLIENT_ID, FAKE_OIDC_CLIENT_SECRET)
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
@@ -30,16 +30,13 @@ async function readBody(request) {
 /** A stable subject per email, so a returning person is the same person, as Google's `sub` is. */
 const subjectOf = (email) => createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 21)
 
-/**
- * `title` is what the picker page calls the provider ("Fake Google"); `issuer` defaults to
- * the server's own address.
- */
-export function startFakeOidc({ port = 0, issuer = null, clientId = 'fake-oidc-client', clientSecret = 'fake-oidc-secret', title = 'Fake Google' } = {}) {
+/** `title` is what the picker page calls the provider ("Fake Google"). */
+export function startFakeOidc({ port = 0, clientId = 'fake-oidc-client', clientSecret = 'fake-oidc-secret', title = 'Fake Google' } = {}) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'fake-1', alg: 'RS256', use: 'sig' }
   const codes = new Map()
   const tokens = new Map()
-  const state = { issuer: issuer ?? '' }
+  const state = { issuer: '' }
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const idToken = (claims) => {
     const input = `${part({ alg: 'RS256', kid: jwk.kid, typ: 'JWT' })}.${part(claims)}`
@@ -154,7 +151,7 @@ export function startFakeOidc({ port = 0, issuer = null, clientId = 'fake-oidc-c
     server.listen(port, '127.0.0.1', () => {
       const address = server.address()
       const url = `http://127.0.0.1:${address.port}`
-      state.issuer ||= url
+      state.issuer = url
       resolve({ server, url, issuer: state.issuer })
     })
   })
@@ -163,7 +160,6 @@ export function startFakeOidc({ port = 0, issuer = null, clientId = 'fake-oidc-c
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const { issuer } = await startFakeOidc({
     port: Number(process.env.FAKE_OIDC_PORT ?? 4472),
-    issuer: process.env.FAKE_OIDC_ISSUER || null,
     clientId: process.env.FAKE_OIDC_CLIENT_ID,
     clientSecret: process.env.FAKE_OIDC_CLIENT_SECRET,
   })
