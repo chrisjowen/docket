@@ -138,6 +138,16 @@ export async function platformEnv(config, { env = process.env, origin, workerOnl
   out.DOCKET_SIGNIN_ALLOW = access.allow.filter((entry) => !githubLogin(entry)).join(',')
   out.DOCKET_PLATFORM_ADMINS = access.admins.join(',')
 
+  // Without a mail section, DOCKET_MAIL and its siblings stay as the environment sets them.
+  if (config.mail) {
+    const { smtp, from, user, password: smtpPassword } = config.mail
+    out.DOCKET_MAIL = smtp
+    out.DOCKET_MAIL_FROM = from
+    out.DOCKET_SMTP_USER = user ?? ''
+    out.DOCKET_SMTP_PASSWORD = smtpPassword && !('file' in smtpPassword) ? await secret(smtpPassword, env) : ''
+    out.DOCKET_SMTP_PASSWORD_FILE = smtpPassword && 'file' in smtpPassword ? smtpPassword.file : ''
+  }
+
   const app = config.integrations.githubApp
   if (app) {
     out.GITHUB_APP_ID = app.id

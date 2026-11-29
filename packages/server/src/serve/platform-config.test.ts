@@ -71,6 +71,7 @@ describe('the multi-tenant docket-server.yaml', () => {
       },
       ai: { providers: {}, primary: null, models: null },
       auth: { github: null, oidc: {}, password: null, local: { login: 'alice' }, access: { allow: ['alice'], admins: ['alice'] } },
+      mail: null,
       integrations: { githubApp: null }
     })
   })
@@ -274,18 +275,37 @@ describe('the multi-tenant docket-server.yaml', () => {
     const google = (entry: Record<string, unknown> = {}) => ({ ...minimal(), auth: { google: { clientId: 'c', clientSecret: { file: './s' }, ...entry } } })
     expect((await load(google())).auth.google?.issuer).toBeNull()
     expect((await load(google({ issuer: 'http://127.0.0.1:4472' }))).auth.google?.issuer).toBe('http://127.0.0.1:4472')
+    expect((await load(google({ issuer: 'https://localhost:4472' }))).auth.google?.issuer).toBe('https://localhost:4472')
     expect((await load({ ...minimal(), auth: { password: { selfService: true } } })).auth.password).toEqual({ users: [], selfService: true })
     await refuses(google({ clientSecret: 'plain' }), /auth\.google\.clientSecret is a secret/)
     await refuses(google({ clientId: undefined }), /auth\.google\.clientId/)
     await refuses(google({ hostedDomain: 'example.com' }), /auth\.google.*hostedDomain/)
-    await refuses(google({ issuer: 'http://idp.example.com' }), /auth\.google\.issuer is https:\/\/ \(plain http:\/\/ only for a test issuer on this machine\)/)
-    await refuses(
-      { ...google({ issuer: 'http://127.0.0.1:4472' }), environment: 'production', sources: { pg: { ...(minimal().sources as Record<string, Record<string, unknown>>).pg, tls: true } } },
-      /auth\.google\.issuer is https:\/\/, in production/,
-    )
+    await refuses(google({ issuer: 'http://idp.example.com' }), /auth\.google\.issuer is only a test issuer on this machine/)
+    await refuses(google({ issuer: 'https://idp.example.com' }), /auth\.google\.issuer is only a test issuer on this machine/)
+    const production = (entry: Record<string, unknown>) => ({ ...google(entry), environment: 'production', sources: { pg: { ...(minimal().sources as Record<string, Record<string, unknown>>).pg, tls: true } } })
+    await refuses(production({ issuer: 'http://127.0.0.1:4472' }), /auth\.google\.issuer is refused in production.*Google sign-in is always accounts\.google\.com/)
+    await refuses(production({ issuer: 'https://accounts.google.com' }), /auth\.google\.issuer is refused in production/)
     await refuses({ ...minimal(), auth: { google: { clientId: 'c', clientSecret: { file: './s' } }, oidc: { google: { issuer: 'https://accounts.google.com', clientId: 'c', clientSecret: { file: './s' } } } } }, /auth\.oidc\.google is not google beside auth\.google/)
     await refuses({ ...minimal(), auth: { password: { selfService: 'yes' } } }, /auth\.password\.selfService is true/)
     await refuses({ ...minimal(), auth: { password: { selfService: false } } }, /auth\.password\.users lists the people/)
+  })
+
+  it('reads the SMTP server invite and sign-in emails go through, its password a secret', async () => {
+    await writeFile(join(dir, 'smtp-password'), 'x')
+    const mail = (entry: Record<string, unknown>) => ({ ...minimal(), mail: entry })
+    expect((await load(mail({ smtp: 'smtp://smtp.example.com:587', from: 'Docket <docket@example.com>', user: 'docket', password: { file: './smtp-password' } }))).mail).toEqual({
+      smtp: 'smtp://smtp.example.com:587',
+      from: 'Docket <docket@example.com>',
+      user: 'docket',
+      password: { file: join(dir, 'smtp-password') }
+    })
+    expect((await load(mail({ smtp: 'smtps://mail.example.com', from: 'docket@example.com' }))).mail).toEqual({ smtp: 'smtps://mail.example.com', from: 'docket@example.com', user: null, password: null })
+    await refuses(mail({ smtp: 'https://smtp.example.com', from: 'docket@example.com' }), /mail\.smtp is a URL \(smtp:, smtps:\)/)
+    await refuses(mail({ smtp: 'smtp://docket:pw@smtp.example.com', from: 'docket@example.com' }), /mail\.smtp names the SMTP server only/)
+    await refuses(mail({ smtp: 'smtp://smtp.example.com' }), /mail\.from is a string/)
+    await refuses(mail({ smtp: 'smtp://smtp.example.com', from: 'docket@example.com', user: 'docket', password: 'plain' }), /mail\.password is a secret/)
+    await refuses(mail({ smtp: 'smtp://smtp.example.com', from: 'docket@example.com', password: { file: './smtp-password' } }), /mail\.password needs mail\.user/)
+    await refuses(mail({ smtp: 'smtp://smtp.example.com', from: 'docket@example.com', port: 25 }), /mail.*port/)
   })
 
   it('keeps an OIDC issuer exactly as written, trailing slash and all', async () => {
@@ -311,6 +331,11 @@ describe('the multi-tenant docket-server.yaml', () => {
     await refuses(password([]), /auth\.password\.users lists the people/)
 
     await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { admins: ['@example.com'] } } }, /admins\[0\] is a person/)
+    for (const login of ['ada.email', 'ada.email-2', 'ada.google', 'Ada.Google-3']) {
+      await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { allow: ['jo.okta', login] } } }, /allow\[1\] is a login from email sign-up or Google.*list that person's email instead/)
+      await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { admins: [login] } } }, /admins\[0\] is a login from email sign-up or Google/)
+    }
+    expect((await load({ ...minimal(), auth: { local: { login: 'alice' }, access: { allow: ['ada@example.email', 'ada.emailer'], admins: ['ada@gmail.com'] } } })).auth.access).toMatchObject({ allow: ['ada@example.email', 'ada.emailer', 'alice'], admins: ['ada@gmail.com', 'alice'] })
     await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { allow: ['not a login'] } } }, /allow\[0\] is one of GitHub logins/)
     await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { signup: 'closed' } } }, /auth\.access\.signup is open \(anyone may sign up\) or invite-only/)
     await refuses({ ...minimal(), auth: {} }, /auth says how people sign in: github .*, oidc .*, password/)

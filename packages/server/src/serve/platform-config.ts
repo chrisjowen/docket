@@ -164,7 +164,8 @@ export interface PlatformConfig {
     github: { clientId: string; clientSecret: SecretRef; oauthUrl: string | null; apiUrl: string | null } | null
     /**
      * Google sign-in: the OIDC provider `google` at accounts.google.com, needing only an OAuth client's id and
-     * secret. Called back at `/auth/oidc/google/callback`. `issuer` stands another in for Google's: a test's fake.
+     * secret. Called back at `/auth/oidc/google/callback`. `issuer` stands a test's fake on this machine in for
+     * Google's, outside production only.
      */
     google: { clientId: string; clientSecret: SecretRef; issuer: string | null } | null
     /** OpenID Connect providers, by name: the name is in their callback (`/auth/oidc/<name>/callback`) and the logins they give (`jo.<name>`). */
@@ -183,10 +184,14 @@ export interface PlatformConfig {
      * the default). Who may sign in and create accounts besides members and
      * invitees on an invite-only server: GitHub logins, emails, `@domain`s
      * (every verified email there) and other providers' logins. Who
-     * administers the platform: logins and emails.
+     * administers the platform: logins and emails. A login email sign-up or
+     * Google gives (`ada.email`, `ada.google`) is never listed: anyone may
+     * choose it, so those people are listed by email.
      */
     access: { signup: 'open' | 'invite-only'; allow: string[]; admins: string[] }
   }
+  /** How invite and sign-in emails are sent: an SMTP server, from `from`, signing in as `user`. Null: `DOCKET_MAIL` and its siblings, if set. */
+  mail: { smtp: string; from: string; user: string | null; password: SecretRef | null } | null
   integrations: {
     /** The GitHub App repository sync and export PRs run as. */
     githubApp: { id: string; slug: string; privateKey: SecretRef; webhookSecret: SecretRef; apiUrl: string | null } | null
@@ -202,6 +207,8 @@ const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/
 /** Another provider's login: parts joined by `.` or `_`, which a GitHub login never has. */
 const OTHER_LOGIN = /^(?=.{3,64}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:[._][a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** The logins email sign-up (`ada.email`) and Google (`ada.google`) give, a number added when taken: anyone may choose their first part. */
+const SELF_CHOSEN_LOGIN = /\.(?:email|google)(?:-[0-9]+)?$/
 const NAME = /^[a-z][a-zA-Z0-9_-]{0,39}$/
 const PROVIDER_NAME = /^[a-z][a-z0-9-]{0,19}$/
 /** The hosts an issuer may be served from over plain http, outside production: this machine. */
@@ -275,7 +282,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
   const known = (value: Record<string, unknown>, key: string, keys: readonly string[]) => {
     for (const name of Object.keys(value)) if (!keys.includes(name)) fail(key ? `${key}.${name}` : name, `is not a setting this docket reads (${keys.join(', ')}).`)
   }
-  known(raw, '', ['version', 'mode', 'listen', 'publicUrl', 'environment', 'ui', 'worker', 'sources', 'defaults', 'ai', 'auth', 'integrations', 'limits', 'proxy'])
+  known(raw, '', ['version', 'mode', 'listen', 'publicUrl', 'environment', 'ui', 'worker', 'sources', 'defaults', 'ai', 'auth', 'mail', 'integrations', 'limits', 'proxy'])
 
   const string = (value: unknown, key: string): string => (typeof value === 'string' && value.trim() ? value.trim() : fail(key, 'is a string.'))
   const optionalString = (value: unknown, key: string): string | null => (value === undefined || value === null ? null : string(value, key))
@@ -336,6 +343,8 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
             if (EMAIL.test(`x${text}`)) return domains ? text : fail(`${key}[${index}]`, 'is a person: a login or an email, not a whole domain.')
             const login = text.slice(1)
             if (LOGIN.test(login)) return login
+          } else if (OTHER_LOGIN.test(text) && SELF_CHOSEN_LOGIN.test(text)) {
+            return fail(`${key}[${index}]`, `is a login from email sign-up or Google, which anyone may choose for themselves (${text}): list that person's email instead.`)
           } else if (LOGIN.test(text) || OTHER_LOGIN.test(text) || EMAIL.test(text)) {
             return text
           }
@@ -553,11 +562,8 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
     known(value, 'auth.google', ['clientId', 'clientSecret', 'issuer'])
     let issuer: string | null = null
     if (value.issuer !== undefined) {
-      issuer = url(value.issuer, 'auth.google.issuer')
-      const host = new URL(issuer).hostname
-      if (!issuer.startsWith('https://') && (environment === 'production' || !LOCAL_HOSTS.has(host))) {
-        fail('auth.google.issuer', `is https://${environment === 'production' ? `, ${inProduction}` : ' (plain http:// only for a test issuer on this machine)'}.`)
-      }
+      if (environment === 'production') fail('auth.google.issuer', `is refused ${inProduction}: Google sign-in is always accounts.google.com.`)
+      if (!LOCAL_HOSTS.has(new URL(url(value.issuer, 'auth.google.issuer')).hostname)) fail('auth.google.issuer', 'is only a test issuer on this machine (localhost, 127.0.0.1 or [::1]): Google sign-in is accounts.google.com.')
       issuer = (value.issuer as string).trim()
     }
     google = { clientId: string(value.clientId, 'auth.google.clientId'), clientSecret: secret(value.clientSecret, 'auth.google.clientSecret'), issuer }
@@ -633,6 +639,20 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
     if (!admins.includes(local.login)) admins.push(local.login)
   }
 
+  // Mail.
+  let mail: PlatformConfig['mail'] = null
+  if (raw.mail !== undefined && raw.mail !== null) {
+    const value = isObject(raw.mail) ? raw.mail : fail('mail', 'is { smtp, from, user, password }: the SMTP server invite and sign-in emails go through.')
+    known(value, 'mail', ['smtp', 'from', 'user', 'password'])
+    const smtp = url(value.smtp, 'mail.smtp', ['smtp:', 'smtps:'])
+    const server = new URL(smtp)
+    if (server.username || server.password) fail('mail.smtp', 'names the SMTP server only: give its user and password in mail.user and mail.password.')
+    const user = optionalString(value.user, 'mail.user')
+    const password = value.password === undefined ? null : secret(value.password, 'mail.password')
+    if (password && !user) fail('mail.password', 'needs mail.user, the login it is the password of.')
+    mail = { smtp, from: string(value.from, 'mail.from'), user, password }
+  }
+
   // Integrations.
   const integrationsRaw = raw.integrations === undefined ? {} : isObject(raw.integrations) ? raw.integrations : fail('integrations', 'is { github }.')
   known(integrationsRaw, 'integrations', ['github'])
@@ -675,6 +695,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
     stores,
     ai: { providers, primary, models },
     auth: { github, google, oidc, password, local, access: { signup, allow, admins } },
+    mail,
     integrations: { githubApp },
     limits: { accounts: bundledGraph ? 1 : accountLimit },
     proxy: {

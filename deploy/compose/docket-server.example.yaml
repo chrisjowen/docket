@@ -37,5 +37,7 @@ auth:
     # A private install: only the people listed sign in (invite-only, the default; open lets any GitHub account sign up).
     signup: invite-only
     allow: [example-user]
+# How invite and sign-in emails are sent (docs/self-hosting.md); email sign-up needs it:
+# mail: { smtp: smtp://smtp.example.com:587, from: 'Docket <docket@example.com>', user: docket, password: { env: DOCKET_SMTP_PASSWORD } }
 limits:
   accounts: 1

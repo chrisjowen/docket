@@ -62,6 +62,16 @@ export function normaliseOtherLogin(value: string): string | null {
   return login.length <= MAX_LOGIN && OTHER_LOGIN.test(login) ? login : null
 }
 
+/**
+ * Whether a login is one email sign-up (`ada.email`) or Google (`ada.google`)
+ * gives, a number added when taken: anyone may sign up with any email or make
+ * a Google account, so its first part is theirs to choose, and the login
+ * never stands for a particular person on an allowlist or an admin list.
+ */
+export function isSelfChosenLogin(login: string): boolean {
+  return /\.(?:email|google)(?:-[0-9]+)?$/.test(login.trim().toLowerCase())
+}
+
 /** Any login a user can have: a GitHub login, or another provider's (`normaliseOtherLogin`). */
 export function normaliseAnyLogin(value: string): string | null {
   return normaliseLogin(value) ?? normaliseOtherLogin(value)

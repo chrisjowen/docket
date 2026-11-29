@@ -76,7 +76,11 @@ describe('sign-in providers from the environment', () => {
     const local = { origin: 'http://127.0.0.1:4390', production: false }
     const fake = { DOCKET_GOOGLE_CLIENT_ID: 'id', DOCKET_GOOGLE_CLIENT_SECRET: 's', DOCKET_GOOGLE_ISSUER: 'http://127.0.0.1:4472' }
     expect(googleFromEnv(fake, local)).toMatchObject({ name: 'google', issuer: 'http://127.0.0.1:4472', allowHttp: true })
-    expect(() => googleFromEnv(fake, { ...local, production: true })).toThrow(/https/)
+    expect(googleFromEnv({ ...fake, DOCKET_GOOGLE_ISSUER: 'https://localhost:4472' }, local)?.issuer).toBe('https://localhost:4472')
+    expect(() => googleFromEnv(fake, { ...local, production: true })).toThrow('DOCKET_GOOGLE_ISSUER is refused in production')
+    expect(() => googleFromEnv({ ...fake, DOCKET_GOOGLE_ISSUER: 'https://accounts.google.com' }, site)).toThrow('DOCKET_GOOGLE_ISSUER is refused in production')
+    expect(() => googleFromEnv({ ...fake, DOCKET_GOOGLE_ISSUER: 'https://idp.example.com' }, local)).toThrow('DOCKET_GOOGLE_ISSUER is only a test issuer on this machine')
+    expect(googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id', DOCKET_GOOGLE_CLIENT_SECRET: 's', DOCKET_GOOGLE_ISSUER: '' }, site)?.issuer).toBe('https://accounts.google.com')
     expect(() => googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id' }, site)).toThrow(/DOCKET_GOOGLE_CLIENT_SECRET/)
     expect(() => googleFromEnv({ DOCKET_GOOGLE_CLIENT_SECRET: 's' }, site)).toThrow(/DOCKET_GOOGLE_CLIENT_ID/)
     expect(() => googleFromEnv({ DOCKET_GOOGLE_CLIENT_ID: 'id', DOCKET_GOOGLE_CLIENT_SECRET: 's', DOCKET_GOOGLE_CLIENT_SECRET_FILE: '/x' }, site)).toThrow(/not both/)
@@ -108,5 +112,16 @@ describe('sign-in providers from the environment', () => {
       { kind: 'login', value: 'ops.admin' },
     ])
     expect(() => signinAllowList('ada')).toThrow(/DOCKET_SIGNIN_ALLOW lists emails/)
+  })
+
+  it('refuses a login email sign-up or Google gives, which anyone may choose, on the sign-in allowlist', () => {
+    for (const login of ['ada.email', 'ada.email-2', 'Ada.Google', 'ada.google-12']) {
+      expect(() => signinAllowList(`jo@example.com,${login}`)).toThrow(/a login from email sign-up or Google.*list that person's email instead/)
+    }
+    expect(signinAllowList('ada@example.email,ada.emailer,ada.okta')).toEqual([
+      { kind: 'email', value: 'ada@example.email' },
+      { kind: 'login', value: 'ada.emailer' },
+      { kind: 'login', value: 'ada.okta' },
+    ])
   })
 })

@@ -89,10 +89,14 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   `auth.password.selfService: true` lets anyone sign up with an email and a
   password, confirmed by an emailed link, with a forgotten password reset by
   another. The sign-in page shows a button for each provider and one form for
-  a login or an email. `DOCKET_MAIL=smtp://host:port` (or `smtps://`) sends
-  invite and sign-in emails over SMTP, from `DOCKET_MAIL_FROM`, as
-  `DOCKET_SMTP_USER` with `DOCKET_SMTP_PASSWORD` (or
-  `DOCKET_SMTP_PASSWORD_FILE`), only ever over TLS for a remote server.
+  a login or an email. `mail: { smtp, from, user, password }` in
+  `docket-server.yaml` (or `DOCKET_MAIL=smtp://host:port`, `DOCKET_MAIL_FROM`,
+  `DOCKET_SMTP_USER` and `DOCKET_SMTP_PASSWORD` or
+  `DOCKET_SMTP_PASSWORD_FILE` in the environment) sends invite and sign-in
+  emails over SMTP, only ever over TLS for a remote server. A login email
+  sign-up or Google gives (`ada.email`, `ada.google`) cannot be listed under
+  `auth.access.allow` or `admins`, since anyone may choose it: those people
+  are listed by email.
   `DOCKET_MAIL=dir:<path>` writes each email to a file, outside production,
   for a test or a local preview.
 

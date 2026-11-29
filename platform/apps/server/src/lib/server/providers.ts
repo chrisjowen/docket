@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { readFileSync } from 'node:fs'
 
-import { GOOGLE_ISSUER, googleProvider, type OidcProviderConfig, type PasswordUser } from '@docket/platform-auth'
-import { signinAllowEntry, type SigninAllowEntry } from '@docket/platform-tenancy'
+import { googleProvider, type OidcProviderConfig, type PasswordUser } from '@docket/platform-auth'
+import { isSelfChosenLogin, signinAllowEntry, type SigninAllowEntry } from '@docket/platform-tenancy'
 
 /*
  * The sign-in providers beside GitHub, from the environment `docket serve`
@@ -10,8 +10,8 @@ import { signinAllowEntry, type SigninAllowEntry } from '@docket/platform-tenanc
  *
  * - `DOCKET_GOOGLE_CLIENT_ID` and `DOCKET_GOOGLE_CLIENT_SECRET` (or
  *   `DOCKET_GOOGLE_CLIENT_SECRET_FILE`): sign-in with Google, the OIDC
- *   provider `google`. `DOCKET_GOOGLE_ISSUER` stands another issuer in for
- *   Google's: a test's fake one.
+ *   provider `google`. `DOCKET_GOOGLE_ISSUER` stands a test's fake issuer on
+ *   this machine in for Google's, outside production only.
  * - `DOCKET_OIDC_PROVIDERS`: a JSON list of OpenID Connect providers,
  *   `[{ name, label, issuer, clientId, clientSecret | clientSecretFile, scopes }]`.
  * - `DOCKET_PASSWORD_USERS`: a JSON list of password users,
@@ -20,7 +20,7 @@ import { signinAllowEntry, type SigninAllowEntry } from '@docket/platform-tenanc
  *   and a password, confirmed by an emailed link.
  * - `DOCKET_SIGNIN_ALLOW`: comma-separated emails, `@domain`s and non-GitHub
  *   logins that may sign in and create accounts (GitHub logins stay in
- *   `DOCKET_BETA_ALLOWLIST`).
+ *   `DOCKET_BETA_ALLOWLIST`), never a login email sign-up or Google gives.
  *
  * Anything malformed stops the server starting, with what is wrong.
  */
@@ -82,9 +82,14 @@ export function googleFromEnv(env: Record<string, string | undefined>, input: { 
   if (inline && file) throw new Error('Give DOCKET_GOOGLE_CLIENT_SECRET or DOCKET_GOOGLE_CLIENT_SECRET_FILE, not both')
   if (!inline && !file) throw new Error('DOCKET_GOOGLE_CLIENT_SECRET or DOCKET_GOOGLE_CLIENT_SECRET_FILE is needed beside DOCKET_GOOGLE_CLIENT_ID')
   const clientSecret = secretOf('Google sign-in', { clientSecret: inline, clientSecretFile: file }, 'clientSecret')
-  const issuer = text(env.DOCKET_GOOGLE_ISSUER) ?? GOOGLE_ISSUER
-  const allowHttp = issuerUrl('DOCKET_GOOGLE_ISSUER', issuer, input.production)
-  return googleProvider({ clientId, clientSecret, origin: input.origin, ...(issuer === GOOGLE_ISSUER ? {} : { issuer }), allowHttp })
+  const issuer = text(env.DOCKET_GOOGLE_ISSUER)
+  if (issuer === null) return googleProvider({ clientId, clientSecret, origin: input.origin })
+  if (input.production) throw new Error('DOCKET_GOOGLE_ISSUER is refused in production: Google sign-in is always accounts.google.com')
+  const allowHttp = issuerUrl('DOCKET_GOOGLE_ISSUER', issuer, false)
+  if (!LOOPBACK_HOSTS.has(new URL(issuer).host.replace(/:\d+$/, ''))) {
+    throw new Error('DOCKET_GOOGLE_ISSUER is only a test issuer on this machine (localhost, 127.0.0.1 or [::1]): Google sign-in is accounts.google.com')
+  }
+  return googleProvider({ clientId, clientSecret, origin: input.origin, issuer, allowHttp })
 }
 
 /** `DOCKET_PASSWORD_SELF_SERVICE`: whether anyone may sign up with an email and a password. */
@@ -147,6 +152,9 @@ export function signinAllowList(raw: string | undefined): SigninAllowEntry[] {
     .map((entry) => {
       const parsed = signinAllowEntry(entry)
       if (!parsed) throw new Error(`DOCKET_SIGNIN_ALLOW lists emails, @domains and non-GitHub logins, and ${JSON.stringify(entry)} is none of these`)
+      if (parsed.kind === 'login' && isSelfChosenLogin(parsed.value)) {
+        throw new Error(`DOCKET_SIGNIN_ALLOW lists ${parsed.value}, a login from email sign-up or Google, which anyone may choose for themselves: list that person's email instead`)
+      }
       return parsed
     })
 }
