@@ -25,7 +25,7 @@ export const SignInMethods = z.object({
   demo_login: z.string().nullable(),
   /** `open`: anyone a provider vouches for may sign in and create an account; `invite-only`: members, invitees and the server's list. */
   signup: z.enum(['open', 'invite-only']),
-  /** What a new account may hold and spend: the free limits, unless the server's operator set others. */
+  /** What a new account may hold and spend: the server's limits, such as the free ones where its operator set them. */
   limits: z.object({
     seats: z.number().int(),
     dockets: z.number().int(),

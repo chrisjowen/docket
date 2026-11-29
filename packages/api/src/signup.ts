@@ -24,7 +24,7 @@ export const SignupOverview = z.object({
   limit: z.number().int(),
   /** Whether you already own as many accounts as one person may: then you cannot create another. */
   owns_max: z.boolean(),
-  /** What a new account may hold and spend: the free limits, unless the server's operator set others. */
+  /** What a new account may hold and spend: the server's limits, such as the free ones where its operator set them. */
   limits: z.object({
     /** Accounts one person may own; null for a platform admin, who is given no limit. */
     accounts_per_person: z.number().int().nullable(),

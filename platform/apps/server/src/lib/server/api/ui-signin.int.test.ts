@@ -124,17 +124,24 @@ describe.skipIf(!TEST_PG_URL)('signing in', () => {
     expect(signedIn.cookies[SESSION_COOKIE]).toEqual(expect.any(String))
   })
 
-  it('says whether sign-up is open, and the free limits a new account gets', async () => {
-    // The free limits, as an unconfigured server has them (the suite's setup raises them).
-    configureLimits({})
-    configureAiAllowance({})
+  it('says whether sign-up is open, and the limits a new account gets', async () => {
+    // The free limits, as Docket Cloud sets them.
+    const free = { DOCKET_SIGNUP: 'open', DOCKET_ACCOUNT_SEATS: '3', DOCKET_ACCOUNT_DOCKETS: '1', DOCKET_DOCUMENTS_PER_DOCKET: '1000', DOCKET_AI_MONTHLY_USD: '0.50', DOCKET_AI_TIER: 'free' }
+    configureLimits(free)
+    configureAiAllowance(free)
     runtime.signupOpen = true
     expect(await call('GET', '/api/v1/auth/methods')).toMatchObject({
       status: 200,
       body: { signup: 'open', limits: { seats: 3, dockets: 1, documents_per_docket: 1000, ai_monthly_usd: 0.5, ai_tier: 'free' } },
     })
+    // An unconfigured server keeps the limits it always had.
+    configureLimits({})
+    configureAiAllowance({})
     runtime.signupOpen = false
-    expect((await call('GET', '/api/v1/auth/methods')).body).toMatchObject({ signup: 'invite-only' })
+    expect((await call('GET', '/api/v1/auth/methods')).body).toMatchObject({
+      signup: 'invite-only',
+      limits: { seats: 25, dockets: 5, documents_per_docket: 10_000, ai_monthly_usd: 20, ai_tier: 'full' },
+    })
   })
 
   it('has no waitlist to read or describe any more', async () => {

@@ -19,7 +19,7 @@ export. Both apps share one shell, one look and one set of components
 | Page | Here since | API operations |
 | --- | --- | --- |
 | Signing up and setting an account up (`/start`, `/a/{account}/start/space`, `…/start/docket`, `…/start/connect`, `…/start/invite`) | B5 | `signup.overview`, `accounts.create`, `me.invites.accept`; `setup.get`, `setup.spaces`, `setup.invites`; step 4 is New docket |
-| Sign in (`/signin`), which says whether sign-up is open and the free limits | B5 | `auth.methods`, `auth.password`, `auth.demo`; GitHub and OIDC sign-in stay redirects through the server |
+| Sign in (`/signin`), which says whether sign-up is open and the limits a new account gets | B5 | `auth.methods`, `auth.password`, `auth.demo`; GitHub and OIDC sign-in stay redirects through the server |
 | The operator console: accounts (`/admin/accounts`) | B5 | `operator.accounts.list`, `operator.accounts.update` |
 | Home, and an invite's link (`/`, `/invite/{link}`) | B5 | `me.invites.list`, `me.invites.accept`, `me.invites.decline`; `invite-links.get`, `invite-links.accept`, `invite-links.decline` |
 | An MCP client's consent (`/oauth/consent/{uid}`) | B5 | `oauth.consent.get`, `oauth.consent.approve`, `oauth.consent.deny` |

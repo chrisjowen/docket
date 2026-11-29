@@ -28,6 +28,16 @@ import { rateLimiter as addressLimiter } from '../rate-limit'
 import type { Runtime } from '../runtime'
 
 let runtime: Runtime
+
+/** The free limits, as Docket Cloud sets them. */
+const FREE = {
+  DOCKET_SIGNUP: 'open',
+  DOCKET_ACCOUNT_SEATS: '3',
+  DOCKET_ACCOUNT_DOCKETS: '1',
+  DOCKET_DOCUMENTS_PER_DOCKET: '1000',
+  DOCKET_AI_MONTHLY_USD: '0.50',
+  DOCKET_AI_TIER: 'free',
+}
 vi.mock('../runtime', () => ({ getRuntime: () => runtime }))
 const { handleApiV1 } = await import('./v1')
 
@@ -226,10 +236,10 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
   })
 
   describe('open sign-up, with the free limits', () => {
-    // The server as it runs unconfigured: sign-up open, and every account held to the free limits.
+    // The server as Docket Cloud runs it: sign-up open, and every account held to the free limits.
     beforeAll(() => {
-      configureLimits({})
-      configureAiAllowance({})
+      configureLimits(FREE)
+      configureAiAllowance(FREE)
       runtime.signupOpen = true
       runtime.maxOrgs = LIMITS.orgs
       runtime.cognee = true
@@ -307,7 +317,7 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
       const orgId = (await db.admin.query('SELECT id FROM platform.orgs WHERE slug = $1', [slug])).rows[0].id as string
       configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '20', DOCKET_AI_MAX_MONTHLY_USD: '100' })
       await router.withPlatform((tx) => setCap(tx, orgId, 20, users.owner!.id))
-      configureAiAllowance({})
+      configureAiAllowance(FREE)
       const before = await router.withPlatform((tx) => listMembers(tx, orgId))
       expect(before.length).toBeGreaterThan(3)
       expect((await router.withTenant(orgId, listWorkspaces)).length).toBe(2)
@@ -339,9 +349,9 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
 
     it('leaves someone who already owns more untouched, and gives the platform admins no such limit', async () => {
       // Sam owns two accounts, made while more were allowed.
-      configureLimits({ DOCKET_ACCOUNTS_PER_PERSON: '5' })
+      configureLimits({ ...FREE, DOCKET_ACCOUNTS_PER_PERSON: '5' })
       for (const made of ['sam-one', 'sam-two']) expect((await api('sam', 'POST', '/api/v1/accounts', { name: made, slug: `${made}-${slug.slice(5)}` })).status).toBe(201)
-      configureLimits({})
+      configureLimits(FREE)
       for (const made of ['sam-one', 'sam-two']) expect((await api('sam', 'GET', `/api/v1/accounts/${made}-${slug.slice(5)}`)).status, made).toBe(200)
       expect((await api('sam', 'POST', '/api/v1/accounts', { name: 'Sam three', slug: `sam-three-${slug.slice(5)}` })).status).toBe(403)
       // A platform admin makes as many as they need.

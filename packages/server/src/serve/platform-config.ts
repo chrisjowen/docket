@@ -170,8 +170,8 @@ export interface PlatformConfig {
     local: { login: string } | null
     /**
      * Whether anyone a sign-in provider vouches for may sign in and create an
-     * account (`open`, the default), or only members, invitees and `allow`
-     * (`invite-only`). Who may sign in and create accounts besides members and
+     * account (`open`), or only members, invitees and `allow` (`invite-only`,
+     * the default). Who may sign in and create accounts besides members and
      * invitees on an invite-only server: GitHub logins, emails, `@domain`s
      * (every verified email there) and other providers' logins. Who
      * administers the platform: logins and emails.
@@ -596,7 +596,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
   }
   const accessRaw = authRaw.access === undefined ? {} : isObject(authRaw.access) ? authRaw.access : fail('auth.access', 'is { signup, allow, admins }.')
   known(accessRaw, 'auth.access', ['signup', 'allow', 'admins'])
-  const signup = accessRaw.signup === undefined ? 'open' : accessRaw.signup === 'open' || accessRaw.signup === 'invite-only' ? accessRaw.signup : fail('auth.access.signup', 'is open (anyone may sign up) or invite-only.')
+  const signup = accessRaw.signup === undefined ? 'invite-only' : accessRaw.signup === 'open' || accessRaw.signup === 'invite-only' ? accessRaw.signup : fail('auth.access.signup', 'is open (anyone may sign up) or invite-only.')
   const allow = accessEntries(accessRaw.allow, 'auth.access.allow', { domains: true })
   const admins = accessEntries(accessRaw.admins, 'auth.access.admins', { domains: false })
   if (local) {

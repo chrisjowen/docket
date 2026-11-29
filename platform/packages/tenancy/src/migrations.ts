@@ -44,6 +44,7 @@ import platform0019 from '../migrations/platform/0019_place_settings_and_stores.
 import platform0020 from '../migrations/platform/0020_ai_usage_paid_by.sql?raw'
 import platform0021 from '../migrations/platform/0021_invite_links.sql?raw'
 import platform0022 from '../migrations/platform/0022_account_limits.sql?raw'
+import platform0023 from '../migrations/platform/0023_ai_tier_grandfathering.sql?raw'
 
 export interface Migration {
   version: number
@@ -85,6 +86,7 @@ export const PLATFORM_MIGRATIONS: readonly Migration[] = [
   { version: 20, name: '0020_ai_usage_paid_by', sql: platform0020 },
   { version: 21, name: '0021_invite_links', sql: platform0021 },
   { version: 22, name: '0022_account_limits', sql: platform0022 },
+  { version: 23, name: '0023_ai_tier_grandfathering', sql: platform0023 },
 ]
 
 export const ORG_MIGRATIONS: readonly Migration[] = [

@@ -97,12 +97,12 @@ export interface Runtime {
   oauthCookieKeys: string[]
   /** The worker's query service, which reaches each org's projections (docket_search, docket_ask). */
   query: QueryClient
-  /** How many accounts the platform holds: 200 (§12), unless `DOCKET_BETA_ORG_LIMIT` says otherwise. */
+  /** How many accounts the platform holds (§12): `LIMITS.orgs`, from `DOCKET_BETA_ORG_LIMIT` or the default. */
   maxOrgs: number
   /**
    * Whether anyone a sign-in provider vouches for may sign in and create an
-   * account (`DOCKET_SIGNUP=open`, the default), or only members, invitees and
-   * those the allowlists name (`DOCKET_SIGNUP=invite-only`).
+   * account (`DOCKET_SIGNUP=open`), or only members, invitees and those the
+   * allowlists name (`DOCKET_SIGNUP=invite-only`, the default).
    */
   signupOpen: boolean
   /** Refused MCP credentials per client address a minute: 30, unless `DOCKET_MCP_REFUSED_PER_MINUTE` says otherwise. */
@@ -199,9 +199,9 @@ function nodeClientAddress(req: IncomingMessage): string | null {
   return addresses[addresses.length - depth]?.trim() || null
 }
 
-/** `DOCKET_SIGNUP`: `open` (the default) or `invite-only`. */
+/** `DOCKET_SIGNUP`: `open` or `invite-only` (the default). */
 function signupMode(raw: string | undefined): 'open' | 'invite-only' {
-  const mode = raw?.trim() || 'open'
+  const mode = raw?.trim() || 'invite-only'
   if (mode !== 'open' && mode !== 'invite-only') throw new Error(`DOCKET_SIGNUP is open or invite-only, not ${JSON.stringify(mode)}`)
   return mode
 }
@@ -287,7 +287,7 @@ async function boot(key: Uint8Array, requests: pg.Pool, attempt = 1): Promise<vo
     // Sign-in beside GitHub: the config is the source of the allowlist and the password users, so each start replaces them.
     // The models orgs may choose from: the operator's, when their provider is not OpenRouter.
     configureModels(env.DOCKET_AI_MODELS)
-    // What every account may hold and spend: the free limits, unless the operator's environment says otherwise.
+    // What every account may hold and spend: the defaults, unless the operator's environment says otherwise (the free limits, say).
     configureLimits(env)
     configureAiAllowance(env)
     const signupOpen = signupMode(env.DOCKET_SIGNUP) === 'open'

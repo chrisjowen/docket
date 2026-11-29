@@ -84,10 +84,9 @@ export function requireUser(event: RequestEvent): SignedIn {
   return user
 }
 
-/** Whether the user runs the platform (`DOCKET_PLATFORM_ADMINS`: their login or a verified email), which no org role grants. */
 /**
  * Whether the user may create accounts: everyone while sign-up is open
- * (`DOCKET_SIGNUP`, open by default); on an invite-only server, only the
+ * (`DOCKET_SIGNUP=open`); on an invite-only server, the default, only the
  * people on its allowlists.
  */
 export function mayCreateAccounts(user: Pick<SignedIn, 'allowlisted'> | null): boolean {
@@ -95,6 +94,7 @@ export function mayCreateAccounts(user: Pick<SignedIn, 'allowlisted'> | null): b
   return getRuntime().signupOpen || user.allowlisted
 }
 
+/** Whether the user runs the platform (`DOCKET_PLATFORM_ADMINS`: their login or a verified email), which no org role grants. */
 export function isPlatformAdmin(user: Pick<SignedIn, 'login' | 'emails'> | null): boolean {
   if (user === null) return false
   const admins = getRuntime().platformAdmins

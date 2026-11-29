@@ -98,7 +98,7 @@ describe('the multi-tenant docket-server.yaml', () => {
     expect(config.stores.search).toMatchObject({ provisioning: 'bundled', url: 'http://qdrant:6333' })
     expect(config.stores.embedder).toMatchObject({ provider: 'ollama', dimensions: 768 })
     expect(config.ai.primary).toEqual({ kind: 'openrouter', apiKey: { env: 'PG_URL' }, provisioningKey: null })
-    expect(config.auth.access).toEqual({ signup: 'open', allow: ['alice', 'bob'], admins: ['alice'] })
+    expect(config.auth.access).toEqual({ signup: 'invite-only', allow: ['alice', 'bob'], admins: ['alice'] })
     expect(config.integrations.githubApp).toMatchObject({ id: '42', slug: 'docket-example', privateKey: { file: join(dir, 'app.pem') } })
   })
 

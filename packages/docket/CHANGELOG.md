@@ -250,32 +250,40 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
 
 ### Open sign-up with free limits (multi-tenant server)
 
-- Anyone who signs in may now create an account: signing in is signing up.
-  `auth.access.signup: invite-only` in `docket-server.yaml` (or
-  `DOCKET_SIGNUP=invite-only`) keeps a server closed to members, invitees and
-  the people `auth.access.allow` names, as before; anyone else who signs in
-  is told the server is invite-only.
+- A server may now let anyone who signs in create an account: signing in is
+  signing up. `auth.access.signup: open` in `docket-server.yaml` (or
+  `DOCKET_SIGNUP=open`) turns it on. Invite-only stays the default, and
+  keeps a server closed to members, invitees and the people
+  `auth.access.allow` names, as before; anyone else who signs in is told the
+  server is invite-only.
 - The beta waitlist is retired: the invite-only page with its form, the
   operator console's Waitlist tab and their four operations
   (`auth.waitlist.get`, `auth.waitlist.describe`, `operator.waitlist.list`,
   `operator.waitlist.invite`) are gone. Their only callers were those
   screens, so the API's version moves to 1.5 rather than a new major. The
   entries already on the list stay in the database.
-- Every account is held to the free limits: one docket of up to 1,000
-  documents, 3 seats (people, system accounts and open invites), and $0.50 of
-  AI a month on the cheap models, with enrichment, its consolidation and
-  cognee off. The server holds up to 200 accounts, up from 8. An account
-  already past a limit keeps everything it has; only something new is
-  refused, with a message that says which limit and what makes room.
-- Each person may own one account (`DOCKET_ACCOUNTS_PER_PERSON`); someone
-  who already owns more keeps them, and platform admins are exempt.
-  `DOCKET_ACCOUNTS_PER_PERSON`, `DOCKET_ACCOUNT_SEATS`, `DOCKET_ACCOUNT_DOCKETS`,
-  `DOCKET_DOCUMENTS_PER_DOCKET`, `DOCKET_AI_MONTHLY_USD`,
-  `DOCKET_AI_MAX_MONTHLY_USD`, `DOCKET_AI_TIER` and `DOCKET_BETA_ORG_LIMIT`
-  set other limits; the operator console still sets one account's own seats
-  and dockets.
-- Sign-in and Create your account say whether sign-up is open and what a
-  free account gets (`auth.methods` and `signup.overview` carry the limits).
+- The limits are now set by environment: `DOCKET_ACCOUNT_SEATS`,
+  `DOCKET_ACCOUNT_DOCKETS`, `DOCKET_DOCUMENTS_PER_DOCKET`,
+  `DOCKET_AI_MONTHLY_USD`, `DOCKET_AI_MAX_MONTHLY_USD`, `DOCKET_AI_TIER`,
+  `DOCKET_ACCOUNTS_PER_PERSON` and `DOCKET_BETA_ORG_LIMIT`. Unset, they keep
+  today's limits: 5 dockets of up to 10,000 documents, 25 seats, and $20 of
+  AI a month (an owner may raise it to $100) on every model. The free limits,
+  as Docket Cloud runs them, are one docket of up to 1,000 documents, 3
+  seats, and $0.50 of AI a month on the cheap models with enrichment, its
+  consolidation and cognee off (`DOCKET_AI_TIER=free`). An account already
+  past a limit keeps everything it has; only something new is refused, with
+  a message that says which limit and what makes room.
+- With open sign-up the server holds up to 200 accounts, not 8, and each
+  person may own one account; someone who already owns more keeps them, and
+  platform admins are exempt. The operator console still sets one account's
+  own seats and dockets.
+- Accounts made before this release keep the AI they had: one with no cap of
+  its own has the old default of $20 a month written down for it, and every
+  one keeps the whole model list, its saved model choices, and enrichment and
+  cognee, whatever the server's AI tier. Only accounts made after it take
+  the server's allowance.
+- Sign-in and Create your account say whether sign-up is open and what an
+  account gets (`auth.methods` and `signup.overview` carry the limits).
 - The API's version is now 1.5.
 
 ## 0.16.0

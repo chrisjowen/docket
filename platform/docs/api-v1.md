@@ -42,7 +42,7 @@ UI imports it, and `GET /api/v1/openapi.json` publishes it as OpenAPI 3.1
 
 | Area | Operations |
 | --- | --- |
-| Signing in (no credential; each change from the server's own origin) | `GET /auth/methods`; `POST /auth/password`, `POST /auth/demo` (set the session cookie). `GET /auth/methods` also says whether sign-up is open and the free limits a new account gets. GitHub and OIDC sign-in stay redirects through the server (`/auth/github`, `/auth/oidc/{provider}`) |
+| Signing in (no credential; each change from the server's own origin) | `GET /auth/methods`; `POST /auth/password`, `POST /auth/demo` (set the session cookie). `GET /auth/methods` also says whether sign-up is open and the limits a new account gets. GitHub and OIDC sign-in stay redirects through the server (`/auth/github`, `/auth/oidc/{provider}`) |
 | An invite's link | `GET /invite-links/{link}` (no credential: anyone holding it), `POST /invite-links/{link}/accept`, `POST /invite-links/{link}/decline` (sessions only) |
 | An MCP client's consent | `GET /oauth/consent/{uid}`, `POST /oauth/consent/{uid}/approve`, `POST /oauth/consent/{uid}/deny` (sessions only, from the browser that started the request) |
 | You | `GET /me`; `GET /me/invites`, `POST /me/invites/{id}/accept`, `POST /me/invites/{id}/decline` (the invites waiting for you); `GET/POST /me/tokens`, `PATCH/DELETE /me/tokens/{id}`; `GET /me/connections`, `PATCH/DELETE /me/connections/{id}` |

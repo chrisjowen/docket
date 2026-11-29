@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { AI_ALLOWANCE, FREE_AI_ALLOWANCE, configureAiAllowance, heavyAiRefusal } from './allowance.js'
+import { AI_ALLOWANCE, DEFAULT_AI_ALLOWANCE, configureAiAllowance, heavyAiRefusal } from './allowance.js'
 
 describe('the AI allowance every account gets', () => {
-  // The free allowance, as an unconfigured server has it (the suite's setup raises it).
+  // The default allowance, as an unconfigured server has it.
   beforeEach(() => configureAiAllowance({}))
   afterEach(() => configureAiAllowance({}))
 
-  it('is $0.50 a month on the cheap model, with the background AI off, unless the operator says otherwise', () => {
-    expect(configureAiAllowance({})).toEqual({ monthlyUsd: 0.5, maxMonthlyUsd: 0.5, tier: 'free' })
-    expect(AI_ALLOWANCE).toEqual(FREE_AI_ALLOWANCE)
-    configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '20', DOCKET_AI_MAX_MONTHLY_USD: '100', DOCKET_AI_TIER: 'full' })
-    expect(AI_ALLOWANCE).toEqual({ monthlyUsd: 20, maxMonthlyUsd: 100, tier: 'full' })
-    // The maximum follows the allowance unless it is set too.
-    configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '2' })
-    expect(AI_ALLOWANCE).toEqual({ monthlyUsd: 2, maxMonthlyUsd: 2, tier: 'free' })
+  it('is $20 a month, up to $100, on every model unless the operator sets another, such as the free one', () => {
+    expect(configureAiAllowance({})).toEqual({ monthlyUsd: 20, maxMonthlyUsd: 100, tier: 'full' })
+    expect(AI_ALLOWANCE).toEqual(DEFAULT_AI_ALLOWANCE)
+    configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '0.50', DOCKET_AI_TIER: 'free' })
+    // The maximum follows the allowance when it is set.
+    expect(AI_ALLOWANCE).toEqual({ monthlyUsd: 0.5, maxMonthlyUsd: 0.5, tier: 'free' })
+    configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '2', DOCKET_AI_MAX_MONTHLY_USD: '5' })
+    expect(AI_ALLOWANCE).toEqual({ monthlyUsd: 2, maxMonthlyUsd: 5, tier: 'full' })
+    configureAiAllowance({ DOCKET_AI_TIER: '' })
+    expect(AI_ALLOWANCE).toEqual(DEFAULT_AI_ALLOWANCE)
   })
 
   it('refuses a value it cannot use, so the server does not start on it', () => {
@@ -26,12 +28,12 @@ describe('the AI allowance every account gets', () => {
   })
 
   it('says in plain words why enrichment and cognee are off on the free tier, and nothing on the full one', () => {
-    expect(heavyAiRefusal('enrichment')).toBe(
+    configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '0.50', DOCKET_AI_TIER: 'free' })
+    expect(heavyAiRefusal('enrichment', 'free')).toBe(
       'Enrichment (and the consolidation that follows it) is off for free accounts: it runs AI in the background, more than the free allowance of $0.50 a month covers.',
     )
-    expect(heavyAiRefusal('cognee')).toMatch(/^cognee is off for free accounts/)
-    configureAiAllowance({ DOCKET_AI_TIER: 'full' })
-    expect(heavyAiRefusal('enrichment')).toBeNull()
-    expect(heavyAiRefusal('cognee')).toBeNull()
+    expect(heavyAiRefusal('cognee', 'free')).toMatch(/^cognee is off for free accounts/)
+    expect(heavyAiRefusal('enrichment', 'full')).toBeNull()
+    expect(heavyAiRefusal('cognee', 'full')).toBeNull()
   })
 })

@@ -12,7 +12,6 @@ describe('the models orgs may choose from', () => {
   })
 
   it("is the release's OpenRouter list unless the operator gives one", () => {
-    configureAiAllowance({ DOCKET_AI_TIER: 'full' })
     expect(modelAllowlist()).toBe(MODEL_ALLOWLIST)
     configureModels('{"cypher":["qwen2.5:7b"],"synthesis":[" llama3.1:8b ","qwen2.5:14b"]}')
     expect(modelAllowlist()).toEqual({ cypher: ['qwen2.5:7b'], synthesis: ['llama3.1:8b', 'qwen2.5:14b'] })
@@ -20,11 +19,16 @@ describe('the models orgs may choose from', () => {
     expect(modelAllowlist()).toBe(MODEL_ALLOWLIST)
   })
 
-  it('is the cheap models alone for every use on the free tier, the default', () => {
+  it('is the cheap models alone for every use on the free tier, the server’s or an account’s own', () => {
+    configureAiAllowance({ DOCKET_AI_TIER: 'free' })
     expect(modelAllowlist()).toEqual({ cypher: MODEL_ALLOWLIST.cypher, synthesis: MODEL_ALLOWLIST.cypher })
     expect(modelAllowlist().synthesis[0]).toBe('anthropic/claude-haiku-5.5')
+    // An account kept on the full tier still has every model.
+    expect(modelAllowlist('full')).toBe(MODEL_ALLOWLIST)
     configureModels('{"cypher":["qwen2.5:7b"],"synthesis":["qwen2.5:14b"]}')
     expect(modelAllowlist()).toEqual({ cypher: ['qwen2.5:7b'], synthesis: ['qwen2.5:7b'] })
+    configureAiAllowance({})
+    expect(modelAllowlist('free')).toEqual({ cypher: ['qwen2.5:7b'], synthesis: ['qwen2.5:7b'] })
   })
 
   it('refuses a list it cannot use, so the server does not start on it', () => {

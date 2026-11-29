@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { actorMonthSpend, heavyAiRefusal, monthOf, placeAiSettings, resolveAiSettings } from '@docket/platform-ai'
+import { actorMonthSpend, aiTierOf, heavyAiRefusal, monthOf, placeAiSettings, resolveAiSettings } from '@docket/platform-ai'
 import {
   HISTORY_DAYS,
   HISTORY_LIMIT,
@@ -54,7 +54,7 @@ export async function docketSettingsView(access: NamespaceAccess, workspaceId: s
     actorNames(access),
     router.withPlatform(async (tx) => {
       const resolved = await resolveAiSettings(tx, access.org.id, { docketId: workspaceId })
-      return { resolved, own: await placeAiSettings(tx, access.org.id, { kind: 'docket', id: workspaceId }) }
+      return { resolved, own: await placeAiSettings(tx, access.org.id, { kind: 'docket', id: workspaceId }), tier: await aiTierOf(tx, access.org.id) }
     }),
   ])
   return {
@@ -68,7 +68,7 @@ export async function docketSettingsView(access: NamespaceAccess, workspaceId: s
     cognee: {
       available: cogneeRuns,
       // Off for free accounts; a docket that has it on keeps it.
-      unavailable: read.cognee.enabled ? null : heavyAiRefusal('cognee'),
+      unavailable: read.cognee.enabled ? null : heavyAiRefusal('cognee', ai.tier),
       enabled: read.cognee.enabled,
       floor: read.cognee.floor,
       monthlyLimitUsd: read.cognee.monthlyLimitUsd,
@@ -76,7 +76,7 @@ export async function docketSettingsView(access: NamespaceAccess, workspaceId: s
       capUsd: cap.capUsd,
     },
     enrichment: {
-      unavailable: settings.enabled ? null : heavyAiRefusal('enrichment'),
+      unavailable: settings.enabled ? null : heavyAiRefusal('enrichment', ai.tier),
       enabled: settings.enabled,
       schedule: settings.schedule,
       monthlyLimitUsd: settings.monthlyLimitUsd,

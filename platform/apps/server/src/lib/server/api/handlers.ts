@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { capOf, heavyAiRefusal, placeAiSettings, saveAiSettings, setCap, type PlaceAiSettings, type Provider } from '@docket/platform-ai'
+import { aiTierOf, capOf, heavyAiRefusal, placeAiSettings, saveAiSettings, setCap, type PlaceAiSettings, type Provider } from '@docket/platform-ai'
 import { audit, listAudit } from '@docket/platform-audit'
 import {
   issueApiToken,
@@ -409,7 +409,7 @@ export const HANDLERS: Record<string, Handler> = {
   'accounts.create': async (call) => {
     const session = call.caller.session
     if (!session) refuse('Only your own browser session can do this, never a token.')
-    // While sign-up is open (the default) anyone signed in may; an invite-only server lets only the people on its list.
+    // While sign-up is open anyone signed in may; an invite-only server (the default) lets only the people on its list.
     if (!runtime().signupOpen && !session.allowlisted) {
       refuse('This server is invite-only: only people on its list can create an account. Ask someone for an invite to theirs instead.')
     }
@@ -421,8 +421,9 @@ export const HANDLERS: Record<string, Handler> = {
     const id = newTenantId()
     call.audit.target = [`org:${id}`, `slug:${slug}`]
     await router.withPlatform(async (tx) => {
-      // One person owns at most LIMITS.accountsPerPerson accounts; the platform's admins are given no limit.
-      await insertOrg(tx, { id, slug, name, ownerId: session.id, maxOrgs, ...(isPlatformAdmin(session) ? {} : { maxOwned: LIMITS.accountsPerPerson }) })
+      // One person owns at most LIMITS.accountsPerPerson accounts, when there is a limit; the platform's admins are given none.
+      const maxOwned = isPlatformAdmin(session) ? null : LIMITS.accountsPerPerson
+      await insertOrg(tx, { id, slug, name, ownerId: session.id, maxOrgs, ...(maxOwned === null ? {} : { maxOwned }) })
       await audit(tx, auditFields({ ...call, action: 'org.create' }, 'ok'))
     })
     try {
@@ -971,8 +972,9 @@ export const HANDLERS: Record<string, Handler> = {
     // As in the app: enrichment spends the account's AI and may publish onto the ontology.
     if (enrichment && !acct.capsAt(ACCOUNT).has('settings')) refuse(`Changing ${workspace.name}'s enrichment needs Change settings on the account.`)
     if (cognee?.enabled === true && !runtime().cognee) throw new ApiFailure('invalid_request', 'cognee does not run on this server, so it cannot be turned on.')
-    // On the free tier the background AI stays off: turning it on is refused, and a docket that already has it keeps it.
-    const refusals = { enrichment: enrichment?.enabled === true ? heavyAiRefusal('enrichment') : null, cognee: cognee?.enabled === true ? heavyAiRefusal('cognee') : null }
+    // On the account's free tier the background AI stays off: turning it on is refused, and a docket that already has it keeps it.
+    const tier = await runtime().router.withPlatform((tx) => aiTierOf(tx, acct.org.id))
+    const refusals = { enrichment: enrichment?.enabled === true ? heavyAiRefusal('enrichment', tier) : null, cognee: cognee?.enabled === true ? heavyAiRefusal('cognee', tier) : null }
     if (refusals.enrichment || refusals.cognee) {
       const on = await runtime().router.withTenant(acct.org.id, async (tx) => ({
         enrichment: (await enrichmentSettings(tx, workspace.id)).enabled,
