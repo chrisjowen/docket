@@ -8,8 +8,11 @@ import { csrfOf, signIn, unique } from './helpers'
  * quick start, which makes their own Docket; Home is theirs after that.
  */
 async function home(page: Page) {
-  await page.waitForURL(/\/(quickstart\/assistant)?$/, { timeout: 15_000 })
-  if (page.url().endsWith('/quickstart/assistant')) await page.goto('/')
+  // Wait for what renders, not the URL: `/` shows briefly before its load sends a first-timer on to the quick start.
+  const welcome = page.getByRole('heading', { name: /Welcome/ })
+  const assistant = page.getByRole('heading', { name: /Which assistant do you/ })
+  await expect(welcome.or(assistant)).toBeVisible({ timeout: 15_000 })
+  if (await assistant.isVisible()) await page.goto('/')
 }
 
 test.describe('sign-in', () => {
