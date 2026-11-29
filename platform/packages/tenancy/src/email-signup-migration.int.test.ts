@@ -49,8 +49,8 @@ describe.skipIf(!TEST_PG_URL)('email sign-up links without a password (platform 
   it('clears every email sign-in’s password, chosen by whoever filled in the form, and revokes what those people were signed in with', async () => {
     await db.admin.query(down0026)
     await db.admin.query("INSERT INTO platform.users (id, kind, login) VALUES ('u-victim', 'human', 'victim.email'), ('u-other', 'human', 'other.pass')")
-    await db.admin.query("INSERT INTO platform.orgs (id, slug, name, created_by) VALUES ('o-mig', 'o-mig', 'Acme', 'u-victim')")
-    await db.admin.query("INSERT INTO platform.users (id, kind, login, service_org_id) VALUES ('o-mig-bot', 'service', 'o-mig-bot', 'o-mig')")
+    await db.admin.query("INSERT INTO platform.orgs (id, slug, name, created_by) VALUES ('omig', 'omig', 'Acme', 'u-victim')")
+    await db.admin.query("INSERT INTO platform.users (id, kind, login, service_org_id) VALUES ('o-mig-bot', 'service', 'o-mig-bot', 'omig')")
     await db.admin.query(
       "INSERT INTO platform.email_signins (id, email, hash, user_id, verified_at) VALUES ('es-victim', 'victim@example.com', 'scrypt$attacker', 'u-victim', now())",
     )
@@ -61,14 +61,14 @@ describe.skipIf(!TEST_PG_URL)('email sign-up links without a password (platform 
     const token = (id: string, owner: string, by: string, hash: string) =>
       db.admin.query(
         `INSERT INTO platform.api_tokens (id, token_hash, prefix, org_id, dockets, read_only, owner_id, created_by, expires_at)
-         VALUES ($1, $2, 'dkt_x', 'o-mig', ARRAY['ws'], true, $3, $4, now() + interval '1 day')`,
+         VALUES ($1, $2, 'dkt_x', 'omig', ARRAY['ws'], true, $3, $4, now() + interval '1 day')`,
         [id, hash, owner, by],
       )
     await token('tok_ownedvictim1', 'u-victim', 'u-victim', hex('3'))
     await token('tok_madebyvicti1', 'o-mig-bot', 'u-victim', hex('4'))
     await token('tok_otherperson1', 'u-other', 'u-other', hex('5'))
     for (const [grant, user] of [['g-victim', 'u-victim'], ['g-other', 'u-other']]) {
-      await db.admin.query("INSERT INTO platform.oauth_connections (grant_id, org_id, user_id, client_id, name) VALUES ($1, 'o-mig', $2, 'client', 'Claude Code')", [grant, user])
+      await db.admin.query("INSERT INTO platform.oauth_connections (grant_id, org_id, user_id, client_id, name) VALUES ($1, 'omig', $2, 'client', 'Claude Code')", [grant, user])
       await db.admin.query("INSERT INTO platform.oauth_store (model, id_hash, payload, grant_id, account_id) VALUES ('Grant', $1, '{}', $1, $2), ('Session', $1 || 's', '{}', NULL, $2)", [grant, user])
     }
 
@@ -79,7 +79,7 @@ describe.skipIf(!TEST_PG_URL)('email sign-up links without a password (platform 
       { user_id: 'u-other', revoked: false },
       { user_id: 'u-victim', revoked: true },
     ])
-    const apiTokens = await db.admin.query("SELECT id, revoked_at IS NOT NULL AS revoked FROM platform.api_tokens WHERE org_id = 'o-mig' ORDER BY id")
+    const apiTokens = await db.admin.query("SELECT id, revoked_at IS NOT NULL AS revoked FROM platform.api_tokens WHERE org_id = 'omig' ORDER BY id")
     expect(apiTokens.rows).toEqual([
       { id: 'tok_madebyvicti1', revoked: true },
       { id: 'tok_otherperson1', revoked: false },
@@ -87,7 +87,7 @@ describe.skipIf(!TEST_PG_URL)('email sign-up links without a password (platform 
     ])
     const store = await db.admin.query("SELECT DISTINCT account_id FROM platform.oauth_store WHERE account_id IN ('u-victim', 'u-other')")
     expect(store.rows).toEqual([{ account_id: 'u-other' }])
-    const connections = await db.admin.query("SELECT grant_id FROM platform.oauth_connections WHERE org_id = 'o-mig'")
+    const connections = await db.admin.query("SELECT grant_id FROM platform.oauth_connections WHERE org_id = 'omig'")
     expect(connections.rows).toEqual([{ grant_id: 'g-other' }])
     // A password set afterwards must still be a scrypt hash.
     await expect(db.admin.query("UPDATE platform.email_signins SET hash = 'plain' WHERE id = 'es-victim'")).rejects.toThrow(/check constraint/)
