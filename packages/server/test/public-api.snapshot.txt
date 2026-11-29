@@ -2848,6 +2848,7 @@ PlatformConfig
               login: string;
           } | null;
           access: {
+              signup: 'open' | 'invite-only';
               allow: string[];
               admins: string[];
           };
