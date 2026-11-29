@@ -306,3 +306,132 @@ describe.skipIf(!TEST_PG_URL)('orgStores: each docket on its stores (tenancy v2 
     expect(qdrant.deprovision).toHaveBeenCalledTimes(1)
   })
 })
+
+describe.skipIf(!TEST_PG_URL)('orgStores: an account gets its Neo4j on its first projection, and an idle one sleeps', () => {
+  let org: TestOrg
+  afterAll(() => org?.drop())
+  beforeAll(async () => {
+    org = await createTestOrg()
+  })
+
+  type Neo4jRow = { id: string; status: string; used_at: Date | null; created_at: Date; updated_at: Date }
+  const accountNeo4j = () =>
+    org.router.withPlatform(async (tx) => {
+      const { rows } = await tx.query<Neo4jRow>(
+        "SELECT id, status, used_at, created_at, updated_at FROM platform.stores WHERE org_id = $1 AND kind = 'neo4j' AND space_id IS NULL",
+        [org.orgId],
+      )
+      return rows[0] ?? null
+    })
+  const clearStores = () =>
+    org.router.withPlatform(async (tx) => {
+      await tx.query('DELETE FROM platform.docket_stores WHERE org_id = $1', [org.orgId])
+      await tx.query('DELETE FROM platform.stores WHERE org_id = $1', [org.orgId])
+    })
+  const spied = () => {
+    const fake = fakes()
+    const provision = vi.fn(fake.neo4j.provision)
+    return { ...fake, provision, neo4j: { ...fake.neo4j, provision } }
+  }
+
+  it('makes no Neo4j store, pod or volume for an account that has never projected, however often it provisions', async () => {
+    const { neo4j, qdrant, provision } = spied()
+    const stores = orgStores({ router: org.router, neo4j, qdrant, embedder, log })
+    await stores.ensure(org.orgId)
+    await stores.ensure(org.orgId)
+    expect(provision).not.toHaveBeenCalled()
+    expect(await accountNeo4j()).toBeNull()
+
+    // A docket made but not projected yet: still nothing.
+    await org.withOrg(({ tx }) => insertWorkspace(tx, { name: 'Unused', slug: 'unused', createdBy: org.userId }))
+    await stores.ensure(org.orgId)
+    expect(provision).not.toHaveBeenCalled()
+    expect(await accountNeo4j()).toBeNull()
+  })
+
+  it("leaves an account's Neo4j row that was never provisioned, and that no docket uses, unprovisioned", async () => {
+    await clearStores()
+    const id = newStoreId()
+    await org.router.withPlatform((tx) => tx.query("INSERT INTO platform.stores (id, org_id, kind, status) VALUES ($1, $2, 'neo4j', 'provisioning')", [id, org.orgId]))
+    const { neo4j, qdrant, provision } = spied()
+    await orgStores({ router: org.router, neo4j, qdrant, embedder, log }).ensure(org.orgId)
+    expect(provision).not.toHaveBeenCalled()
+    expect((await accountNeo4j())?.status).toBe('provisioning')
+  })
+
+  it("makes the account's Neo4j on its first projection, and waits for the new pod to start rather than failing", async () => {
+    await clearStores()
+    const fake = spied()
+    // A pod just made is not ready until it has started.
+    let started = false
+    const wake = vi.fn(async (_ref: Neo4jRef, _timeoutMs?: number) => {
+      started = true
+    })
+    const neo4j: Neo4jPodProvisioner = { ...fake.neo4j, wake, health: async () => (started ? 'ok' : 'degraded') }
+    const stores = orgStores({ router: org.router, neo4j, qdrant: fake.qdrant, embedder, log, firstStartMs: 600_000 })
+    const docket = await org.withOrg(({ tx }) => insertWorkspace(tx, { name: 'First', slug: 'first', createdBy: org.userId }))
+    const access = await stores.access(org.orgId, docket.id)
+    expect(access.neo4j.url).toBe(`bolt+s://neo4j-org-${org.orgId}:7687`)
+    expect(fake.provision).toHaveBeenCalledWith({ orgId: org.orgId })
+    expect(wake).toHaveBeenCalledWith({ orgId: org.orgId }, 600_000)
+    const row = await accountNeo4j()
+    expect(row?.status).toBe('ready')
+    expect(row?.used_at).not.toBeNull()
+
+    // From now on the periodic pass keeps it provisioned.
+    fake.provision.mockClear()
+    await stores.ensure(org.orgId)
+    expect(fake.provision).toHaveBeenCalledWith({ orgId: org.orgId })
+  })
+
+  it('suspends a Neo4j pod nothing has used a day after it was made, though provisioning passes keep finding it', async () => {
+    await clearStores()
+    const id = newStoreId()
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3_600_000)
+    // Provisioned before, never used: what an account that signed up and never made a docket was left with.
+    await org.router.withPlatform((tx) =>
+      tx.query(
+        `INSERT INTO platform.stores (id, org_id, kind, status, target, credentials_secret, created_at, updated_at)
+         VALUES ($1, $2, 'neo4j', 'ready', $3, $4, $5, $5)`,
+        [id, org.orgId, `bolt+s://neo4j-org-${org.orgId}:7687`, `neo4j-${org.orgId}`, twoDaysAgo],
+      ),
+    )
+    const { neo4j, qdrant, replicas } = fakes()
+    replicas.set(org.orgId, 1)
+    const stores = orgStores({ router: org.router, neo4j, qdrant, embedder, log })
+    await stores.ensure(org.orgId)
+    await stores.ensure(org.orgId)
+    // A pass that changes nothing leaves the store's clock alone.
+    expect((await accountNeo4j())?.updated_at.getTime()).toBe(twoDaysAgo.getTime())
+    expect(await stores.sweepIdle()).toContain(`${org.orgId}/${id}`)
+    expect(neo4j.suspend).toHaveBeenCalledWith({ orgId: org.orgId })
+    expect(replicas.get(org.orgId)).toBe(0)
+    expect((await accountNeo4j())?.status).toBe('suspended')
+    // A later pass leaves it asleep.
+    await stores.ensure(org.orgId)
+    expect((await accountNeo4j())?.status).toBe('suspended')
+    expect(replicas.get(org.orgId)).toBe(0)
+  })
+
+  it('keeps a pod running while it is in use or younger than a day, though made long ago or never used', async () => {
+    await clearStores()
+    const id = newStoreId()
+    const longAgo = new Date(Date.now() - 30 * 24 * 3_600_000)
+    await org.router.withPlatform((tx) =>
+      tx.query(
+        `INSERT INTO platform.stores (id, org_id, kind, status, target, created_at, updated_at, used_at)
+         VALUES ($1, $2, 'neo4j', 'ready', 'bolt+s://x:7687', $3, $3, now() - interval '1 hour')`,
+        [id, org.orgId, longAgo],
+      ),
+    )
+    const { neo4j, qdrant } = fakes()
+    const stores = orgStores({ router: org.router, neo4j, qdrant, embedder, log })
+    // Used an hour ago: in use.
+    expect(await stores.sweepIdle()).not.toContain(`${org.orgId}/${id}`)
+    // Never used, made an hour ago: not idle yet.
+    await org.router.withPlatform((tx) => tx.query("UPDATE platform.stores SET used_at = NULL, created_at = now() - interval '1 hour' WHERE id = $1", [id]))
+    expect(await stores.sweepIdle()).not.toContain(`${org.orgId}/${id}`)
+    expect(neo4j.suspend).not.toHaveBeenCalled()
+    expect((await accountNeo4j())?.status).toBe('ready')
+  })
+})

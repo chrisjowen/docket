@@ -212,7 +212,8 @@ export async function startWorker(options: WorkerOptions = {}): Promise<RunningW
     : null
   if (!repoJobs) log.info('GITHUB_APP_ID, GITHUB_APP_SLUG and the app private key are not set: repo sync and export PRs stay off')
 
-  // Every active org's stores, now and every 10 minutes: new orgs get theirs without waiting for a write.
+  // Every active org's stores, now and every 10 minutes: the ones it has are kept provisioned, and spaces' own
+  // instances made once asked for. An account's own Neo4j is made on its first projection, never here.
   const provisionAll = async () => {
     for (const orgId of await activeOrgs(router)) await stores.ensure(orgId).catch(() => undefined)
   }
