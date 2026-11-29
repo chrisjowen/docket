@@ -51,7 +51,6 @@ function signedIn(event: RequestEvent, session: { id: string; expiresAt: Date })
   return { status: 204, body: null }
 }
 
-/** Refuses a call over any of its limits with 429 and `Retry-After`. */
 /** Sends a sign-in email without waiting on it, so every sign-up and reset request answers alike, however delivery goes. */
 function sendDetached(mail: Mail, what: string): void {
   getRuntime()
@@ -59,6 +58,7 @@ function sendDetached(mail: Mail, what: string): void {
     .catch((cause) => console.error(`${what} email: ${cause instanceof Error ? cause.message : String(cause)}`))
 }
 
+/** Refuses a call over any of its limits with 429 and `Retry-After`. */
 async function limited(limits: Limit[], message: string): Promise<void> {
   const decision = await getRuntime().limiter.check(limits)
   if (!decision.allowed) {
