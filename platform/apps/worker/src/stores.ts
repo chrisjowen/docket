@@ -14,8 +14,11 @@ import type { Logger } from './outbox.js'
  * A docket gets its space's own Neo4j instance when the space has one,
  * otherwise its account's, and a Qdrant collection of its own; the dockets
  * that existed before keep the account's shared collection. Every store is
- * provisioned by the worker (the API pods hold no Kubernetes rights), woken on
- * use, and a Neo4j pod suspended after a day idle (§15.1). When a space gets
+ * provisioned by the worker (the API pods hold no Kubernetes rights): the
+ * account's own on its first projection, never at signup, so an account that
+ * never makes a docket gets no pod or volume. A Neo4j pod is woken on use and
+ * suspended after a day idle (§15.1): idle since its last use, or since it was
+ * made when nothing has used it yet. When a space gets
  * its own instance, or gives it up, its dockets move and are rebuilt from
  * Postgres: moving is a rebuild, not a data migration.
  */
@@ -23,14 +26,19 @@ export interface OrgStores {
   /**
    * Provisions every store the org has (the account's Neo4j, spaces' own
    * instances, dockets' collections) and moves dockets to where they belong;
-   * safe to repeat. Records each outcome in `platform.stores`.
+   * safe to repeat. Records each outcome in `platform.stores`. It makes no
+   * store the org lacks: the account's own come on a docket's first use
+   * (`access`), so an account that has never projected gets none.
    */
   ensure(orgId: string): Promise<void>
   /** Credentials for one pass over one docket, giving a new docket its stores and waking a suspended Neo4j pod first. */
   access(orgId: string, workspaceId: string): Promise<StoreAccess>
   /** After a deleted docket's purge: drops its own collection, and forgets which stores it used. */
   release(orgId: string, workspaceId: string): Promise<void>
-  /** Scales down the Neo4j pods no projection or query has used for `idleMs`; the stores it suspended, as `<org>/<store>`. */
+  /**
+   * Scales down the Neo4j pods no projection or query has used for `idleMs`, or that nothing has used
+   * since they were made `idleMs` ago; the stores it suspended, as `<org>/<store>`.
+   */
   sweepIdle(): Promise<string[]>
 }
 
@@ -46,6 +54,8 @@ export interface OrgStoresOptions {
    */
   clearScope?(neo4j: StoreAccess['neo4j'], workspaceId: string): Promise<void>
   idleMs?: number
+  /** How long a docket's first use waits for a Neo4j pod just made to start; default 5 minutes. */
+  firstStartMs?: number
   now?: () => Date
 }
 
@@ -98,18 +108,26 @@ async function assignmentsOf(tx: Tx, orgId: string, docketId?: string): Promise<
   return out
 }
 
+/**
+ * Records a store's state. `updated_at` moves only when the state changes: a
+ * provisioning pass that finds everything as it was (every 10 minutes) leaves
+ * it, and `used_at`, as they were.
+ */
 async function record(
   tx: Tx,
   storeId: string,
   fields: { status: Status; target?: string | null; credentialsSecret?: string | null; lastError?: string | null; used?: boolean },
 ): Promise<void> {
   await tx.query(
-    `UPDATE platform.stores SET status = CASE WHEN status = 'retiring' THEN status ELSE $2 END,
-       target = coalesce($3, target),
-       credentials_secret = coalesce($4, credentials_secret),
-       last_error = $5,
+    `UPDATE platform.stores SET status = CASE WHEN status = 'retiring' THEN status ELSE $2::text END,
+       target = coalesce($3::text, target),
+       credentials_secret = coalesce($4::text, credentials_secret),
+       last_error = $5::text,
        used_at = CASE WHEN $6 THEN now() ELSE used_at END,
-       updated_at = now()
+       updated_at = CASE
+         WHEN (CASE WHEN status = 'retiring' THEN status ELSE $2::text END, coalesce($3::text, target), coalesce($4::text, credentials_secret), $5::text)
+              IS DISTINCT FROM (status, target, credentials_secret, last_error)
+         THEN now() ELSE updated_at END
      WHERE id = $1`,
     [storeId, fields.status, fields.target ?? null, fields.credentialsSecret ?? null, fields.lastError ?? null, fields.used === true],
   )
@@ -139,6 +157,7 @@ function neo4jFor(stores: readonly StoreRow[], spaceId: string | null): StoreRow
 export function orgStores(options: OrgStoresOptions): OrgStores {
   const { router } = options
   const idleMs = options.idleMs ?? 24 * 60 * 60 * 1000
+  const firstStartMs = options.firstStartMs ?? 5 * 60 * 1000
   const now = options.now ?? (() => new Date())
   const platform = <T>(fn: (tx: Tx) => Promise<T>) => router.withPlatform(fn)
 
@@ -149,9 +168,12 @@ export function orgStores(options: OrgStoresOptions): OrgStores {
       for (const id of docketIds) if (live.has(id)) await enqueue(tx, id, 'rebuild')
     })
 
-  /** Provisions one store; safe to repeat. A store made anew has lost whatever was projected into it. */
-  async function provision(orgId: string, store: StoreRow): Promise<void> {
-    if (store.status === 'retiring') return
+  /**
+   * Provisions one store; safe to repeat. A store made anew has lost whatever was projected into it.
+   * Whether it was made anew: a Neo4j pod just made is still starting.
+   */
+  async function provision(orgId: string, store: StoreRow): Promise<boolean> {
+    if (store.status === 'retiring') return false
     try {
       if (store.status === 'requested') await platform((tx) => record(tx, store.id, { status: 'provisioning' }))
       const binding = store.kind === 'neo4j' ? await options.neo4j.provision(neo4jRef(orgId, store)) : await options.qdrant.provision(qdrantRef(orgId, store))
@@ -173,6 +195,7 @@ export function orgStores(options: OrgStoresOptions): OrgStores {
           credentialsSecret: binding.credentialsSecret ?? null,
         }),
       )
+      return binding.created === true
     } catch (error) {
       options.log.error(`provision ${store.kind} store ${store.id} for org ${orgId}: ${messageOf(error)}`)
       await platform((tx) => record(tx, store.id, { status: 'failed', lastError: messageOf(error).slice(0, 2_000) }))
@@ -180,12 +203,15 @@ export function orgStores(options: OrgStoresOptions): OrgStores {
     }
   }
 
-  /** Wakes a Neo4j instance when it sleeps, then hands back its credentials. */
-  async function neo4jCredentials(orgId: string, store: StoreRow): Promise<StoreAccess['neo4j']> {
+  /**
+   * Wakes a Neo4j instance when it sleeps, or waits for it to start, then hands back its credentials.
+   * `starting`: the pod was just made, and is given longer than a wake to come up the first time.
+   */
+  async function neo4jCredentials(orgId: string, store: StoreRow, starting = false): Promise<StoreAccess['neo4j']> {
     const ref = neo4jRef(orgId, store)
     if (store.status === 'suspended' || (await options.neo4j.health(ref)) !== 'ok') {
-      options.log.info(`waking org ${orgId}'s Neo4j ${store.spaceId ? `store ${store.id}` : ''}`.trim())
-      await options.neo4j.wake(ref)
+      options.log.info(`${starting ? 'starting' : 'waking'} org ${orgId}'s Neo4j ${store.spaceId ? `store ${store.id}` : ''}`.trim())
+      await (starting ? options.neo4j.wake(ref, firstStartMs) : options.neo4j.wake(ref))
     }
     return options.neo4j.credentials(ref)
   }
@@ -299,11 +325,14 @@ export function orgStores(options: OrgStoresOptions): OrgStores {
   const stores: OrgStores = {
     async ensure(orgId) {
       let first: unknown
-      const all = await platform(async (tx) => {
-        await accountStore(tx, orgId, 'neo4j')
-        return storesOf(tx, orgId)
+      const { all, inUse } = await platform(async (tx) => {
+        const { rows } = await tx.query<{ store_id: string }>('SELECT DISTINCT store_id FROM platform.docket_stores WHERE org_id = $1', [orgId])
+        return { all: await storesOf(tx, orgId), inUse: new Set(rows.map((row) => row.store_id)) }
       })
       for (const store of all) {
+        // The account's own store is made on a docket's first use: one never provisioned that no docket
+        // uses yet is left for then, so an account that has never projected gets no pod or volume.
+        if (!store.spaceId && !store.docketId && store.target === null && !inUse.has(store.id)) continue
         // Each store on its own: one failing never holds up the others.
         await provision(orgId, store).catch((error: unknown) => {
           first ??= error
@@ -317,13 +346,19 @@ export function orgStores(options: OrgStoresOptions): OrgStores {
     },
 
     async access(orgId, workspaceId) {
+      // A docket's first use makes the stores it lacks (the account's Neo4j on the account's first projection),
+      // and waits for a Neo4j pod just made to start rather than failing the pass.
       let mine = await docketStores(orgId, workspaceId)
+      let starting = false
       if (!usable(mine.neo4j) || mine.qdrant.status !== 'ready') {
-        if (!usable(mine.neo4j)) await provision(orgId, mine.neo4j)
+        if (!usable(mine.neo4j)) starting = await provision(orgId, mine.neo4j)
         if (mine.qdrant.status !== 'ready') await provision(orgId, mine.qdrant)
         mine = await docketStores(orgId, workspaceId)
       }
-      const [neo4j, qdrant] = await Promise.all([neo4jCredentials(orgId, mine.neo4j), options.qdrant.access(qdrantRef(orgId, mine.qdrant), 3_600)])
+      const [neo4j, qdrant] = await Promise.all([
+        neo4jCredentials(orgId, mine.neo4j, starting),
+        options.qdrant.access(qdrantRef(orgId, mine.qdrant), 3_600),
+      ])
       await platform(async (tx) => {
         await record(tx, mine.neo4j.id, { status: 'ready', used: true })
         await record(tx, mine.qdrant.id, { status: 'ready', used: true })
@@ -350,7 +385,7 @@ export function orgStores(options: OrgStoresOptions): OrgStores {
       const idle = await platform(async (tx) => {
         const { rows } = await tx.query<Row & { org_id: string }>(
           `SELECT org_id, id, kind, space_id, docket_id, status, target FROM platform.stores
-            WHERE kind = 'neo4j' AND status = 'ready' AND coalesce(used_at, updated_at) < $1`,
+            WHERE kind = 'neo4j' AND status = 'ready' AND coalesce(used_at, created_at) < $1`,
           [new Date(now().getTime() - idleMs)],
         )
         return rows.map((row) => ({ orgId: row.org_id, store: toStore(row) }))
