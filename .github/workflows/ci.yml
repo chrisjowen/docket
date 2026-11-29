@@ -1,13 +1,15 @@
 name: CI
 
 # The fast lane: what gates every pull request and every push to main. Lint
-# (the secret scan and the deploy-file check), typecheck, unit tests and the
-# image build, as parallel jobs, aiming for under ~5 minutes. The `fast-lane`
-# job passes only when all of them pass, so it is the one required check.
+# (the secret scan and the deploy-file check), typecheck and unit tests, as
+# parallel jobs over one shared build, aiming for about 3 minutes. The image
+# build runs only when the image's inputs change (deploy/, the lockfile, this
+# workflow). The `fast-lane` job passes only when all of them pass, so it is
+# the one required check.
 #
 # The slow suites (platform integration and e2e, the image's Compose and
-# Helm-on-kind smoke) run in heavy.yml - nightly, on dispatch and after each
-# push to main - and never block a pull request.
+# Helm-on-kind smoke, which also builds the image) run in heavy.yml - nightly
+# and on dispatch - and never block a pull request.
 
 on:
   push:
@@ -19,7 +21,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  typecheck:
+  # Which path-filtered jobs this change reaches.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      image: ${{ steps.filter.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            image:
+              - 'deploy/**'
+              - '.dockerignore'
+              - 'pnpm-lock.yaml'
+              - '.github/workflows/ci.yml'
+
+  # The workspace's one build. Every build output (each package's dist/, build/ and .svelte-kit/,
+  # whatever git ignores outside node_modules) goes to the typecheck and unit-test jobs as one archive.
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,8 +53,32 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # docket-server typechecks against docket's built declarations, so build first.
       - run: pnpm build
+      - run: git ls-files --others --ignored --exclude-standard --directory | grep -v 'node_modules/$' | tar -czf "$RUNNER_TEMP/build-output.tgz" -T -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: ${{ runner.temp }}/build-output.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  typecheck:
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # docket-server typechecks against docket's built declarations, so unpack the build first.
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-output
+          path: ${{ runner.temp }}
+      - run: tar -xzf "$RUNNER_TEMP/build-output.tgz"
       - run: pnpm typecheck
       # The web UI's standalone artifact: the same files the server bundles, versioned, for hosting on its own.
       - run: pnpm --filter @docket/cloud-ui pack:standalone
@@ -45,6 +93,7 @@ jobs:
   # workspace root, whose `test` is `pnpm -r test` and would run them all again).
   unit-tests:
     name: unit-tests (${{ matrix.name }})
+    needs: [build]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -77,7 +126,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Some suites exercise the built CLI and packages.
-      - run: pnpm build
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-output
+          path: ${{ runner.temp }}
+      - run: tar -xzf "$RUNNER_TEMP/build-output.tgz"
       - run: ${{ matrix.run }}
 
   # The chart and the Compose files (deploy/test/check.mjs).
@@ -93,9 +146,11 @@ jobs:
           version: v4.3.2
       - run: node deploy/test/check.mjs
 
-  # docket serve's image (deploy/image/Dockerfile) for linux/amd64. Nothing is pushed; heavy.yml runs it under
-  # Compose and kind, and image.yml publishes it on a release tag.
+  # docket serve's image (deploy/image/Dockerfile) for linux/amd64, when its inputs change. Nothing is pushed;
+  # heavy.yml builds and runs it under Compose and kind nightly, and image.yml publishes it on a release tag.
   image-build:
+    needs: [changes]
+    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,12 +175,15 @@ jobs:
           -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
           ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact --no-banner
 
-  # The single required check: green only when every fast-lane job is.
+  # The single required check: green only when every fast-lane job is (the image build may be skipped).
   fast-lane:
     if: always()
-    needs: [typecheck, unit-tests, deploy-check, image-build, secrets]
+    needs: [changes, build, typecheck, unit-tests, deploy-check, image-build, secrets]
     runs-on: ubuntu-latest
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+      - if: >-
+          needs.changes.result != 'success' || needs.build.result != 'success' || needs.typecheck.result != 'success' ||
+          needs.unit-tests.result != 'success' || needs.deploy-check.result != 'success' || needs.secrets.result != 'success' ||
+          (needs.image-build.result != 'success' && needs.image-build.result != 'skipped')
         run: exit 1
       - run: echo "fast lane green"
