@@ -527,8 +527,8 @@ off until the config names it.
   one address, then one every 20 minutes), and password attempts per email
   and per address. Signing in this way gives a login like `ada.email`.
   Turning `selfService` off turns email sign-in off too. Its emails go
-  through `DOCKET_MAIL`, below: the server has no mail transport of its own
-  yet, so outside a local preview nobody receives them until it has.
+  through `DOCKET_MAIL`, below: set it to an SMTP server, or nobody outside a
+  local preview receives them.
 
 A person who signs in in two ways, say with Google and with an email sign-up
 for the same address, is two users, even though both emails are verified:
@@ -586,8 +586,22 @@ its own gets the old default of $20 written down, and every one keeps the
 whole model list, its model choices and the background AI. Only accounts
 made after it take the server's AI allowance.
 
-Invites go by link and by email. The server has no mail transport of its own
-yet: `DOCKET_MAIL=log` (the default) writes each invite email's address and
+Invites go by link and by email. `DOCKET_MAIL` picks how emails are sent. To
+send them, name an SMTP server, and the address they come from, in the
+server's environment:
+
+```sh
+DOCKET_MAIL=smtp://smtp.example.com:587   # STARTTLS; smtps://host:465 for TLS from the start
+DOCKET_MAIL_FROM='Docket <docket@example.com>'
+DOCKET_SMTP_USER=docket
+DOCKET_SMTP_PASSWORD_FILE=/run/secrets/smtp-password   # or DOCKET_SMTP_PASSWORD
+```
+
+With `smtp://` the server upgrades to TLS by STARTTLS, and refuses to send to
+one that does not offer it, unless it runs on the same machine
+(`localhost`); the user and password are only ever sent over TLS. Neither the
+password nor an email's body is logged. Without an SMTP server,
+`DOCKET_MAIL=log` (the default) writes each invite email's address and
 subject to the log, never its link, and `DOCKET_MAIL=none` sends nothing.
 Either way, whoever invites sees the link once and passes it on. Outside
 production, `log` writes the whole of an email sign-up's emails too (the

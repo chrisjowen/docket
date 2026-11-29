@@ -394,9 +394,17 @@ async function boot(key: Uint8Array, requests: pg.Pool, attempt = 1): Promise<vo
       signInRule: env.DOCKET_SIGNIN_PER_MINUTE ? perMinute(Number(env.DOCKET_SIGNIN_PER_MINUTE)) : RATE_LIMITS.signInPerAddress,
       platformAdmins: new Set(loginList('DOCKET_PLATFORM_ADMINS', env.DOCKET_PLATFORM_ADMINS)),
       cognee: env.DOCKET_COGNEE_ENABLED === 'true',
-      mailer: mailerFrom(env.DOCKET_MAIL, { production: local.production }),
+      mailer: mailerFrom(env.DOCKET_MAIL, {
+        production: local.production,
+        smtp: {
+          from: env.DOCKET_MAIL_FROM,
+          user: env.DOCKET_SMTP_USER?.trim() || undefined,
+          password: (env.DOCKET_SMTP_PASSWORD_FILE ? readFileSync(env.DOCKET_SMTP_PASSWORD_FILE, 'utf8').trim() : env.DOCKET_SMTP_PASSWORD) || undefined,
+        },
+      }),
     }
-    if (!runtime.mailer.delivers) console.info(`mail: ${runtime.mailer.kind} (DOCKET_MAIL): invite emails are not sent; whoever invites passes the link on`)
+    if (runtime.mailer.delivers) console.info(`mail: ${runtime.mailer.kind} (DOCKET_MAIL): invite and sign-in emails are sent from ${env.DOCKET_MAIL_FROM?.trim()}`)
+    else console.info(`mail: ${runtime.mailer.kind} (DOCKET_MAIL): invite emails are not sent; whoever invites passes the link on`)
     if (emailSignup && !runtime.mailer.delivers) {
       const where = local.production ? 'nobody receives the links that confirm a sign-up or reset a password' : 'their links are in the server log or the mail directory only'
       console.warn(`email sign-up is on (DOCKET_PASSWORD_SELF_SERVICE), but DOCKET_MAIL=${runtime.mailer.kind} sends no email: ${where}`)

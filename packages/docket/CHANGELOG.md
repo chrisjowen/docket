@@ -89,8 +89,12 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   `auth.password.selfService: true` lets anyone sign up with an email and a
   password, confirmed by an emailed link, with a forgotten password reset by
   another. The sign-in page shows a button for each provider and one form for
-  a login or an email. `DOCKET_MAIL=dir:<path>` writes each email to a file,
-  outside production, for a test or a local preview.
+  a login or an email. `DOCKET_MAIL=smtp://host:port` (or `smtps://`) sends
+  invite and sign-in emails over SMTP, from `DOCKET_MAIL_FROM`, as
+  `DOCKET_SMTP_USER` with `DOCKET_SMTP_PASSWORD` (or
+  `DOCKET_SMTP_PASSWORD_FILE`), only ever over TLS for a remote server.
+  `DOCKET_MAIL=dir:<path>` writes each email to a file, outside production,
+  for a test or a local preview.
 
 ### Users, system accounts, tokens and named connections (multi-tenant server)
 
