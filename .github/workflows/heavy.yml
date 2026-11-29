@@ -1,0 +1,171 @@
+name: Heavy
+
+# The slow suites, kept out of the pull-request loop (ci.yml is the fast lane
+# that gates pull requests and main). They run nightly, on manual dispatch and
+# after each push to main, and gate nothing: a failure here is a signal to fix
+# forward, not a block on merging or releasing.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: heavy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The server platform's *.int.test.ts suites, against a real Postgres, Neo4j and Qdrant.
+  platform-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/ci-neo4j-password
+          NEO4J_server_memory_heap_max__size: 256m
+          NEO4J_server_memory_pagecache_size: 256m
+        ports: ['7687:7687']
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p ci-neo4j-password 'RETURN 1'" --health-interval 5s --health-timeout 10s --health-retries 30
+      qdrant:
+        image: qdrant/qdrant:v1.18.3
+        env:
+          QDRANT__SERVICE__API_KEY: ci-qdrant-key
+          QDRANT__SERVICE__JWT_RBAC: 'true'
+        ports: ['6333:6333']
+    env:
+      DOCKET_TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      DOCKET_TEST_NEO4J_URL: bolt://127.0.0.1:7687
+      DOCKET_TEST_NEO4J_PASSWORD: ci-neo4j-password
+      DOCKET_TEST_QDRANT_URL: http://127.0.0.1:6333
+      DOCKET_TEST_QDRANT_API_KEY: ci-qdrant-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:integration
+
+  # The server platform's Playwright suite, against its production build, a real Postgres, two Neo4j
+  # (one per account, for the isolation suite) and Qdrant, with the worker running.
+  platform-e2e:
+    runs-on: ubuntu-latest
+    container:
+      # Keep in sync with @playwright/test in platform/package.json; browsers and OS deps are bundled.
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/ci-neo4j-password
+          NEO4J_server_memory_heap_max__size: 256m
+          NEO4J_server_memory_pagecache_size: 256m
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p ci-neo4j-password 'RETURN 1'" --health-interval 5s --health-timeout 10s --health-retries 30
+      neo4j-b:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/ci-neo4j-password-b
+          NEO4J_server_memory_heap_max__size: 256m
+          NEO4J_server_memory_pagecache_size: 256m
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p ci-neo4j-password-b 'RETURN 1'" --health-interval 5s --health-timeout 10s --health-retries 30
+      qdrant:
+        image: qdrant/qdrant:v1.18.3
+        env:
+          QDRANT__SERVICE__API_KEY: ci-qdrant-key
+          QDRANT__SERVICE__JWT_RBAC: 'true'
+    env:
+      DOCKET_TEST_PG_URL: postgres://postgres:postgres@postgres:5432/postgres
+      DOCKET_TEST_NEO4J_URL: bolt://neo4j:7687
+      DOCKET_TEST_NEO4J_PASSWORD: ci-neo4j-password
+      DOCKET_TEST_NEO4J_B_URL: bolt://neo4j-b:7687
+      DOCKET_TEST_NEO4J_B_PASSWORD: ci-neo4j-password-b
+      DOCKET_TEST_QDRANT_URL: http://qdrant:6333
+      DOCKET_TEST_QDRANT_API_KEY: ci-qdrant-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: platform-playwright-report
+          path: |
+            platform/playwright-report/
+            platform/test-results/
+          retention-days: 7
+
+  # docket serve's image under its gates: Compose (no database, then the postgres profile and multi-tenant
+  # mode) and the Helm chart on a kind cluster.
+  image-smoke:
+    runs-on: ubuntu-latest
+    env:
+      DOCKET_IMAGE: ghcr.io/chrisjowen/docket:ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/image/Dockerfile
+          load: true
+          tags: ${{ env.DOCKET_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Compose, no database
+        run: deploy/test/compose-e2e.sh
+      - name: Compose, the postgres profile
+        run: deploy/test/compose-e2e.sh postgres
+      - name: Compose, the multi-tenant profile
+        run: deploy/test/platform-smoke.sh compose
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.2
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: docket-smoke
+      - name: Helm on kind, no database
+        run: deploy/test/kind-smoke.sh
+        env:
+          DOCKET_SMOKE_CLUSTER: docket-smoke
+      - name: Helm on kind, the bundled Postgres
+        run: deploy/test/kind-smoke.sh postgres
+        env:
+          DOCKET_SMOKE_CLUSTER: docket-smoke
+
+      - name: Helm on kind, the multi-tenant profile
+        run: deploy/test/platform-smoke.sh helm
+        env:
+          DOCKET_SMOKE_CLUSTER: docket-smoke
