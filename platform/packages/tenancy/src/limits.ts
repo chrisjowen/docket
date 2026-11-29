@@ -1,16 +1,78 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Beta limits (§12). */
-export const LIMITS = {
-  /** Orgs on the box, bound by one Neo4j pod per org (§15). */
-  orgs: 8,
-  /** Members per org, counting service accounts and open invites. */
-  membersPerOrg: 25,
-  workspacesPerOrg: 5,
-  documentsPerWorkspace: 10_000,
+/**
+ * The limits every account is held to (§12): the free limits, unless the
+ * operator sets other ones by environment (`configureLimits`), or the
+ * platform operator sets an account's own seats and dockets in the operator
+ * console. A limit only ever refuses something new: an account already past
+ * one keeps everything it has.
+ */
+export interface Limits {
+  /** Accounts on the platform, while costs are watched (`DOCKET_BETA_ORG_LIMIT`). */
+  orgs: number
+  /** Accounts one person may own; platform admins are exempt (`DOCKET_ACCOUNTS_PER_PERSON`). */
+  accountsPerPerson: number
+  /** Seats per account: people, service accounts and open invites (`DOCKET_ACCOUNT_SEATS`). */
+  membersPerOrg: number
+  /** Dockets per account (`DOCKET_ACCOUNT_DOCKETS`). */
+  workspacesPerOrg: number
+  /** Documents per docket (`DOCKET_DOCUMENTS_PER_DOCKET`). */
+  documentsPerWorkspace: number
   /** One canonical document's raw text, in UTF-8 bytes. */
-  documentBytes: 64 * 1024,
+  documentBytes: number
   /** Refused MCP credentials per minute per client address, before any lookup is made. */
+  refusedMcpAuthPerMinute: number
+}
+
+/** The free limits: what every account gets unless the operator says otherwise. */
+export const FREE_LIMITS: Readonly<Limits> = Object.freeze({
+  orgs: 200,
+  accountsPerPerson: 1,
+  membersPerOrg: 3,
+  workspacesPerOrg: 1,
+  documentsPerWorkspace: 1_000,
+  documentBytes: 64 * 1024,
   refusedMcpAuthPerMinute: 30,
+})
+
+/** The limits in force: the free limits, or what `configureLimits` set. Read them when they apply, not once at load. */
+export const LIMITS: Readonly<Limits> = { ...FREE_LIMITS }
+
+/** The variables that set each configurable limit. */
+const LIMIT_VARIABLES = {
+  orgs: 'DOCKET_BETA_ORG_LIMIT',
+  accountsPerPerson: 'DOCKET_ACCOUNTS_PER_PERSON',
+  membersPerOrg: 'DOCKET_ACCOUNT_SEATS',
+  workspacesPerOrg: 'DOCKET_ACCOUNT_DOCKETS',
+  documentsPerWorkspace: 'DOCKET_DOCUMENTS_PER_DOCKET',
+} as const satisfies Partial<Record<keyof Limits, string>>
+
+/**
+ * Sets the limits from the environment: each variable a whole number of 1 or
+ * more, unset or empty for the free limit. A malformed value is an error, so
+ * the server and the worker do not start on it.
+ */
+export function configureLimits(env: Record<string, string | undefined>): Readonly<Limits> {
+  const next: Limits = { ...FREE_LIMITS }
+  for (const [limit, name] of Object.entries(LIMIT_VARIABLES) as [keyof typeof LIMIT_VARIABLES, string][]) {
+    const raw = env[name]?.trim()
+    if (!raw) continue
+    const value = Number(raw)
+    if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number of 1 or more, not ${JSON.stringify(raw)}`)
+    next[limit] = value
+  }
+  Object.assign(LIMITS as Limits, next)
+  return LIMITS
+}
+
+/** "1 docket", "1,000 documents". */
+const howMany = (limit: number, one: string) => `${limit.toLocaleString('en-US')} ${limit === 1 ? one : `${one}s`}`
+
+/** What someone who hits a limit reads: which limit, and what makes room. */
+export const LIMIT_MESSAGES = {
+  owned: (limit: number) =>
+    `Each person may own ${howMany(limit, 'account')} here, and you already own ${limit === 1 ? 'one' : 'that many'}. Delete one first, or ask someone to invite you to theirs instead.`,
+  dockets: (limit: number) => `This account is at its limit of ${howMany(limit, 'docket')}. Delete one to make room for another.`,
+  documents: (limit: number) => `This docket is at its limit of ${howMany(limit, 'document')}. Retire some to make room for more.`,
 } as const
 
 /** Invites expire after 7 days and work once (§8.1). */

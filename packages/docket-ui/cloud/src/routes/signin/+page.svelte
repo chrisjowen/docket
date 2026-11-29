@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { DatabaseZap, Github, KeyRound, Lock, LogIn, ScrollText, Ticket } from '@lucide/svelte'
+  import { DatabaseZap, Github, KeyRound, Lock, LogIn, ScrollText, Sprout, Ticket } from '@lucide/svelte'
 
   import { redirectTo, text, useActions } from '$lib/actions'
   import { ApiError, call } from '$lib/api'
@@ -33,6 +33,8 @@
   const query = $derived(data.next === '/' ? '' : `?next=${encodeURIComponent(data.next)}`)
   // GitHub is the hosted service's sign-in; a server with other providers says which, and may not offer GitHub at all.
   const others = $derived(data.oidc.length > 0 || data.password)
+  /** "1 docket", "1,000 documents". */
+  const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`
 </script>
 
 <svelte:head>
@@ -110,20 +112,29 @@
       <button class="button primary" type="submit">Sign in as demo user ({data.demoLogin})</button>
     </form>
   {/if}
-  <div class="notice">
-    <Ticket size={16} aria-hidden="true" />
-    <div>
-      <strong>Invite-only for now</strong>
-      {#if others}
-        <p>Sign-in works for people this server's operator allows, and for anyone with a pending invite to an account.</p>
-      {:else}
+  {#if data.signupOpen}
+    <div class="notice" data-testid="signup-open">
+      <Sprout size={16} aria-hidden="true" />
+      <div>
+        <strong>Free to start</strong>
         <p>
-          Sign-in works for GitHub accounts on the beta list, or with a pending invite to an account. Not
-          invited? Sign in anyway and you can ask for access.
+          Anyone can sign up and create an account. A free account holds {count(data.limits.dockets, 'docket')} of up to
+          {count(data.limits.documents_per_docket, 'document')} and {count(data.limits.seats, 'seat')}, with ${data.limits.ai_monthly_usd.toFixed(2)} of AI a month{data
+            .limits.ai_tier === 'free'
+            ? ' on the cheap model'
+            : ''}.
         </p>
-      {/if}
+      </div>
     </div>
-  </div>
+  {:else}
+    <div class="notice">
+      <Ticket size={16} aria-hidden="true" />
+      <div>
+        <strong>Invite-only</strong>
+        <p>Sign-in works for the people this server's operator allows, and for anyone with a pending invite to an account. Not invited? Ask someone in an account here to invite you.</p>
+      </div>
+    </div>
+  {/if}
   <p class="fine">By continuing you agree to the beta terms. Tokens you create are shown once and stored only as hashes.</p>
 </AuthFrame>
 

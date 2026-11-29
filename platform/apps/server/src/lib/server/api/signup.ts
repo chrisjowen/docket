@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { DEFAULT_MONTHLY_CAP_USD } from '@docket/platform-ai'
+import { AI_ALLOWANCE } from '@docket/platform-ai'
 import { audit } from '@docket/platform-audit'
 import { accountMcpUrl } from '@docket/platform-auth'
 import { WorkspaceError, insertSpace, listSpaces, newSpaceProblem } from '@docket/platform-canonical-store'
 import {
   GENERAL_SPACE_ID,
+  LIMITS,
   TenancyError,
   countLiveOrgs,
+  countOwnedOrgs,
   createInvite,
   isAccountAdmin,
   listGrants,
@@ -19,6 +21,7 @@ import {
 } from '@docket/platform-tenancy'
 
 import { placeLabel, placeNames, placeOf, placesToGive, rolesFor } from '../grants'
+import { isPlatformAdmin, mayCreateAccounts } from '../request'
 import { inviteGives, inviteeOf, sendInvite, sentNote } from '../invites'
 import { ApiFailure, type AccountCaller } from './caller'
 import { account, auditFields, refuse, runtime, type ApiCall, type Handler } from './context'
@@ -65,7 +68,13 @@ export const SIGNUP_HANDLERS: Record<string, Handler> = {
     const user = call.caller.session
     if (!user) refuse('Only your own browser session can do this, never a token.')
     const { router, maxOrgs } = runtime()
-    const { live, invites } = await router.withPlatform(async (tx) => ({ live: await countLiveOrgs(tx), invites: await openInvitesFor(tx, user) }))
+    const { live, invites, owned } = await router.withPlatform(async (tx) => ({
+      live: await countLiveOrgs(tx),
+      invites: await openInvitesFor(tx, user),
+      owned: await countOwnedOrgs(tx, user.id),
+    }))
+    // The accounts one person may own; the platform's admins are given no limit.
+    const ownLimit = isPlatformAdmin(user) ? null : LIMITS.accountsPerPerson
     const named = await Promise.all(
       invites.map(async (invite) => {
         const names = await placeNames(invite.orgId)
@@ -78,7 +87,17 @@ export const SIGNUP_HANDLERS: Record<string, Handler> = {
         }
       }),
     )
-    return { body: { allowlisted: user.allowlisted, full: live >= maxOrgs, limit: maxOrgs, invites: named, ai_cap_usd: DEFAULT_MONTHLY_CAP_USD } }
+    return {
+      body: {
+        allowlisted: mayCreateAccounts(user),
+        full: live >= maxOrgs,
+        limit: maxOrgs,
+        owns_max: ownLimit !== null && owned >= ownLimit,
+        limits: { accounts_per_person: ownLimit, seats: LIMITS.membersPerOrg, dockets: LIMITS.workspacesPerOrg, documents_per_docket: LIMITS.documentsPerWorkspace, ai_tier: AI_ALLOWANCE.tier },
+        invites: named,
+        ai_cap_usd: AI_ALLOWANCE.monthlyUsd,
+      },
+    }
   },
 
   'setup.get': async (call) => {

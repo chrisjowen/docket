@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 
 import { env } from '$env/dynamic/private'
-import { aiCaps, auditCapWarning, configureModels, type AiCaps } from '@docket/platform-ai'
+import { aiCaps, auditCapWarning, configureAiAllowance, configureModels, type AiCaps } from '@docket/platform-ai'
 import { audit } from '@docket/platform-audit'
 import { githubApp, githubAppConfigFromEnv, readOptionalFile, type GitHubApp } from '@docket/platform-github'
 import {
@@ -39,6 +39,7 @@ import { queryClient, queryKey, type QueryClient } from '@docket/platform-mcp-to
 import {
   LIMITS,
   allowlist,
+  configureLimits,
   countLiveOrgs,
   migrateBehindOrgs,
   migratePlatform,
@@ -96,15 +97,21 @@ export interface Runtime {
   oauthCookieKeys: string[]
   /** The worker's query service, which reaches each org's projections (docket_search, docket_ask). */
   query: QueryClient
-  /** How many orgs the beta holds: 8 (§12), unless `DOCKET_BETA_ORG_LIMIT` says otherwise (the e2e suite's server). */
+  /** How many accounts the platform holds: 200 (§12), unless `DOCKET_BETA_ORG_LIMIT` says otherwise. */
   maxOrgs: number
+  /**
+   * Whether anyone a sign-in provider vouches for may sign in and create an
+   * account (`DOCKET_SIGNUP=open`, the default), or only members, invitees and
+   * those the allowlists name (`DOCKET_SIGNUP=invite-only`).
+   */
+  signupOpen: boolean
   /** Refused MCP credentials per client address a minute: 30, unless `DOCKET_MCP_REFUSED_PER_MINUTE` says otherwise. */
   refusedAuth: RateLimiter
   /** The rate limits (§12): token buckets in Postgres, shared by every replica. */
   limiter: BucketLimiter
   /** Sign-in requests per client address; `DOCKET_SIGNIN_PER_MINUTE` overrides it for local test runs. */
   signInRule: BucketRule
-  /** The logins and emails (lowercase) of the people who run the platform: they review the beta waitlist (`DOCKET_PLATFORM_ADMINS`). */
+  /** The logins and emails (lowercase) of the people who run the platform: they see the operator console (`DOCKET_PLATFORM_ADMINS`). */
   platformAdmins: ReadonlySet<string>
   /** Whether a cognee service runs beside the worker (`DOCKET_COGNEE_ENABLED`): only then can a workspace turn cognee on. */
   cognee: boolean
@@ -192,6 +199,13 @@ function nodeClientAddress(req: IncomingMessage): string | null {
   return addresses[addresses.length - depth]?.trim() || null
 }
 
+/** `DOCKET_SIGNUP`: `open` (the default) or `invite-only`. */
+function signupMode(raw: string | undefined): 'open' | 'invite-only' {
+  const mode = raw?.trim() || 'open'
+  if (mode !== 'open' && mode !== 'invite-only') throw new Error(`DOCKET_SIGNUP is open or invite-only, not ${JSON.stringify(mode)}`)
+  return mode
+}
+
 function positiveLimit(name: string, raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw === '') return fallback
   const limit = Number(raw)
@@ -273,6 +287,10 @@ async function boot(key: Uint8Array, requests: pg.Pool, attempt = 1): Promise<vo
     // Sign-in beside GitHub: the config is the source of the allowlist and the password users, so each start replaces them.
     // The models orgs may choose from: the operator's, when their provider is not OpenRouter.
     configureModels(env.DOCKET_AI_MODELS)
+    // What every account may hold and spend: the free limits, unless the operator's environment says otherwise.
+    configureLimits(env)
+    configureAiAllowance(env)
+    const signupOpen = signupMode(env.DOCKET_SIGNUP) === 'open'
     const oidc = oidcProviders(env.DOCKET_OIDC_PROVIDERS, local)
     const allowed = signinAllowList(env.DOCKET_SIGNIN_ALLOW)
     await router.withPlatform((tx) => replaceSigninAllowlist(tx, allowed))
@@ -354,7 +372,8 @@ async function boot(key: Uint8Array, requests: pg.Pool, attempt = 1): Promise<vo
       oauth,
       oauthCookieKeys: cookieKeys,
       query: queryClient({ url: env.DOCKET_QUERY_URL ?? null, key: queryKey(key) }),
-      maxOrgs: positiveLimit('DOCKET_BETA_ORG_LIMIT', env.DOCKET_BETA_ORG_LIMIT, LIMITS.orgs),
+      maxOrgs: LIMITS.orgs,
+      signupOpen,
       refusedAuth: rateLimiter({
         limit: positiveLimit('DOCKET_MCP_REFUSED_PER_MINUTE', env.DOCKET_MCP_REFUSED_PER_MINUTE, LIMITS.refusedMcpAuthPerMinute),
         windowMs: 60_000,

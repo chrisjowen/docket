@@ -19,8 +19,8 @@ export. Both apps share one shell, one look and one set of components
 | Page | Here since | API operations |
 | --- | --- | --- |
 | Signing up and setting an account up (`/start`, `/a/{account}/start/space`, `…/start/docket`, `…/start/connect`, `…/start/invite`) | B5 | `signup.overview`, `accounts.create`, `me.invites.accept`; `setup.get`, `setup.spaces`, `setup.invites`; step 4 is New docket |
-| Sign in and invite-only (`/signin`, `/signin/invite-only`) | B5 | `auth.methods`, `auth.password`, `auth.demo`, `auth.waitlist.get`, `auth.waitlist.describe`; GitHub and OIDC sign-in stay redirects through the server |
-| The operator console: accounts and the beta waitlist (`/admin/accounts`, `/admin/waitlist`) | B5 | `operator.accounts.list`, `operator.accounts.update`, `operator.waitlist.list`, `operator.waitlist.invite` |
+| Sign in (`/signin`), which says whether sign-up is open and the free limits | B5 | `auth.methods`, `auth.password`, `auth.demo`; GitHub and OIDC sign-in stay redirects through the server |
+| The operator console: accounts (`/admin/accounts`) | B5 | `operator.accounts.list`, `operator.accounts.update` |
 | Home, and an invite's link (`/`, `/invite/{link}`) | B5 | `me.invites.list`, `me.invites.accept`, `me.invites.decline`; `invite-links.get`, `invite-links.accept`, `invite-links.decline` |
 | An MCP client's consent (`/oauth/consent/{uid}`) | B5 | `oauth.consent.get`, `oauth.consent.approve`, `oauth.consent.deny` |
 | A docket's Access tab (`/a/{account}/d/{docket}/access`) | B5 | `me.get`, `accounts.navigation`, `accounts.search` (⌘K), `dockets.get`, `dockets.summary`, `access.explain`, `access.who`, `grants.list`, `roles.list`, `grants.create`, `grants.replace`, `grants.delete` |

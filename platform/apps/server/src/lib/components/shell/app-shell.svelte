@@ -123,7 +123,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-{#snippet waitlist()}
+{#snippet operatorConsole()}
   {#if user.platformAdmin}
     <li>
       <a href={href('/admin/accounts')} aria-current={page.url.pathname.startsWith('/admin') ? 'page' : undefined}
@@ -214,7 +214,7 @@
               </a>
             </li>
           {/if}
-          {@render waitlist()}
+          {@render operatorConsole()}
         </ul>
 
         <div class="section spaces-head">
@@ -290,7 +290,7 @@
               <a href={href('/a/[acct]', { acct: entry.slug })}><FolderOpen size={17} aria-hidden="true" /> {entry.name}</a>
             </li>
           {/each}
-          {@render waitlist()}
+          {@render operatorConsole()}
         </ul>
       {/if}
     </nav>

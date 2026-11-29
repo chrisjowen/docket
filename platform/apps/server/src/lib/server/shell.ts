@@ -21,7 +21,7 @@ import { docketNumbers } from '$lib/docket'
 import { searchAcross } from './ask'
 import { askDeps, orgWorkspaces } from './ask-runtime'
 import { accountRoles } from './members'
-import { isPlatformAdmin, readsDocket, seesDocket, type OrgAccess, type SignedIn } from './request'
+import { isPlatformAdmin, mayCreateAccounts, readsDocket, seesDocket, type OrgAccess, type SignedIn } from './request'
 import { getRuntime } from './runtime'
 import { actorNames } from './workspace'
 
@@ -41,7 +41,7 @@ export const capabilityMap = (caps: ReadonlySet<Capability>) =>
 export async function sessionView(user: SignedIn) {
   const orgs = await getRuntime().router.withPlatform((tx) => membershipsOf(tx, user.id))
   return {
-    user: { login: user.login, name: user.name, avatarUrl: user.avatarUrl, allowlisted: user.allowlisted, platformAdmin: isPlatformAdmin(user) },
+    user: { login: user.login, name: user.name, avatarUrl: user.avatarUrl, allowlisted: mayCreateAccounts(user), platformAdmin: isPlatformAdmin(user) },
     orgs: orgs.map(({ org, owner, guest }) => ({ slug: org.slug, name: org.name, role: owner ? 'owner' : guest ? 'guest' : 'member' })),
   }
 }

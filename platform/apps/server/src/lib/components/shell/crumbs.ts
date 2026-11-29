@@ -33,7 +33,6 @@ const OTHER_PAGES: Record<string, string> = {
   '/': 'Home',
   '/start': 'Create your account',
   '/admin/accounts': 'Operator console',
-  '/admin/waitlist': 'Operator console · Waitlist',
   '/oauth/consent/[uid]': 'Authorise a client',
 }
 

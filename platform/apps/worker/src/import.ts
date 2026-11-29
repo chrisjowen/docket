@@ -4,7 +4,7 @@ import { text } from 'node:stream/consumers'
 
 import { keyring } from '@docket/platform-canonical-store'
 import { platformKeyService, readKekFile } from '@docket/platform-keys'
-import { tenantRouter } from '@docket/platform-tenancy'
+import { configureLimits, tenantRouter } from '@docket/platform-tenancy'
 
 import { ImportRefused, importDocketTree, parseDocketTree, readDocketTree, type ImportResult } from './import-docket.js'
 import { createPool } from './postgres.js'
@@ -55,6 +55,8 @@ async function main(argv: string[]): Promise<number> {
   }
   const tree = from === '-' ? parseDocketTree(await text(process.stdin)) : await readDocketTree(fromOperator(from))
 
+  // The documents a docket may hold, as the server and the worker hold them (DOCKET_DOCUMENTS_PER_DOCKET).
+  configureLimits(process.env)
   const kek = await readKekFile(process.env.DOCKET_KEK_FILE ?? '/etc/docket/kek/kek')
   const pool = createPool(2, (message) => console.error(message))
   try {

@@ -5,6 +5,7 @@ import {
   PROVIDER_INFO,
   aiCaps,
   auditCapWarning,
+  configureAiAllowance,
   configureModels,
   meteredTurns,
   openRouterClient,
@@ -26,7 +27,7 @@ import {
 } from '@docket/platform-provisioner'
 import { queryKey } from '@docket/platform-mcp-tools/query'
 import { CogneeUnavailable, clearNeo4jScope, type CogneeAccess } from '@docket/platform-projections'
-import { PLATFORM_MIGRATIONS, countLiveOrgs, tenantRouter } from '@docket/platform-tenancy'
+import { PLATFORM_MIGRATIONS, configureLimits, countLiveOrgs, tenantRouter } from '@docket/platform-tenancy'
 import pg from 'pg'
 
 import { aiProviderOf } from './ai-provider.js'
@@ -218,6 +219,9 @@ export async function startWorker(options: WorkerOptions = {}): Promise<RunningW
     for (const orgId of await activeOrgs(router)) await stores.ensure(orgId).catch(() => undefined)
   }
   configureModels(env.DOCKET_AI_MODELS)
+  // The same limits and AI allowance the server holds accounts to: repo sync and imports write documents too.
+  configureLimits(env)
+  configureAiAllowance(env)
   const provider = aiProviderOf(env)
   const client = (options: { provisioningKey?: string | undefined; appUrl?: string | undefined }) =>
     openRouterClient({ ...options, apiBase: provider?.apiBase, dialect: provider?.dialect })

@@ -248,6 +248,36 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   stays owner-only.
 - The API's version is now 1.3.
 
+### Open sign-up with free limits (multi-tenant server)
+
+- Anyone who signs in may now create an account: signing in is signing up.
+  `auth.access.signup: invite-only` in `docket-server.yaml` (or
+  `DOCKET_SIGNUP=invite-only`) keeps a server closed to members, invitees and
+  the people `auth.access.allow` names, as before; anyone else who signs in
+  is told the server is invite-only.
+- The beta waitlist is retired: the invite-only page with its form, the
+  operator console's Waitlist tab and their four operations
+  (`auth.waitlist.get`, `auth.waitlist.describe`, `operator.waitlist.list`,
+  `operator.waitlist.invite`) are gone. Their only callers were those
+  screens, so the API's version moves to 1.5 rather than a new major. The
+  entries already on the list stay in the database.
+- Every account is held to the free limits: one docket of up to 1,000
+  documents, 3 seats (people, system accounts and open invites), and $0.50 of
+  AI a month on the cheap models, with enrichment, its consolidation and
+  cognee off. The server holds up to 200 accounts, up from 8. An account
+  already past a limit keeps everything it has; only something new is
+  refused, with a message that says which limit and what makes room.
+- Each person may own one account (`DOCKET_ACCOUNTS_PER_PERSON`); someone
+  who already owns more keeps them, and platform admins are exempt.
+  `DOCKET_ACCOUNTS_PER_PERSON`, `DOCKET_ACCOUNT_SEATS`, `DOCKET_ACCOUNT_DOCKETS`,
+  `DOCKET_DOCUMENTS_PER_DOCKET`, `DOCKET_AI_MONTHLY_USD`,
+  `DOCKET_AI_MAX_MONTHLY_USD`, `DOCKET_AI_TIER` and `DOCKET_BETA_ORG_LIMIT`
+  set other limits; the operator console still sets one account's own seats
+  and dockets.
+- Sign-in and Create your account say whether sign-up is open and what a
+  free account gets (`auth.methods` and `signup.overview` carry the limits).
+- The API's version is now 1.5.
+
 ## 0.16.0
 
 ### Confidence comes from policies about sources

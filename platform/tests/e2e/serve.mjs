@@ -8,8 +8,13 @@
 //   DOCKET_TEST_PG_URL   a superuser URL; the script makes its own database and roles
 //   E2E_DB               database name (default docket_e2e); E2E_FRESH=0 keeps an existing one, and its KEK
 //   E2E_PORT             the app's port (default 4470); E2E_GITHUB_PORT the fake GitHub's (default 4471)
-//   E2E_ALLOWLIST        beta allowlist (default alice,carol)
-//   E2E_PLATFORM_ADMINS  who may use the operator console at /admin: accounts and the beta waitlist (default alice)
+//   E2E_ALLOWLIST        beta allowlist (default alice,carol): who may create accounts when E2E_SIGNUP is invite-only
+//   E2E_SIGNUP           open (default: anyone who signs in may create an account) or invite-only
+//   E2E_ACCOUNTS_PER_PERSON, E2E_ACCOUNT_SEATS, E2E_ACCOUNT_DOCKETS, E2E_DOCUMENTS_PER_DOCKET, E2E_AI_TIER,
+//   E2E_AI_MONTHLY_USD, E2E_AI_MAX_MONTHLY_USD
+//                        the suite's accounts' limits: roomier ones by default (1000, 25, 5, 10000, full, 20, 100), so
+//                        its fixtures need no limit of their own; set each to an empty string for the free limits
+//   E2E_PLATFORM_ADMINS  who may use the operator console at /admin (default alice)
 //   E2E_HOST             the host in the app's ORIGIN (default 127.0.0.1); a preview shown through the
 //                        Wheelhouse proxy uses localhost, the Origin the proxy sends
 //   E2E_DEMO_LOGIN       <login>, like alice: a one-click demo sign-in as that user on the app's own sign-in
@@ -138,6 +143,13 @@ const shared = {
   GITHUB_APP_PRIVATE_KEY: appKeys.privateKey,
   GITHUB_API_URL: github.url,
   GITHUB_OAUTH_URL: github.url,
+  // The accounts' limits, the same for the app and the worker (which writes repos' documents).
+  DOCKET_ACCOUNT_SEATS: process.env.E2E_ACCOUNT_SEATS ?? '25',
+  DOCKET_ACCOUNT_DOCKETS: process.env.E2E_ACCOUNT_DOCKETS ?? '5',
+  DOCKET_DOCUMENTS_PER_DOCKET: process.env.E2E_DOCUMENTS_PER_DOCKET ?? '10000',
+  DOCKET_AI_TIER: process.env.E2E_AI_TIER ?? 'full',
+  DOCKET_AI_MONTHLY_USD: process.env.E2E_AI_MONTHLY_USD ?? '20',
+  DOCKET_AI_MAX_MONTHLY_USD: process.env.E2E_AI_MAX_MONTHLY_USD ?? '100',
 }
 const child = spawn(process.execPath, [join(root, 'apps/server/server.js')], {
   stdio: 'inherit',
@@ -149,8 +161,11 @@ const child = spawn(process.execPath, [join(root, 'apps/server/server.js')], {
     DOCKET_PG_ADMIN_USER: owner,
     DOCKET_PG_ADMIN_PASSWORD: password,
     DOCKET_BETA_ALLOWLIST: process.env.E2E_ALLOWLIST ?? 'alice,carol',
+    DOCKET_SIGNUP: process.env.E2E_SIGNUP ?? 'open',
+    // The suite's people make many accounts each.
+    DOCKET_ACCOUNTS_PER_PERSON: process.env.E2E_ACCOUNTS_PER_PERSON ?? '1000',
     DOCKET_PLATFORM_ADMINS: process.env.E2E_PLATFORM_ADMINS ?? 'alice',
-    // The suite makes more orgs than the beta's 8; each test keeps to orgs of its own.
+    // The suite makes many orgs; each test keeps to orgs of its own.
     DOCKET_BETA_ORG_LIMIT: process.env.E2E_ORG_LIMIT ?? '100',
     DOCKET_SIGNIN_PER_MINUTE: process.env.E2E_SIGNIN_PER_MINUTE ?? '1000',
     DOCKET_OAUTH_PER_MINUTE: process.env.E2E_OAUTH_PER_MINUTE ?? '1000',

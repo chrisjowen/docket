@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { MAX_MONTHLY_CAP_USD, PROVIDER_INFO, placeAiSettings, placesWithSettings, resolveAiSettings } from '@docket/platform-ai'
+import { AI_ALLOWANCE, PROVIDER_INFO, placeAiSettings, placesWithSettings, resolveAiSettings } from '@docket/platform-ai'
 import { listSpaces, listWorkspaces } from '@docket/platform-canonical-store'
 
 import { modelSlots } from './place-settings'
@@ -60,7 +60,7 @@ export async function accountSettingsView(access: OrgAccess) {
     ai: { capUsd: status.capUsd, spentUsd: status.spentUsd, month: status.month, warnedAt: status.warnedAt?.toISOString() ?? null },
     models: modelSlots(view.resolved, view.own),
     overrides,
-    maxCapUsd: MAX_MONTHLY_CAP_USD,
+    maxCapUsd: AI_ALLOWANCE.maxMonthlyUsd,
     owner: access.owner,
   }
 }

@@ -7,20 +7,27 @@ import { TenancyError, type Org } from './model.js'
  * The operator console's view of the platform (tenancy v2 §3.5, phase 6.3):
  * every account, and what the platform operator may change about one -
  * suspend it, resume it, and set its own limits on seats and dockets in place
- * of the beta's. Nothing here reads an account's content: no docket, no
+ * of the platform's. Nothing here reads an account's content: no docket, no
  * document, no name inside the account but its own and its owners'. Every
  * function runs inside a `withPlatform` transaction.
  */
 
 export interface AccountLimits {
-  /** Seats: people, system accounts and open invites. Null: the beta's. */
+  /** Seats: people, system accounts and open invites. Null: the platform's. */
   maxMembers: number | null
-  /** Dockets. Null: the beta's. */
+  /** Dockets. Null: the platform's. */
   maxDockets: number | null
 }
 
-/** What a limit is when the operator set none. */
-export const DEFAULT_ACCOUNT_LIMITS = { maxMembers: LIMITS.membersPerOrg, maxDockets: LIMITS.workspacesPerOrg } as const
+/** What a limit is when the operator set none: the platform's, as configured (`LIMITS`). */
+export const DEFAULT_ACCOUNT_LIMITS: Readonly<{ maxMembers: number; maxDockets: number }> = {
+  get maxMembers() {
+    return LIMITS.membersPerOrg
+  },
+  get maxDockets() {
+    return LIMITS.workspacesPerOrg
+  },
+}
 
 export interface OperatorAccount {
   id: string
@@ -126,16 +133,16 @@ export async function setAccountSuspended(
   return was
 }
 
-/** A limit as a form or a request gives it: a whole number in range, or null for the beta's. */
+/** A limit as a form or a request gives it: a whole number in range, or null for the platform's. */
 function limitOf(value: number | null | undefined, max: number, what: string): number | null | undefined {
   if (value === undefined || value === null) return value
-  if (!Number.isInteger(value) || value < 1 || value > max) throw new TenancyError('invalid', `${what} is a whole number from 1 to ${max}, or blank for the beta's.`)
+  if (!Number.isInteger(value) || value < 1 || value > max) throw new TenancyError('invalid', `${what} is a whole number from 1 to ${max}, or blank for the platform's.`)
   return value
 }
 
 /**
- * Sets an account's own limits, in place of the beta's; null puts the beta's
- * back, and a limit left out stays. Lowering one below what the account
+ * Sets an account's own limits, in place of the platform's; null puts the
+ * platform's back, and a limit left out stays. Lowering one below what the account
  * already holds keeps everything it has and refuses anything new.
  */
 export async function setAccountLimits(tx: Tx, input: { orgId: string; maxMembers?: number | null; maxDockets?: number | null }): Promise<AccountLimits> {
@@ -153,7 +160,7 @@ export async function setAccountLimits(tx: Tx, input: { orgId: string; maxMember
   return { maxMembers: rows[0].max_members, maxDockets: rows[0].max_dockets }
 }
 
-/** The account's limits as they apply: its own, or the beta's. */
+/** The account's limits as they apply: its own, or the platform's. */
 export async function accountLimits(tx: Tx, orgId: string): Promise<{ maxMembers: number; maxDockets: number }> {
   const { rows } = await tx.query<{ max_members: number | null; max_dockets: number | null }>('SELECT max_members, max_dockets FROM platform.orgs WHERE id = $1', [orgId])
   return { maxMembers: rows[0]?.max_members ?? DEFAULT_ACCOUNT_LIMITS.maxMembers, maxDockets: rows[0]?.max_dockets ?? DEFAULT_ACCOUNT_LIMITS.maxDockets }

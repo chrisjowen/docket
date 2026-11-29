@@ -17,11 +17,23 @@ const EVERYONE = z.enum(['reader', 'writer', 'none'])
 const ADMIN = { capability: 'access', on: 'account', text: 'An admin of the whole account, setting it up' } as const
 
 export const SignupOverview = z.object({
-  /** Only people on the beta list may create an account. */
+  /** May create an account: everyone while sign-up is open; on an invite-only server, only the people on its list. */
   allowlisted: z.boolean(),
   /** Whether the platform holds as many accounts as it may. */
   full: z.boolean(),
   limit: z.number().int(),
+  /** Whether you already own as many accounts as one person may: then you cannot create another. */
+  owns_max: z.boolean(),
+  /** What a new account may hold and spend: the free limits, unless the server's operator set others. */
+  limits: z.object({
+    /** Accounts one person may own; null for a platform admin, who is given no limit. */
+    accounts_per_person: z.number().int().nullable(),
+    seats: z.number().int(),
+    dockets: z.number().int(),
+    documents_per_docket: z.number().int(),
+    /** `free`: the cheap model only, and no enrichment, consolidation or cognee; `full`: every model, and those may be turned on. */
+    ai_tier: z.enum(['free', 'full']),
+  }),
   /** Open invites: accepting one skips ahead, into its account. */
   invites: z.array(z.object({ id: z.string(), account_name: z.string(), gives: z.string(), invited_by: z.string(), expires_at: timestamp })),
   /** The monthly AI cap a new account starts with, in US dollars. */

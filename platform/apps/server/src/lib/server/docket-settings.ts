@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { actorMonthSpend, monthOf, placeAiSettings, resolveAiSettings } from '@docket/platform-ai'
+import { actorMonthSpend, heavyAiRefusal, monthOf, placeAiSettings, resolveAiSettings } from '@docket/platform-ai'
 import {
   HISTORY_DAYS,
   HISTORY_LIMIT,
@@ -67,6 +67,8 @@ export async function docketSettingsView(access: NamespaceAccess, workspaceId: s
     },
     cognee: {
       available: cogneeRuns,
+      // Off for free accounts; a docket that has it on keeps it.
+      unavailable: read.cognee.enabled ? null : heavyAiRefusal('cognee'),
       enabled: read.cognee.enabled,
       floor: read.cognee.floor,
       monthlyLimitUsd: read.cognee.monthlyLimitUsd,
@@ -74,6 +76,7 @@ export async function docketSettingsView(access: NamespaceAccess, workspaceId: s
       capUsd: cap.capUsd,
     },
     enrichment: {
+      unavailable: settings.enabled ? null : heavyAiRefusal('enrichment'),
       enabled: settings.enabled,
       schedule: settings.schedule,
       monthlyLimitUsd: settings.monthlyLimitUsd,

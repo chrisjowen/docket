@@ -412,14 +412,15 @@ auth:
     users:                         # people you give a password; the list is the config's
       - { login: ops.admin, email: ops@example.com, password: { file: /run/secrets/docket/ops-admin-password } }
   access:
-    allow: [ada, '@example.com', ops.admin]   # besides members and invitees: GitHub logins, emails, @domains, other logins
+    signup: invite-only                       # open (the default): anyone who signs in may create an account
+    allow: [ada, '@example.com', ops.admin]   # invite-only: besides members and invitees, GitHub logins, emails, @domains, other logins
     admins: [ada, ops.admin]                  # platform administrators: logins or emails
 
 integrations:
   github:
     app: { id: 123456, slug: docket-example, privateKey: { file: /run/secrets/docket/github-app.pem }, webhookSecret: { file: /run/secrets/docket/github-webhook } }
 
-# limits: { accounts: 100 }
+# limits: { accounts: 200 }
 # proxy: { addressHeader: x-forwarded-for, xffDepth: 1 }
 ```
 
@@ -428,14 +429,14 @@ integrations:
 | `sources.<name>` | `postgres` (required: every account lives in it), `neo4j`, `qdrant`, `embedder`, `reranker`, `cognee`. `provisioning` says who runs it: `external` (you), `bundled` (your installer, beside the server) or `managed` (the server makes one per account: Neo4j on Kubernetes). |
 | `defaults.stores` | Which source each role uses: `records`, `graph`, `search`, `embedder`, `reranker`, `cognee`. Needed only when there are two sources of a type. |
 | `worker.mode` | `inline` needs a graph, a search and an embedder source. `off` runs the API alone; search, Ask and projections wait for a worker. Use `docket serve worker --config docket-server.yaml` and a TLS-protected query listener when the worker runs separately. |
-| `limits.accounts` | The account limit. A bundled Neo4j enforces a limit of one. |
+| `limits.accounts` | The account limit: 200 unless set. A bundled Neo4j enforces a limit of one. |
 | `ai.providers` | `openrouter`, with a shared `apiKey` and/or a `provisioningKey` that gives each account a key capped at its budget; or `openai-compatible`, any OpenAI-style chat completions API at a `url`, with an optional `apiKey`. `ai.primary` picks one when there are several. Without one, AI is off and search still works. |
 | `ai.models` | The models accounts may choose from, for `cypher` (graph queries, extraction) and `synthesis` (answers), the first of each the default. Optional for OpenRouter, which has its own list; needed for `openai-compatible`. |
 | `auth.github` | Sign-in with a GitHub OAuth App of your own, called back at `<publicUrl>/auth/github/callback`. |
 | `auth.oidc.<name>` | Sign-in with an OpenID Connect provider: `issuer`, `clientId`, `clientSecret`, and optionally `label` and `scopes` (default `profile email`). Called back at `<publicUrl>/auth/oidc/<name>/callback`. |
 | `auth.password.users` | People who sign in with a login and a password you give them: `login`, `password`, and optionally `name` and `email`. |
 | `auth.local` | `{ login }`: one-click sign-in as that login, with no provider: on loopback and outside production only, for a local preview. |
-| `auth.access` | `allow`: who may sign in and create accounts besides members and invitees: GitHub logins, emails, `@domain`s and other providers' logins. `admins`: platform administrators, by login or email. |
+| `auth.access` | `signup`: `open` (the default), where anyone a sign-in provider vouches for may sign in and create an account, or `invite-only`. `allow`: on an invite-only server, who may sign in and create accounts besides members and invitees: GitHub logins, emails, `@domain`s and other providers' logins. `admins`: platform administrators, by login or email. |
 | `integrations.github.app` | The GitHub App repository sync and export pull requests run as; separate from sign-in. |
 
 The documented deployment keys `DOCKET_SERVE_CONFIG`, `DOCKET_SERVE_HOST`,
@@ -493,12 +494,33 @@ guess.
   `jo.bloggs` or `ops_admin`, so no GitHub account can ever have it. Attempts
   are limited per address and per login. There is no self-service sign-up.
 
-Who may sign in: members of an account, anyone with an open invite (by
-GitHub login, or by an email a provider has verified), anyone holding an
-open invite's link (an invite by email; one to a GitHub login only for that
-login), and whoever `auth.access.allow` names. Everyone on `allow` may also
-create accounts, at `/start`, which then walks them through a first space,
-docket, AI client and invites.
+Who may sign in: with sign-up open (`auth.access.signup: open`, the
+default), anyone a sign-in provider you configured vouches for, and each of
+them may create accounts, at `/start`, which then walks them through a first
+space, docket, AI client and invites. With `signup: invite-only`: members of
+an account, anyone with an open invite (by GitHub login, or by an email a
+provider has verified), anyone holding an open invite's link (an invite by
+email; one to a GitHub login only for that login), and whoever
+`auth.access.allow` names; only those on `allow` may create accounts. Anyone
+else who signs in is told the server is invite-only. A GitHub OAuth App lets
+any GitHub account in, so a private install that signs in with GitHub wants
+`invite-only`.
+
+Every account is held to the free limits unless you set others in the
+server's and the worker's environment. A limit only refuses something new: an
+account already past one keeps everything it has. The operator console
+(`/admin/accounts`) sets one account's own seats and dockets.
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `DOCKET_ACCOUNTS_PER_PERSON` | `1` | Accounts one person may own. Someone who already owns more keeps them; platform admins (`auth.access.admins`) are exempt. |
+| `DOCKET_ACCOUNT_SEATS` | `3` | Seats per account: people, system accounts and open invites. |
+| `DOCKET_ACCOUNT_DOCKETS` | `1` | Dockets per account. |
+| `DOCKET_DOCUMENTS_PER_DOCKET` | `1000` | Documents per docket. |
+| `DOCKET_AI_MONTHLY_USD` | `0.50` | Each account's monthly AI budget on the server's key, in US dollars. Search never uses AI. |
+| `DOCKET_AI_MAX_MONTHLY_USD` | the budget | The most an owner may set the account's budget to. |
+| `DOCKET_AI_TIER` | `free` | `free`: every use runs on the cheap models (`ai.models.cypher`), and enrichment, the consolidation that follows it, and cognee cannot be turned on. `full`: every model, and those may be. |
+| `DOCKET_BETA_ORG_LIMIT` | `200` | Accounts on the server; `limits.accounts` sets it from the file. |
 
 Invites go by link and by email. The server has no mail transport of its own
 yet: `DOCKET_MAIL=log` (the default) writes each invite email's address and
@@ -511,6 +533,7 @@ auth:
   oidc:
     sso: { issuer: https://identity.example.com, clientId: docket, clientSecret: { env: DOCKET_OIDC_SECRET }, label: Example SSO }
   access:
+    signup: invite-only
     allow: ['@example.com']        # everyone with a verified example.com email
     admins: [it-admin@example.com]
 ```

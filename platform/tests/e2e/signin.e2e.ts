@@ -4,25 +4,17 @@ import { expect, test } from '@playwright/test'
 import { csrfOf, signIn, unique } from './helpers'
 
 test.describe('sign-in', () => {
-  test('non-allowlisted login sees invite-only page, on the waitlist', async ({ page }) => {
-    const login = `mallory${unique()}`
-    await signIn(page, login)
-    await expect(page).toHaveURL(/\/signin\/invite-only$/)
-    await expect(page.getByRole('heading', { name: 'Docket Cloud is invite-only for now', exact: true })).toBeVisible()
-    await expect(page.getByText(`@${login}`)).toBeVisible()
-    await expect(page.getByText("You're on the waitlist")).toBeVisible()
-
-    // No session was made: / sends the visitor to sign in.
-    await page.goto('/')
-    await expect(page).toHaveURL(/\/signin$/)
-    await page.goto('/a/anything')
-    await expect(page).toHaveURL(/\/signin\?next=%2Fa%2Fanything$/)
-
-    await page.goto('/signin/invite-only')
-    await page.getByLabel('Email').fill(`${login}@example.test`)
-    await page.getByLabel('Team name').fill('Mallory Inc')
-    await page.getByRole('button', { name: 'Send details' }).click()
-    await expect(page.getByText("Thanks: we have your team's details")).toBeVisible()
+  test('anyone may sign up while sign-up is open: a login on no list signs in, and may create an account', async ({ page }) => {
+    await page.goto('/signin')
+    await expect(page.getByTestId('signup-open')).toContainText('Anyone can sign up and create an account.')
+    await signIn(page, `mallory${unique()}`)
+    // Signed in, in no account yet: they may make one, and see what a free account gets.
+    await expect(page.getByTestId('start-signup')).toBeVisible()
+    await page.getByRole('link', { name: 'Create your account' }).click()
+    await expect(page.getByTestId('free-limits')).toContainText('Free to start')
+    await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
+    // The retired waitlist is not served.
+    expect((await page.request.get('/api/v1/auth/waitlist')).status()).toBe(404)
   })
 
   test('an allowlisted login signs in, and signs out', async ({ page }) => {

@@ -14,7 +14,7 @@ export async function inOrg<T>(access: OrgAccess, fn: (ctx: StoreContext) => Pro
   return router.withTenant(access.org.id, (tx) => fn({ tx, keys }))
 }
 
-/** How many dockets the account may hold: its own limit, which the platform operator sets, or the beta's. */
+/** How many dockets the account may hold: its own limit, which the platform operator sets, or the platform's. */
 export async function docketLimitOf(orgId: string): Promise<number> {
   return (await getRuntime().router.withPlatform((tx) => accountLimits(tx, orgId))).maxDockets
 }

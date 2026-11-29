@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Tx } from '@docket/platform-tenancy'
 
+import { AI_ALLOWANCE, usd } from './allowance.js'
 import { monthOf, monthSpend, spaceMonthSpend } from './usage.js'
-
-/** The beta's monthly AI budget per org (§12), and the most an owner may raise it to. */
-export const DEFAULT_MONTHLY_CAP_USD = 20
-export const MAX_MONTHLY_CAP_USD = 100
 /** Owners are warned once a month when spend reaches this share of the cap (§11). */
 export const WARN_AT = 0.8
 
@@ -81,20 +78,29 @@ export interface AiCaps {
   assertWithinCap(orgId: string, at?: { spaceId?: string | null; ownKey?: boolean }): Promise<void>
 }
 
-/** The org's monthly cap in US dollars: its own, or the beta default. */
+/**
+ * The org's monthly cap in US dollars: its own, or the allowance
+ * (`AI_ALLOWANCE`). A cap of its own set above today's maximum is kept.
+ */
 export async function capOf(tx: Tx, orgId: string): Promise<number> {
   const { rows } = await tx.query<{ monthly_usd: string }>('SELECT monthly_usd FROM platform.ai_caps WHERE org_id = $1', [orgId])
-  return rows[0] ? Number(rows[0].monthly_usd) : DEFAULT_MONTHLY_CAP_USD
+  return rows[0] ? Number(rows[0].monthly_usd) : AI_ALLOWANCE.monthlyUsd
 }
 
 export class CapError extends Error {
   override name = 'CapError'
 }
 
-/** Sets the org's cap (owners only, §4), within the platform's maximum. */
+/** Sets the org's cap (owners only, §4), within the platform's maximum (`AI_ALLOWANCE.maxMonthlyUsd`). */
 export async function setCap(tx: Tx, orgId: string, monthlyUsd: number, by: string): Promise<void> {
-  if (!Number.isFinite(monthlyUsd) || monthlyUsd < 0 || monthlyUsd > MAX_MONTHLY_CAP_USD) {
-    throw new CapError(`A monthly AI cap is between $0 and $${MAX_MONTHLY_CAP_USD} in the beta.`)
+  const max = AI_ALLOWANCE.maxMonthlyUsd
+  if (!Number.isFinite(monthlyUsd) || monthlyUsd < 0) throw new CapError(`A monthly AI cap is between $0 and ${usd(max)}.`)
+  if (monthlyUsd > max) {
+    throw new CapError(
+      AI_ALLOWANCE.tier === 'free'
+        ? `The AI allowance for free accounts is ${usd(max)} a month, so the cap can be at most that.`
+        : `A monthly AI cap is at most ${usd(max)} on this server.`,
+    )
   }
   await tx.query(
     `INSERT INTO platform.ai_caps (org_id, monthly_usd, updated_by) VALUES ($1, $2, $3)

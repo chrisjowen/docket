@@ -123,7 +123,7 @@
     </form>
     <p class="muted fine">
       An invite is a link, sent by email when there is an address to send it to. It works once, for 7 days; whoever holds the link to an invite
-      by email may accept it, an invite to a GitHub login only that login may. It also admits them to the beta.
+      by email may accept it, an invite to a GitHub login only that login may. It also lets them sign in to an invite-only server.
     </p>
   </section>
 {/if}

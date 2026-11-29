@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Tx } from '@docket/platform-tenancy'
 
+import { AI_ALLOWANCE } from './allowance.js'
 import type { AiCaps } from './caps.js'
 import { AiNotConfigured, type OrgAiKeys, type SpaceAiKeys } from './keys.js'
 import type { ChatMessage, ChatUsage, OpenRouterClient, TurnMessage, TurnResult, TurnTool } from './openrouter-client.js'
@@ -30,9 +31,13 @@ let configured: Readonly<Record<ModelUse, readonly string[]>> | null = null
  * The models orgs may choose from: the server's own list when the operator
  * gave one (`DOCKET_AI_MODELS`, from docket-server.yaml's `ai.models`: the
  * names their provider serves), else `MODEL_ALLOWLIST` (OpenRouter's names).
+ * On the free tier (`AI_ALLOWANCE.tier`) every use runs on the cheap models,
+ * the list for lookups and background work: a choice of another model
+ * anywhere is set aside, and the first cheap one runs instead.
  */
 export function modelAllowlist(): Readonly<Record<ModelUse, readonly string[]>> {
-  return configured ?? MODEL_ALLOWLIST
+  const list = configured ?? MODEL_ALLOWLIST
+  return AI_ALLOWANCE.tier === 'free' ? { cypher: list.cypher, synthesis: list.cypher } : list
 }
 
 /**

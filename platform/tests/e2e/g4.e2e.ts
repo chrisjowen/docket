@@ -15,7 +15,7 @@ const documents = readdirSync(join(FIXTURE, '.docket'), { recursive: true, withF
     return { name: relative(FIXTURE, path).replace(/\//g, '_'), mimeType: 'text/markdown', buffer: readFileSync(path) }
   })
 
-// One org for these tests, each in a workspace of its own: the beta holds 8 orgs, and the suite shares a database.
+// One org for these tests, each in a workspace of its own: the platform holds a limited number of accounts, and the suite shares a database.
 let slug = ''
 test.beforeAll(async ({ browser }) => {
   const page = await (await browser.newContext()).newPage()

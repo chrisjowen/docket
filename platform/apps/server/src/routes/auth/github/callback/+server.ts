@@ -1,36 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { audit } from '@docket/platform-audit'
-import {
-  SESSION_COOKIE,
-  createSession,
-  exchangeCode,
-  fetchIdentity,
-  hashSecret,
-  newSecret,
-  sessionCookieOptions,
-} from '@docket/platform-auth'
-import { claimWaitlistInvite, joinWaitlistWithGitHub, mayEnter, resolveIdentity } from '@docket/platform-tenancy'
+import { SESSION_COOKIE, createSession, exchangeCode, fetchIdentity, sessionCookieOptions } from '@docket/platform-auth'
+import { mayEnter, resolveIdentity } from '@docket/platform-tenancy'
 import { redirect } from '@sveltejs/kit'
 
 import { completeLink, pendingLinkOf } from '$lib/server/github-link'
 import { auditInput, clientAddress, recordStandalone } from '$lib/server/request'
 import { getRuntime } from '$lib/server/runtime'
-import { OAUTH_COOKIE, PENDING_COOKIE, inviteLinkOf, safeNext } from '$lib/server/signin'
+import { OAUTH_COOKIE, inviteLinkOf, safeNext } from '$lib/server/signin'
 
 import type { RequestHandler } from './$types'
 
 /**
  * GitHub's redirect back (§8.1), for sign-in and for linking an installation
  * of the GitHub App to an org. The state must match the cookie set when
- * sign-in started. An identity on the beta list, with a verified email on the
- * sign-in allowlist, or holding an open invite (or its link, to sign in and accept it), gets a session as the user
- * every sign-in provider resolves to; anyone else joins the beta waitlist and sees the
- * invite-only page. An invited waitlist entry with one of the identity's
- * verified emails puts its login on the beta list first.
+ * sign-in started. With sign-up open, every GitHub identity gets a session
+ * as the user every sign-in provider resolves to, and may create an account.
+ * On an invite-only server (`DOCKET_SIGNUP=invite-only`) it takes an
+ * identity on the beta list, with a verified email on the sign-in allowlist,
+ * or holding an open invite (or its link, to sign in and accept it); anyone
+ * else is sent back to sign-in, told the server is invite-only.
  */
 export const GET: RequestHandler = async (event) => {
   const { cookies, url } = event
-  const { github, router, secureCookies } = getRuntime()
+  const { github, router, secureCookies, signupOpen } = getRuntime()
   if (!github) redirect(303, '/signin?error=unconfigured')
 
   const raw = cookies.get(OAUTH_COOKIE)
@@ -63,28 +56,10 @@ export const GET: RequestHandler = async (event) => {
   }
 
   const signedIn = await router.withPlatform(async (tx) => {
-    if (await claimWaitlistInvite(tx, identity)) {
-      await audit(tx, auditInput(event, { action: 'waitlist.claim', outcome: 'ok', orgId: null, target: [`github:${identity.login}`] }))
-    }
-    if (!(await mayEnter(tx, { provider: 'github', github: identity }, { inviteLink: inviteLinkOf(typeof started.next === 'string' ? started.next : null) }))) {
-      const pending = newSecret()
-      await tx.query(
-        `INSERT INTO platform.access_requests (id_hash, github_id, github_login, email) VALUES ($1, $2, $3, $4)`,
-        [hashSecret(pending), identity.id, identity.login, identity.emails[0] ?? null],
-      )
+    const inviteLink = inviteLinkOf(typeof started.next === 'string' ? started.next : null)
+    if (!(await mayEnter(tx, { provider: 'github', github: identity }, { inviteLink, open: signupOpen }))) {
       await audit(tx, auditInput(event, { action: 'auth.signin', outcome: 'denied', orgId: null, target: [`github:${identity.login}`] }))
-      // Signing in is how someone not yet invited joins the waitlist; it grants nothing.
-      const joined = await joinWaitlistWithGitHub(tx, identity)
-      await audit(
-        tx,
-        auditInput(event, {
-          action: 'waitlist.join',
-          outcome: 'ok',
-          orgId: null,
-          target: [`waitlist:${joined.id}`, joined.created ? 'via:github' : 'existing', `github:${identity.login}`],
-        }),
-      )
-      return { kind: 'pending' as const, pending }
+      return { kind: 'refused' as const }
     }
     const user = await resolveIdentity(tx, { provider: 'github', github: identity })
     const session = await createSession(tx, {
@@ -100,17 +75,7 @@ export const GET: RequestHandler = async (event) => {
   })
   event.locals.audited = true
 
-  if (signedIn.kind === 'pending') {
-    // Read only by the waitlist's operations (auth.waitlist.*), which the invite-only screen calls.
-    cookies.set(PENDING_COOKIE, signedIn.pending, {
-      path: '/api/v1/auth/waitlist',
-      httpOnly: true,
-      secure: secureCookies,
-      sameSite: 'lax',
-      maxAge: 3600,
-    })
-    redirect(303, '/signin/invite-only')
-  }
+  if (signedIn.kind === 'refused') redirect(303, '/signin?error=not-invited')
   cookies.set(SESSION_COOKIE, signedIn.session.id, sessionCookieOptions({ secure: secureCookies, expiresAt: signedIn.session.expiresAt }))
   redirect(303, safeNext(typeof started.next === 'string' ? started.next : null))
 }

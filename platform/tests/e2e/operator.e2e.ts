@@ -55,7 +55,7 @@ test('the operator console suspends and resumes an account, and sets its limits,
 test('the operator console fits a phone', async ({ page }) => {
   await signIn(page, 'alice')
   await page.setViewportSize({ width: 390, height: 844 })
-  for (const path of ['/admin/accounts', '/admin/waitlist']) {
+  for (const path of ['/admin/accounts']) {
     await page.goto(path)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, path).toBeLessThanOrEqual(0)

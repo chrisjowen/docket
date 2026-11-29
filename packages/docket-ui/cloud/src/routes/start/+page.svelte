@@ -3,7 +3,7 @@
   import { fail, redirectTo, text, useActions } from '$lib/actions'
   import { ApiError, call } from '$lib/api'
   import { href } from '$platform/href'
-  import { Bot, Database, Gauge, MailOpen, Network, Search } from '@lucide/svelte'
+  import { Bot, Database, Gauge, MailOpen, Network, Search, Sprout } from '@lucide/svelte'
   import { untrack } from 'svelte'
 
   import Csrf from '$platform/components/csrf.svelte'
@@ -17,7 +17,7 @@
     create: async (form) => {
       const name = text(form, 'name').trim()
       const slug = text(form, 'slug').trim().toLowerCase()
-      if (!data.allowlisted) return fail(403, { name, slug, problem: 'Only people on the beta list can create an account. Ask for an invite to one instead.' })
+      if (!data.allowlisted) return fail(403, { name, slug, problem: 'This server is invite-only: only people on its list can create an account. Ask someone for an invite to theirs instead.' })
       if (!name || name.length > 80) return fail(400, { name, slug, problem: 'Give the account a name of up to 80 characters.' })
       try {
         await call(fetch, 'accounts.create', { body: { name, slug } })
@@ -51,6 +51,9 @@
     if (!slugEdited) slug = suggested
   })
   const days = (iso: string) => Math.max(1, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000))
+  /** "1 docket", "1,000 documents". */
+  const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`
+  const usd = (amount: number) => `$${amount.toFixed(2)}`
 </script>
 
 <svelte:head>
@@ -108,8 +111,24 @@
       <li>
         <Gauge size={18} aria-hidden="true" />
         <div>
-          <strong>AI, capped at ${data.aiCapUsd} a month</strong><span
-            >Answers, the Ask agent, graph queries and enrichment, on Docket's models. The Owner changes the cap in Settings; search never uses it.</span
+          {#if data.limits.aiTier === 'free'}
+            <strong>AI: {usd(data.aiCapUsd)} a month, on the cheap model</strong><span
+              >Answers, the Ask agent and graph queries, on Docket's cheap model. Enrichment, consolidation and cognee stay off for free accounts; search
+              never uses AI.</span
+            >
+          {:else}
+            <strong>AI, capped at {usd(data.aiCapUsd)} a month</strong><span
+              >Answers, the Ask agent, graph queries and enrichment, on Docket's models. The Owner changes the cap in Settings; search never uses it.</span
+            >
+          {/if}
+        </div>
+      </li>
+      <li data-testid="free-limits">
+        <Sprout size={18} aria-hidden="true" />
+        <div>
+          <strong>Free to start</strong><span
+            >{count(data.limits.dockets, 'docket')} of up to {count(data.limits.documentsPerDocket, 'document')}, and {count(data.limits.seats, 'seat')}: people,
+            system accounts and open invites.</span
           >
         </div>
       </li>
@@ -122,12 +141,17 @@
 
   {#if !data.allowlisted}
     <p class="alert" role="alert">
-      Docket is invite-only for now: only people on the beta list can create an account. {data.invites.length
+      This server is invite-only: only the people on its list can create an account. {data.invites.length
         ? 'Accept your invite above instead.'
         : 'Ask someone in an account to invite you.'}
     </p>
+  {:else if data.ownsMax && data.accountsPerPerson !== null}
+    <p class="alert" role="alert" data-testid="owns-max">
+      Each person may own {count(data.accountsPerPerson, 'account')} here, and you already own {data.accountsPerPerson === 1 ? 'one' : 'that many'}. Delete one
+      first, or ask someone to invite you to theirs instead.
+    </p>
   {:else if data.full}
-    <p class="alert" role="alert">The beta is full: it holds {data.limit} accounts.</p>
+    <p class="alert" role="alert">Docket isn't taking new accounts right now: it is at its limit of {data.limit.toLocaleString('en-US')} accounts. Please try again later.</p>
   {:else}
     <form method="POST" action="?/create" class="stack card create">
       <Csrf token={data.csrf} />

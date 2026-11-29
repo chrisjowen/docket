@@ -39,7 +39,7 @@ export const operatorAccountView = (account: OperatorAccount): Out<typeof Wire.O
   suspended: account.suspended ? { at: account.suspended.at.toISOString(), by: account.suspended.by, reason: account.suspended.reason } : null,
 })
 
-/** Every account, the beta's limits, and how full the platform is. */
+/** Every account, the platform's limits, and how full the platform is. */
 export async function operatorOverview() {
   const { router, maxOrgs } = getRuntime()
   const { accounts, live } = await router.withPlatform(async (tx) => ({ accounts: await operatorAccounts(tx), live: await countLiveOrgs(tx) }))

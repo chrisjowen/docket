@@ -159,7 +159,7 @@ export const OperatorAccount = z.object({
   people: z.number().int(),
   system_accounts: z.number().int(),
   open_invites: z.number().int(),
-  /** Its own limits; null: the beta's, which `defaults` gives. */
+  /** Its own limits; null: the platform's, which `defaults` gives. */
   limits: z.object({ max_members: z.number().int().nullable(), max_dockets: z.number().int().nullable() }),
   suspended: z.object({ at: timestamp, by: z.string().nullable(), reason: z.string().nullable() }).nullable(),
 })
@@ -254,7 +254,7 @@ export const Me = z.object({
   credential: z
     .object({ id: z.string(), name: z.string().nullable(), read_only: z.boolean(), dockets: z.array(z.string()).nullable(), account: z.string() })
     .nullable(),
-  /** May create accounts (on the beta list). */
+  /** May create accounts: everyone while sign-up is open; on an invite-only server, only the people on its list. */
   allowlisted: z.boolean(),
   /** Runs the platform (`DOCKET_PLATFORM_ADMINS`): sees its admin pages. */
   platform_admin: z.boolean(),

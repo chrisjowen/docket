@@ -20,7 +20,7 @@ import type { RequestHandler } from './$types'
  */
 export const GET: RequestHandler = async (event) => {
   const { cookies, params, url } = event
-  const { oidc, router, secureCookies } = getRuntime()
+  const { oidc, router, secureCookies, signupOpen } = getRuntime()
   const provider = oidc.get(params.provider)
   if (!provider) redirect(303, '/signin?error=unconfigured')
 
@@ -61,7 +61,7 @@ export const GET: RequestHandler = async (event) => {
 
   const session = await router.withPlatform(async (tx) => {
     const target = `oidc:${provider.name}:${identity.subject}`
-    if (!(await mayEnter(tx, identity, { inviteLink: inviteLinkOf(typeof started.next === 'string' ? started.next : null) }))) {
+    if (!(await mayEnter(tx, identity, { inviteLink: inviteLinkOf(typeof started.next === 'string' ? started.next : null), open: signupOpen }))) {
       await audit(tx, auditInput(event, { action: 'auth.signin', outcome: 'denied', orgId: null, target: [target] }))
       return null
     }

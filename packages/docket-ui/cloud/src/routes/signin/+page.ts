@@ -13,7 +13,7 @@ const ERRORS: Record<string, string> = {
   cancelled: 'Sign-in was cancelled.',
   github: 'GitHub did not answer. Try again in a moment.',
   provider: 'Your sign-in provider did not answer as expected. Try again in a moment.',
-  'not-invited': 'You are signed in with your provider, but not invited to this server. Ask an administrator for an invite.',
+  'not-invited': 'This server is invite-only, and you are not invited to it. Ask someone in an account here to invite you.',
 }
 
 /** Sign in (§8.1): the ways in this server offers (`auth.methods`); someone already signed in goes on. */
@@ -30,6 +30,8 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
       oidc: methods.oidc,
       password: methods.password,
       demoLogin: methods.demo_login,
+      signupOpen: methods.signup === 'open',
+      limits: methods.limits,
       error: code ? (ERRORS[code] ?? 'Sign-in failed. Try again.') : null,
     }
   } catch (cause) {

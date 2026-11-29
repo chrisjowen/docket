@@ -24,5 +24,6 @@ export default defineConfig({
   },
   // npm packages are installed beside the bundle (`pnpm deploy`); only the workspace's own are bundled.
   ssr: { external: true, noExternal: [/^@docket\/(platform|server)-/] },
-  test: { include: ['src/**/*.test.ts'], testTimeout: 60_000, hookTimeout: 60_000 },
+  // The suite runs with the beta's roomier limits; the free limits have tests of their own (tests/setup/beta-limits.ts).
+  test: { include: ['src/**/*.test.ts'], testTimeout: 60_000, hookTimeout: 60_000, setupFiles: ['../../tests/setup/beta-limits.ts'] },
 })

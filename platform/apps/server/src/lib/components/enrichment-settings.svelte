@@ -34,6 +34,8 @@
 
   interface Props {
     enrichment: {
+      /** Why it cannot be turned on here (off for free accounts), or null. */
+      unavailable: string | null
       enabled: boolean
       schedule: 'nightly' | 'weekly'
       monthlyLimitUsd: number
@@ -116,7 +118,9 @@
   {#if problem}<p class="alert" role="alert">{problem}</p>{/if}
   {#if flash}<p class="flash" role="status">{flash}</p>{/if}
 
-  {#if canManage}
+  {#if enrichment.unavailable}
+    <p class="notice-off" data-testid="enrichment-unavailable">{enrichment.unavailable}</p>
+  {:else if canManage}
     <form method="POST" action="?/enrichment" class="stack">
       <Csrf token={csrf} />
       <label class="toggle">
@@ -205,6 +209,14 @@
 </section>
 
 <style>
+  .notice-off {
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--gilt);
+    border-radius: var(--radius);
+    font-size: 0.875rem;
+  }
   .section {
     max-width: 40rem;
     padding: 1.25rem;

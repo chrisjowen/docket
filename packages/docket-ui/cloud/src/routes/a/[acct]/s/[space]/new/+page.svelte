@@ -168,7 +168,9 @@
 {/if}
 
 {#if data.full}
-  <p class="alert" role="alert">{data.org.name} already has {data.limit} dockets, the most the beta holds.</p>
+  <p class="alert" role="alert">
+    {data.org.name} is at its limit of {data.limit} {data.limit === 1 ? 'docket' : 'dockets'}. Delete one to make room for another.
+  </p>
 {:else}
   <form
     method="POST"

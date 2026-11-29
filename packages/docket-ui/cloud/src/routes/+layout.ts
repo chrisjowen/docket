@@ -10,8 +10,8 @@ import type { LayoutLoad } from './$types'
 export const ssr = false
 export const prerender = false
 
-/** The screens drawn signed out: signing in, the beta waitlist it can land on, and an invite's link. */
-const SIGNED_OUT = new Set(['/signin', '/signin/invite-only'])
+/** The screens drawn signed out: signing in, and an invite's link. */
+const SIGNED_OUT = new Set(['/signin'])
 const signedOut = (path: string) => SIGNED_OUT.has(path) || path.startsWith('/invite/')
 
 const cookieTheme = (): Theme => themeOf(document.cookie.match(new RegExp(`(?:^|;\\s*)${THEME_COOKIE}=([^;]*)`))?.[1])
