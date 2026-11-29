@@ -190,6 +190,9 @@ export const CONSENT_HANDLERS: Record<string, Handler> = {
       }
       ;({ consent, target } = await consentOf(call))
     }
+    if (!target && isPersonal(consent)) {
+      throw new ApiFailure('conflict', 'Your personal Docket has no docket to connect to yet, so you cannot allow access to it.')
+    }
     if (!target || !consent.resource) throw new ApiFailure('forbidden', 'You do not have access to that docket, so you cannot allow access to it.')
     const name = connectionName(String(call.body.name ?? ''), consent.clientName)
     const readOnly = call.body.read_only === true

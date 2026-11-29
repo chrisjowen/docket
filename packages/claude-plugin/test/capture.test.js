@@ -41,20 +41,26 @@ function setup({ lines = 3, local = false } = {}) {
   return { box, transcript, input, env };
 }
 
-/** Connects Docket in ~/.claude.json, as `claude mcp add --transport http docket <url>` would. */
-function connectUser(box, server = { type: "http", url: "https://docket.example/mcp" }) {
+/** Docket's personal address, the one `claude mcp add --transport http --scope user docket <url>` adds from AGENTS.md. */
+const PERSONAL = { type: "http", url: "https://docket.example/mcp" };
+
+/** Connects Docket in ~/.claude.json, as `claude mcp add --transport http --scope user docket <url>` would. */
+function connectUser(box, server = PERSONAL) {
   fs.writeFileSync(path.join(box.home, ".claude.json"), JSON.stringify({ mcpServers: { docket: server } }));
 }
+
+/** The opt-in the person's yes writes: `"env": { "DOCKET_CAPTURE": "cloud" }` in ~/.claude/settings.json. */
+const OPTED_IN = { DOCKET_CAPTURE: "cloud" };
 
 const docketCalls = (box) => box.readCalls().filter((call) => call.name === "docket" || call.name === "npx");
 
 describe("capture hook", () => {
-  it("hands the session to docket capture when Docket is connected as a remote MCP server", async () => {
+  it("hands the session to docket capture once turned on, with Docket connected at its personal /mcp address", async () => {
     const { box, input, env } = setup();
     connectUser(box);
 
     // The CLI takes 3 s here; the hook must be long gone by then.
-    const hook = runCapture("session-end", input, env({ FAKE_SLEEP_MS: "3000" }));
+    const hook = runCapture("session-end", input, env({ ...OPTED_IN, FAKE_SLEEP_MS: "3000" }));
     assert.equal(hook.status, 0);
     assert.equal(hook.stdout, "");
     assert.ok(hook.elapsedMs < 3000, `hook took ${hook.elapsedMs} ms`);
@@ -64,26 +70,40 @@ describe("capture hook", () => {
     assert.deepEqual(JSON.parse(call.stdin), input);
   });
 
-  it("detects a docket server under the project in ~/.claude.json and in the project's .mcp.json", async () => {
+  it("detects the personal address under the project in ~/.claude.json and in the project's .mcp.json", async () => {
     const local = setup();
     fs.writeFileSync(
       path.join(local.box.home, ".claude.json"),
       JSON.stringify({ projects: { [local.box.repo]: { mcpServers: { docket: { type: "http", url: "https://x/mcp" } } } } }),
     );
-    assert.equal(runCapture("session-end", local.input, local.env()).status, 0);
+    assert.equal(runCapture("session-end", local.input, local.env(OPTED_IN)).status, 0);
     await until(() => docketCalls(local.box).length, "capture for a local-scope server");
 
     const project = setup();
-    fs.writeFileSync(path.join(project.box.repo, ".mcp.json"), JSON.stringify({ mcpServers: { docket: { url: "https://x/mcp" } } }));
-    assert.equal(runCapture("session-end", project.input, project.env()).status, 0);
+    fs.writeFileSync(path.join(project.box.repo, ".mcp.json"), JSON.stringify({ mcpServers: { docket: { url: "https://x/mcp/" } } }));
+    assert.equal(runCapture("session-end", project.input, project.env(OPTED_IN)).status, 0);
     await until(() => docketCalls(project.box).length, "capture for a project-scope server");
+  });
+
+  it("captures nothing after an upgrade, for someone whose docket server is a team's, until they turn it on", async () => {
+    const { box, input, env } = setup({ lines: 300 });
+    connectUser(box, { type: "http", url: "https://docket.example/mcp/acme" });
+    for (const event of ["post-tool", "session-end"]) assert.equal(runCapture(event, input, env()).status, 0);
+
+    // Turned on, a team account's or a single team docket's address is still never captured into.
+    for (const url of ["https://docket.example/mcp/acme", "https://docket.example/mcp/acme/work"]) {
+      connectUser(box, { type: "http", url });
+      for (const event of ["post-tool", "session-end"]) assert.equal(runCapture(event, input, env(OPTED_IN)).status, 0);
+    }
+    await new Promise((done) => setTimeout(done, 300));
+    assert.deepEqual(docketCalls(box), []);
   });
 
   it("finds the CLI the way bin/docket does: npx and the pinned release when none is installed", async () => {
     const { box, input, env } = setup();
     connectUser(box);
     fs.rmSync(path.join(box.repo, "node_modules"), { recursive: true });
-    assert.equal(runCapture("session-end", input, env()).status, 0);
+    assert.equal(runCapture("session-end", input, env(OPTED_IN)).status, 0);
     const [call] = await until(() => docketCalls(box).length && docketCalls(box), "npx to be called");
     assert.equal(call.name, "npx");
     assert.deepEqual(call.argv, ["-y", `${CLI_PACKAGE}@${CLI_VERSION}`, "capture", "--event", "session-end", "--agent", "claude-code"]);
@@ -121,37 +141,52 @@ describe("capture decisions", () => {
   it("does nothing when the repository has its own .docket/: the local review covers it", () => {
     const { box, input, env } = setup({ local: true });
     connectUser(box);
-    assert.deepEqual(decideIn(box, "session-end", input, env()), { run: false, reason: "the local review covers this repository" });
+    assert.deepEqual(decideIn(box, "session-end", input, env(OPTED_IN)), { run: false, reason: "the local review covers this repository" });
   });
 
-  it("does nothing unless Docket is connected as a remote MCP server, or DOCKET_CAPTURE=cloud", () => {
+  it("does nothing until turned on, however Docket is connected", () => {
     const { box, input, env } = setup();
-    assert.equal(decideIn(box, "session-end", input, env()).run, false);
-
-    // A local stdio `docket` server is not Docket Cloud.
-    connectUser(box, { type: "stdio", command: "docket", args: ["serve"] });
-    assert.equal(decideIn(box, "session-end", input, env()).run, false);
-
-    assert.equal(decideIn(box, "session-end", input, env({ DOCKET_CAPTURE: "cloud" })).run, true);
     connectUser(box);
-    assert.equal(decideIn(box, "session-end", input, env()).run, true);
+    assert.deepEqual(decideIn(box, "session-end", input, env()), { run: false, reason: "capture is not turned on" });
+    assert.equal(decideIn(box, "session-end", input, env(OPTED_IN)).run, true);
+  });
+
+  it("captures only through the personal /mcp address of the docket server Claude Code uses here", () => {
+    const { box, input, env } = setup();
+    const notPersonal = { run: false, reason: "Docket is not connected at its personal /mcp address" };
+    assert.deepEqual(decideIn(box, "session-end", input, env(OPTED_IN)), notPersonal);
+
+    for (const server of [
+      { type: "stdio", command: "docket", args: ["serve"] },
+      { type: "http", url: "https://docket.example/mcp/acme" },
+      { type: "http", url: "https://docket.example/mcp/acme/work" },
+      { type: "http", url: "not a url" },
+    ]) {
+      connectUser(box, server);
+      assert.deepEqual(decideIn(box, "session-end", input, env(OPTED_IN)), notPersonal, JSON.stringify(server));
+    }
+
+    // The personal address in user scope, but the project's .mcp.json names a team's: Claude Code uses the project's.
+    connectUser(box);
+    fs.writeFileSync(path.join(box.repo, ".mcp.json"), JSON.stringify({ mcpServers: { docket: { url: "https://docket.example/mcp/acme" } } }));
+    assert.deepEqual(decideIn(box, "session-end", input, env(OPTED_IN)), notPersonal);
   });
 
   it("does nothing when DOCKET_CAPTURE=off, inside a review, or without a transcript", () => {
     const { box, input, env } = setup();
     connectUser(box);
     assert.equal(decideIn(box, "session-end", input, env({ DOCKET_CAPTURE: "off" })).reason, "capture is off");
-    assert.equal(decideIn(box, "session-end", input, env({ DOCKET_CAPTURE_RUNNING: "1" })).reason, "inside a review");
-    assert.equal(decideIn(box, "session-end", input, env({ DOCKET_REVIEW: "1" })).reason, "inside a review");
-    assert.equal(decideIn(box, "session-end", { cwd: box.repo }, env()).reason, "no transcript");
-    assert.equal(decideIn(box, "bogus", input, env()).reason, "unknown event");
+    assert.equal(decideIn(box, "session-end", input, env({ ...OPTED_IN, DOCKET_CAPTURE_RUNNING: "1" })).reason, "inside a review");
+    assert.equal(decideIn(box, "session-end", input, env({ ...OPTED_IN, DOCKET_REVIEW: "1" })).reason, "inside a review");
+    assert.equal(decideIn(box, "session-end", { cwd: box.repo }, env(OPTED_IN)).reason, "no transcript");
+    assert.equal(decideIn(box, "bogus", input, env(OPTED_IN)).reason, "unknown event");
   });
 
   it("starts the CLI after a tool call only once a review could be due", () => {
-    const { box, input, transcript, env } = setup({ lines: 199 });
+    const { box, input, transcript, env: base } = setup({ lines: 199 });
+    const env = (extra = {}) => base({ ...OPTED_IN, ...extra });
     connectUser(box);
     assert.deepEqual(decideIn(box, "post-tool", input, env()), { run: false, reason: "no review due" });
-    assert.equal(decideIn(box, "post-tool", input, env({ DOCKET_CAPTURE_LINES: "199" })).run, true);
 
     fs.writeFileSync(transcript, transcriptLines(200));
     assert.equal(decideIn(box, "post-tool", input, env()).run, true);
@@ -170,7 +205,7 @@ describe("capture decisions", () => {
   it("does not start the CLI when nothing is due after a tool call", async () => {
     const { box, input, env } = setup({ lines: 3 });
     connectUser(box);
-    const result = runCapture("post-tool", input, env());
+    const result = runCapture("post-tool", input, env(OPTED_IN));
     assert.equal(result.status, 0);
     await new Promise((done) => setTimeout(done, 300));
     assert.deepEqual(docketCalls(box), []);

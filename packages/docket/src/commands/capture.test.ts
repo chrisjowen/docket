@@ -68,13 +68,7 @@ describe('planCapture', () => {
 
     writeTranscript(200)
     const plan = planCapture(input(), { event: 'post-tool', agent: 'claude-code' }, env)
-    expect(plan).toMatchObject({ review: true, job: { from: 0, to: 200, cwd: project, docket: 'me', session: 'sess-1', agent: 'claude-code' } })
-  })
-
-  it('takes the post-tool threshold from DOCKET_CAPTURE_LINES', () => {
-    writeTranscript(5)
-    expect(planCapture(input(), { event: 'post-tool', agent: 'codex' }, { ...env, DOCKET_CAPTURE_LINES: '5' })).toMatchObject({ review: true })
-    expect(planCapture(input(), { event: 'post-tool', agent: 'codex' }, { ...env, DOCKET_CAPTURE_LINES: '6' })).toMatchObject({ review: false })
+    expect(plan).toMatchObject({ review: true, job: { from: 0, to: 200, cwd: project, session: 'sess-1', agent: 'claude-code' } })
   })
 
   it('counts only the lines after those already reviewed', () => {
@@ -152,12 +146,13 @@ describe('capture', () => {
   it('starts the runner, records it as pending and logs the review', () => {
     writeTranscript(10)
     const { started, startRunner } = recordingRunner()
-    const result = capture({ event: 'session-end', agent: 'codex', docket: 'work' }, { input: input(), env, startRunner })
+    const result = capture({ event: 'session-end', agent: 'codex' }, { input: input(), env, startRunner })
     expect(result.started).toBe(true)
     expect(started).toHaveLength(1)
-    expect(started[0]).toMatchObject({ agent: 'codex', docket: 'work', from: 0, to: 10, transcript })
+    expect(started[0]).toMatchObject({ agent: 'codex', from: 0, to: 10, transcript })
     expect(JSON.parse(readFileSync(pendingFile('codex'), 'utf8'))).toEqual({ pid: process.pid })
     expect(readFileSync(join(cache, 'capture', 'codex-sess-1.log'), 'utf8')).toContain('session-end: queued lines 1-10')
+    expect(readFileSync(join(cache, 'capture', 'codex-sess-1.log'), 'utf8')).toContain('into docket me')
   })
 
   it('does nothing inside a capture review: the recursion guard', () => {
@@ -196,7 +191,7 @@ describe('capture', () => {
 
 describe('agent command lines', () => {
   it('runs Claude Code headless on haiku, without hooks, limited to Read and the Docket tools', () => {
-    expect(agentCommand('claude-code', 'PROMPT', {})).toEqual({
+    expect(agentCommand('claude-code', 'PROMPT')).toEqual({
       command: 'claude',
       args: [
         '-p',
@@ -220,22 +215,21 @@ describe('agent command lines', () => {
         'mcp__docket__docket_supersede'
       ]
     })
-    expect(agentCommand('claude-code', 'PROMPT', { DOCKET_CAPTURE_MODEL: 'sonnet' }).args).toContain('sonnet')
     expect(CAPTURE_MCP_TOOLS).toHaveLength(8)
   })
 
   it('runs Codex, Grok Build and Muse Code headless', () => {
-    expect(agentCommand('codex', 'PROMPT', {})).toEqual({ command: 'codex', args: ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', 'PROMPT'] })
-    expect(agentCommand('grok-build', 'PROMPT', {})).toEqual({ command: 'grok', args: ['-p', 'PROMPT'] })
-    expect(agentCommand('muse-code', 'PROMPT', {})).toEqual({ command: 'muse', args: ['-p', 'PROMPT'] })
+    expect(agentCommand('codex', 'PROMPT')).toEqual({ command: 'codex', args: ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', 'PROMPT'] })
+    expect(agentCommand('grok-build', 'PROMPT')).toEqual({ command: 'grok', args: ['-p', 'PROMPT'] })
+    expect(agentCommand('muse-code', 'PROMPT')).toEqual({ command: 'muse', args: ['-p', 'PROMPT'] })
   })
 
-  it('asks for the unreviewed lines, a search first, and saves into the chosen docket', () => {
-    const prompt = capturePrompt({ docket: 'work', transcript: '/t.jsonl', to: 420, date: '2026-11-29' }, 200)
+  it('asks for the unreviewed lines, a search first, and saves into the Me docket', () => {
+    const prompt = capturePrompt({ transcript: '/t.jsonl', to: 420, date: '2026-11-29' }, 200)
     expect(prompt).toContain('/t.jsonl')
     expect(prompt).toContain('lines 201 to 420')
-    expect(prompt).toContain('docket_search in docket "work"')
-    expect(prompt).toContain('docket_remember in docket "work"')
+    expect(prompt).toContain('docket_search in docket "me"')
+    expect(prompt).toContain('docket_remember in docket "me"')
     expect(prompt).toContain('docket_supersede')
     expect(prompt).toContain('Never save passwords')
     expect(prompt).toContain('Do not edit, create or delete any files')

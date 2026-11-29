@@ -20,6 +20,8 @@ describe("plugin wiring", () => {
       'node "${CLAUDE_PLUGIN_ROOT}/scripts/capture.js" session-end',
     ]);
     assert.deepEqual(commandsOf("PostToolUse"), ['node "${CLAUDE_PLUGIN_ROOT}/scripts/capture.js" post-tool']);
+    // After every tool call, so it runs in the background and never holds up Claude.
+    assert.deepEqual(hooks.PostToolUse.flatMap((entry) => entry.hooks.map((hook) => hook.async)), [true]);
     for (const entries of Object.values(hooks)) {
       for (const hook of entries.flatMap((entry) => entry.hooks)) {
         const script = /scripts\/([\w-]+\.js)/.exec(hook.command)[1];

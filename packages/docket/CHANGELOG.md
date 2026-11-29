@@ -3,7 +3,7 @@
 Changes to `@chrisjowen/docket`. Earlier releases are described on the
 repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
 
-## Unreleased
+## 0.17.0
 
 - Deploy a multi-tenant server with Docker Compose or Helm using the same
   `docket-server.yaml`. The image runs the worker inline or separately with
@@ -49,20 +49,22 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
 - `docket capture --event <post-tool|session-end> --agent <claude-code|codex|grok-build|muse-code>`
   runs from a coding agent's hooks, with the hook's JSON on stdin. It decides
   whether the part of the session no review has seen is worth a review - 200
-  unreviewed transcript lines after a tool call (`DOCKET_CAPTURE_LINES`), or
-  whatever is left at session end - starts it in the background and returns at
-  once. The review runs the agent's own headless mode (`claude -p` on Haiku,
-  `codex exec`, `grok -p`, `muse -p`), which searches the docket `me`
-  (`--docket` names another) and saves people, preferences, commitments and
+  unreviewed transcript lines after a tool call, or whatever is left at session
+  end - starts it in the background and returns at once, without loading the
+  rest of the CLI. The review runs the agent's own headless mode (`claude -p` on
+  Haiku, `codex exec`, `grok -p`, `muse -p`), which searches the docket `me` and
+  saves people, preferences, commitments and
   decisions, with evidence, through the Docket MCP server the user already
   connected. The transcript never goes to Docket. A hook run always exits 0 and
   prints nothing; state and logs live in `~/.cache/docket/capture/`.
   `DOCKET_CAPTURE=off` turns it off.
-- The Claude Code plugin captures into Docket Cloud: its new PostToolUse and
-  SessionEnd hooks run `docket capture` when Docket is connected as a remote
-  MCP server named `docket` and the repository has no `.docket/` (where the
-  local review still runs). `DOCKET_CAPTURE=cloud` turns it on without the
-  server being detected.
+- The Claude Code plugin can capture into Docket Cloud, once turned on with
+  `DOCKET_CAPTURE=cloud` (nothing changes on upgrade): its new PostToolUse
+  (run in the background) and SessionEnd hooks run `docket capture` when the
+  MCP server named `docket` Claude Code uses is Docket's personal address,
+  `https://<server>/mcp`, and the repository has no `.docket/` (where the
+  local review still runs). A team account's or a single docket's address is
+  never captured into.
 
 ### The multi-tenant server from `docket serve` and `docket open`
 

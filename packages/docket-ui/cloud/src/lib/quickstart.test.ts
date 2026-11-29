@@ -20,11 +20,15 @@ describe('the quick start’s assistants', () => {
     expect(oneLine('docket.example')).toBe('Set up Docket using docket.example/AGENTS.md')
   })
 
-  it('give each coding tool the two capture hooks AGENTS.md describes', () => {
-    expect(captureHooks(agentOf('claude').tool)).toContain('"SessionEnd":  [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket capture --event session-end --agent claude-code" }] }]')
-    expect(captureHooks(agentOf('chatgpt').tool)).toContain('--agent codex", "timeout": 3')
-    expect(captureHooks(agentOf('grok').tool)).toContain('--event post-tool --agent grok-build')
-    expect(JSON.parse(captureHooks(agentOf('claude').tool))).toHaveProperty('hooks.PostToolUse')
+  it('give each coding tool the two capture hooks AGENTS.md describes, on the pinned capture release', () => {
+    const run = (event: string, agent: string) => `npx -y @chrisjowen/docket@0.17.0 capture --event ${event} --agent ${agent}`
+    const claude = JSON.parse(captureHooks(agentOf('claude').tool))
+    expect(claude.hooks.PostToolUse[0].hooks[0]).toEqual({ type: 'command', command: run('post-tool', 'claude-code'), async: true })
+    expect(claude.hooks.SessionEnd[0].hooks[0]).toEqual({ type: 'command', command: run('session-end', 'claude-code') })
+    const codex = JSON.parse(captureHooks(agentOf('chatgpt').tool))
+    expect(codex.PostToolUse[0].hooks[0]).toEqual({ type: 'command', command: run('post-tool', 'codex') })
+    expect(codex.SessionEnd[0].hooks[0]).toEqual({ type: 'command', command: run('session-end', 'codex'), timeout: 3 })
+    expect(captureHooks(agentOf('grok').tool)).toContain(run('post-tool', 'grok-build'))
   })
 
   it('read the choices back from the address, falling back to Claude Code', () => {

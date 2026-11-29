@@ -3,16 +3,16 @@
 //
 //   node capture.js <post-tool|session-end>
 //
-// When the repository has no `.docket/` - so the local review (review.js) has
-// nothing to write into - and Claude Code has Docket connected as a remote MCP
-// server named `docket`, this hands the hook's JSON to
+// Off until the person turns it on with DOCKET_CAPTURE=cloud (set when they say
+// yes to their assistant asking). Then, when the repository has no `.docket/` -
+// so the local review (review.js) has nothing to write into - and the MCP
+// server named `docket` Claude Code uses here is Docket's personal address,
+// `https://<host>/mcp`, this hands the hook's JSON to
 // `docket capture --event <event> --agent claude-code`, which reviews the
 // session in the background with a headless `claude -p` and saves what is
-// worth keeping through that MCP server. The CLI is started detached, so the
-// hook returns at once even while npx fetches it.
-//
-// DOCKET_CAPTURE=off turns it off; DOCKET_CAPTURE=cloud turns it on without the
-// MCP server being detected.
+// worth keeping into the person's own Me docket through that server. A team
+// account's or a single docket's address is never captured into. The CLI is
+// started detached, so the hook returns at once even while npx fetches it.
 
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -24,8 +24,8 @@ const { canonicalPath, isRunning, projectRoot, readJson } = require("./common.js
 const EVENTS = ["post-tool", "session-end"];
 const AGENT = "claude-code";
 
-/** Mirrors `docket capture`'s default threshold, so most tool calls never start the CLI. */
-const DEFAULT_LINES = 200;
+/** Mirrors `docket capture`'s threshold, so most tool calls never start the CLI. */
+const CAPTURE_LINES = 200;
 
 /** The CLI's capture directory: `$DOCKET_CACHE_DIR/capture`, by default `~/.cache/docket/capture`. */
 function captureDir(env = process.env) {
@@ -40,8 +40,16 @@ function sessionBase(input, env = process.env) {
   return path.join(captureDir(env), `${AGENT}-${session}`);
 }
 
-const isRemote = (server) =>
-  Boolean(server) && typeof server === "object" && (server.type === "http" || typeof server.url === "string");
+/** Whether an MCP server is Docket's personal address: a URL whose path is the bare `/mcp`. */
+function isPersonal(server) {
+  if (!server || typeof server !== "object" || typeof server.url !== "string") return false;
+  try {
+    const url = new URL(server.url);
+    return (url.protocol === "https:" || url.protocol === "http:") && url.pathname.replace(/\/+$/, "") === "/mcp";
+  } catch {
+    return false;
+  }
+}
 
 /** Claude Code's user config: `~/.claude.json`, or under `CLAUDE_CONFIG_DIR` when that is set. */
 function claudeConfigFiles(env = process.env) {
@@ -51,25 +59,34 @@ function claudeConfigFiles(env = process.env) {
 }
 
 /**
- * Whether Claude Code has Docket connected as a remote MCP server named
- * `docket` for this project: user scope (`mcpServers` in ~/.claude.json),
- * local scope (`projects[<root>].mcpServers` there) or project scope (the
- * project's `.mcp.json`).
+ * The MCP server named `docket` Claude Code uses in this project, by its own
+ * precedence: local scope (`projects[<root>].mcpServers` in ~/.claude.json),
+ * then project scope (the project's `.mcp.json`), then user scope
+ * (`mcpServers` in ~/.claude.json).
  */
-function hasRemoteDocket(root, env = process.env) {
+function docketServer(root, env = process.env) {
   const roots = [...new Set([root, canonicalPath(root)])];
-  for (const file of claudeConfigFiles(env)) {
-    const config = readJson(file, null);
-    if (!config || typeof config !== "object") continue;
-    if (isRemote(config.mcpServers && config.mcpServers.docket)) return true;
+  const configs = claudeConfigFiles(env)
+    .map((file) => readJson(file, null))
+    .filter((config) => config && typeof config === "object");
+  for (const config of configs) {
     const projects = config.projects || {};
     for (const key of roots) {
       const servers = projects[key] && projects[key].mcpServers;
-      if (isRemote(servers && servers.docket)) return true;
+      if (servers && servers.docket) return servers.docket;
     }
   }
   const project = readJson(path.join(root, ".mcp.json"), null);
-  return isRemote(project && project.mcpServers && project.mcpServers.docket);
+  if (project && project.mcpServers && project.mcpServers.docket) return project.mcpServers.docket;
+  for (const config of configs) {
+    if (config.mcpServers && config.mcpServers.docket) return config.mcpServers.docket;
+  }
+  return null;
+}
+
+/** Whether the `docket` server Claude Code uses here is Docket's personal address. */
+function personalDocketConnected(root, env = process.env) {
+  return isPersonal(docketServer(root, env));
 }
 
 /** Lines in a JSONL file. Each entry ends with a newline, so count those. */
@@ -94,8 +111,7 @@ function postToolDue(input, env = process.env) {
   const base = sessionBase(input, env);
   const lines = countLines(text);
   const reviewed = Math.min(Number(readJson(`${base}.json`, {}).lines) || 0, lines);
-  const every = Number(env.DOCKET_CAPTURE_LINES) || DEFAULT_LINES;
-  if (lines - reviewed < every) return false;
+  if (lines - reviewed < CAPTURE_LINES) return false;
   return !isRunning(readJson(`${base}.pending`, {}).pid);
 }
 
@@ -103,13 +119,13 @@ function postToolDue(input, env = process.env) {
 function decide(event, input, env = process.env) {
   if (!EVENTS.includes(event)) return { run: false, reason: "unknown event" };
   const mode = (env.DOCKET_CAPTURE || "").toLowerCase();
-  if (mode === "off") return { run: false, reason: "capture is off" };
+  if (mode !== "cloud") return { run: false, reason: mode === "off" ? "capture is off" : "capture is not turned on" };
   if (env.DOCKET_CAPTURE_RUNNING || env.DOCKET_REVIEW) return { run: false, reason: "inside a review" };
   if (!input || typeof input.transcript_path !== "string" || !input.transcript_path) return { run: false, reason: "no transcript" };
   const root = projectRoot(input);
   if (fs.existsSync(path.join(root, ".docket"))) return { run: false, reason: "the local review covers this repository" };
+  if (!personalDocketConnected(root, env)) return { run: false, reason: "Docket is not connected at its personal /mcp address" };
   if (event === "post-tool" && !postToolDue(input, env)) return { run: false, reason: "no review due" };
-  if (mode !== "cloud" && !hasRemoteDocket(root, env)) return { run: false, reason: "Docket is not connected as a remote MCP server" };
   return { run: true, root };
 }
 
@@ -154,5 +170,5 @@ if (require.main === module) {
     main();
   } catch {}
 } else {
-  module.exports = { captureDir, decide, hasRemoteDocket, postToolDue, sessionBase };
+  module.exports = { captureDir, decide, personalDocketConnected, postToolDue, sessionBase };
 }

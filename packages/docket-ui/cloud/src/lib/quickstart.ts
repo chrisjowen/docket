@@ -204,14 +204,14 @@ export function boldParts(text: string): { text: string; bold: boolean }[] {
 }
 
 /** The capture command a hook runs, for one tool and event. */
-export const captureCommand = (tool: CodingTool, event: 'post-tool' | 'session-end') => `npx -y @chrisjowen/docket capture --event ${event} --agent ${tool.captureAgent}`
+export const captureCommand = (tool: CodingTool, event: 'post-tool' | 'session-end') => `npx -y @chrisjowen/docket@0.17.0 capture --event ${event} --agent ${tool.captureAgent}`
 
 /** The two capture hooks for a tool, as its hooks file takes them (AGENTS.md step 6 says the same). */
 export function captureHooks(tool: CodingTool): string {
   const hook = (event: 'post-tool' | 'session-end', extra = '') => `[{ "hooks": [{ "type": "command", "command": "${captureCommand(tool, event)}"${extra} }] }]`
   switch (tool.captureAgent) {
     case 'claude-code':
-      return `{\n  "hooks": {\n    "PostToolUse": ${hook('post-tool')},\n    "SessionEnd":  ${hook('session-end')}\n  }\n}`
+      return `{\n  "hooks": {\n    "PostToolUse": ${hook('post-tool', ', "async": true')},\n    "SessionEnd":  ${hook('session-end')}\n  }\n}`
     case 'codex':
       return `{\n  "PostToolUse": ${hook('post-tool')},\n  "SessionEnd":  ${hook('session-end', ', "timeout": 3')}\n}`
     default:

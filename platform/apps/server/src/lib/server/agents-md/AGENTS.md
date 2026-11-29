@@ -160,7 +160,7 @@ but **it is optional and you must ask first.** Say:
 > asking me. Turn it on?
 
 Only on a clear yes, add the hooks for your tool. They run one command,
-`npx -y @chrisjowen/docket capture`, which reads the session's transcript,
+`npx -y @chrisjowen/docket@0.17.0 capture`, which reads the session's transcript,
 reviews it in the background and writes what's worth keeping through the
 Docket connection you just made. It never blocks your turn and never sends
 the raw transcript to Docket.
@@ -170,21 +170,22 @@ the raw transcript to Docket.
 ```json
 {
   "hooks": {
-    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket capture --event post-tool --agent claude-code" }] }],
-    "SessionEnd":  [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket capture --event session-end --agent claude-code" }] }]
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket@0.17.0 capture --event post-tool --agent claude-code", "async": true }] }],
+    "SessionEnd":  [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket@0.17.0 capture --event session-end --agent claude-code" }] }]
   }
 }
 ```
 
-(Or install the Docket plugin, which sets these up for you:
-`/plugin marketplace add chrisjowen/docket` then `/plugin install docket@docket`.)
+(Or, with the Docket plugin installed — `/plugin marketplace add chrisjowen/docket`
+then `/plugin install docket@docket` — add `"env": { "DOCKET_CAPTURE": "cloud" }` to
+`~/.claude/settings.json` instead: the plugin has these hooks and runs them only then.)
 
 **Codex** — add to `~/.codex/hooks.json` (Codex asks your person to trust new hooks with `/hooks`):
 
 ```json
 {
-  "PostToolUse": [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket capture --event post-tool --agent codex" }] }],
-  "SessionEnd":  [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket capture --event session-end --agent codex", "timeout": 3 }] }]
+  "PostToolUse": [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket@0.17.0 capture --event post-tool --agent codex" }] }],
+  "SessionEnd":  [{ "hooks": [{ "type": "command", "command": "npx -y @chrisjowen/docket@0.17.0 capture --event session-end --agent codex", "timeout": 3 }] }]
 }
 ```
 

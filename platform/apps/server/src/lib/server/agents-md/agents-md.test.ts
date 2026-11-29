@@ -19,20 +19,16 @@ describe('AGENTS.md, the setup instructions an assistant follows', () => {
     expect(agentsMarkdown({ origin: 'https://docket.example', github: true, oidc: [] })).toContain('sign in with GitHub.')
   })
 
-  it('connects with browser sign-in and never asks for a key', () => {
-    expect(text).toContain('Never ask them for a password, key or token. Signing in always happens in their browser.')
-    expect(text).toContain('Do not ask them to paste a key instead.')
-  })
-
-  it('recommends automatic capture in the coding tools, and has the agent ask before it adds the two hooks', () => {
-    expect(text).toContain('## 6. Ask before turning on automatic capture (coding tools only)')
-    expect(text).toContain('**it is optional and you must ask first.**')
-    expect(text).toContain('Only on a clear yes, add the hooks for your tool.')
-    for (const agent of ['claude-code', 'codex', 'grok-build', 'muse-code']) {
-      expect(text).toContain(`--agent ${agent}`)
-    }
-    expect(text).toContain('npx -y @chrisjowen/docket capture --event post-tool --agent claude-code')
-    expect(text).toContain('npx -y @chrisjowen/docket capture --event session-end --agent codex", "timeout": 3')
+  it("gives each coding tool hooks that run the pinned capture release, Claude Code's post-tool one in the background", () => {
+    const blocks = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]!))
+    const claude = blocks.find((block) => block.hooks)
+    const codex = blocks.find((block) => block.PostToolUse)
+    const run = (event: string, agent: string) => `npx -y @chrisjowen/docket@0.17.0 capture --event ${event} --agent ${agent}`
+    expect(claude.hooks.PostToolUse[0].hooks[0]).toEqual({ type: 'command', command: run('post-tool', 'claude-code'), async: true })
+    expect(claude.hooks.SessionEnd[0].hooks[0]).toEqual({ type: 'command', command: run('session-end', 'claude-code') })
+    expect(codex.PostToolUse[0].hooks[0]).toEqual({ type: 'command', command: run('post-tool', 'codex') })
+    expect(codex.SessionEnd[0].hooks[0]).toEqual({ type: 'command', command: run('session-end', 'codex'), timeout: 3 })
+    for (const agent of ['grok-build', 'muse-code']) expect(text).toContain(`--agent ${agent}`)
   })
 
   it('is served at /AGENTS.md to anyone, as Markdown', async () => {

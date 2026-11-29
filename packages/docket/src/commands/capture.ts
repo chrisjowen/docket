@@ -32,14 +32,18 @@ export type CaptureEvent = (typeof CAPTURE_EVENTS)[number]
 export const CAPTURE_AGENTS = ['claude-code', 'codex', 'grok-build', 'muse-code'] as const
 export type CaptureAgent = (typeof CAPTURE_AGENTS)[number]
 
-/** The docket the review saves into unless `--docket` names another. */
-export const DEFAULT_CAPTURE_DOCKET = 'me'
+/** The docket the review saves into: the person's own Me docket. */
+export const CAPTURE_DOCKET = 'me'
 
-/** Unreviewed transcript lines that make a post-tool hook start a review. `DOCKET_CAPTURE_LINES` overrides it. */
-export const DEFAULT_CAPTURE_LINES = 200
+/** Unreviewed transcript lines that make a post-tool hook start a review. */
+export const CAPTURE_LINES = 200
 
-/** Claude Code's model for the review unless `DOCKET_CAPTURE_MODEL` names another. */
-export const DEFAULT_CLAUDE_CAPTURE_MODEL = 'haiku'
+/** Claude Code's model for the review. */
+export const CLAUDE_CAPTURE_MODEL = 'haiku'
+
+/** How long a review waits for another review of the same session, and how often it looks. */
+const LOCK_WAIT_MS = 30 * 60 * 1000
+const LOCK_POLL_MS = 5000
 
 /** Set for the headless agent, so its own hooks' `docket capture` does nothing. */
 export const CAPTURE_RUNNING_ENV = 'DOCKET_CAPTURE_RUNNING'
@@ -65,7 +69,6 @@ type Env = Record<string, string | undefined>
 export interface CaptureJob {
   agent: CaptureAgent
   event: CaptureEvent
-  docket: string
   transcript: string
   session: string
   /** Where the agent runs: the session's directory, so it finds the same MCP configuration. */
@@ -90,14 +93,14 @@ export interface AgentCommand {
  * How each agent runs headless. The one place to correct when a vendor's flags
  * differ: Grok Build's and Muse Code's are unverified.
  */
-export const AGENT_COMMANDS: Record<CaptureAgent, (prompt: string, env: Env) => AgentCommand> = {
-  'claude-code': (prompt, env) => ({
+export const AGENT_COMMANDS: Record<CaptureAgent, (prompt: string) => AgentCommand> = {
+  'claude-code': (prompt) => ({
     command: 'claude',
     args: [
       '-p',
       prompt,
       '--model',
-      env.DOCKET_CAPTURE_MODEL || DEFAULT_CLAUDE_CAPTURE_MODEL,
+      CLAUDE_CAPTURE_MODEL,
       '--no-session-persistence',
       // No hooks: the reviewer's own would review the reviewer.
       '--settings',
@@ -115,14 +118,14 @@ export const AGENT_COMMANDS: Record<CaptureAgent, (prompt: string, env: Env) => 
   'muse-code': (prompt) => ({ command: 'muse', args: ['-p', prompt] })
 }
 
-export function agentCommand(agent: CaptureAgent, prompt: string, env: Env = process.env): AgentCommand {
-  return AGENT_COMMANDS[agent](prompt, env)
+export function agentCommand(agent: CaptureAgent, prompt: string): AgentCommand {
+  return AGENT_COMMANDS[agent](prompt)
 }
 
 /** The prompt the headless agent gets for lines from+1..to of the job's transcript. */
-export function capturePrompt(job: Pick<CaptureJob, 'docket' | 'transcript' | 'to' | 'date'>, from: number): string {
-  const docket = JSON.stringify(job.docket)
-  return `You are reviewing part of a coding session to keep the user's Docket up to date. Docket is the user's memory that their AI can check. It is reached through the MCP server named \`docket\`, which is already connected. Pass docket: ${docket} to every Docket tool you call.
+export function capturePrompt(job: Pick<CaptureJob, 'transcript' | 'to' | 'date'>, from: number): string {
+  const docket = JSON.stringify(CAPTURE_DOCKET)
+  return `You are reviewing part of a coding session to keep the user's Docket up to date. Docket is the user's memory that their AI can check. It is reached through the MCP server named \`docket\`, which is already connected. Pass docket: ${docket} to every Docket tool you call. If a Docket tool refuses docket ${docket}, stop: never call it without docket or with another docket.
 
 The session transcript is at:
 ${job.transcript}
@@ -155,10 +158,8 @@ export function captureDir(env: Env = process.env): string {
 }
 
 /** How many unreviewed lines this event needs. Only post-tool waits for the session to grow. */
-export function captureThreshold(event: CaptureEvent, env: Env = process.env): number {
-  if (event === 'session-end') return 1
-  const lines = Number(env.DOCKET_CAPTURE_LINES)
-  return Number.isInteger(lines) && lines > 0 ? lines : DEFAULT_CAPTURE_LINES
+export function captureThreshold(event: CaptureEvent): number {
+  return event === 'session-end' ? 1 : CAPTURE_LINES
 }
 
 /** Lines in a JSONL file. Each entry ends with a newline, so count those. */
@@ -246,7 +247,6 @@ const isDirectory = (path: string): boolean => {
 export interface CaptureOptions {
   event: CaptureEvent
   agent: CaptureAgent
-  docket?: string
 }
 
 export type CapturePlan = { review: false; reason: string; logFile?: string } | { review: true; job: CaptureJob }
@@ -277,7 +277,7 @@ export function planCapture(input: HookInput, options: CaptureOptions, env: Env 
   const reviewed = Math.min(reviewedLines(stateFile), lines)
   const fresh = lines - reviewed
 
-  if (fresh < captureThreshold(options.event, env)) return { review: false, reason: `${fresh} new lines`, logFile }
+  if (fresh < captureThreshold(options.event)) return { review: false, reason: `${fresh} new lines`, logFile }
   if (options.event !== 'session-end' && isRunning(readJson<{ pid?: unknown }>(pendingFile, {}).pid)) {
     return { review: false, reason: 'a review of this session is pending', logFile }
   }
@@ -292,7 +292,6 @@ export function planCapture(input: HookInput, options: CaptureOptions, env: Env 
     job: {
       agent: options.agent,
       event: options.event,
-      docket: options.docket || DEFAULT_CAPTURE_DOCKET,
       transcript,
       session: rawSession,
       cwd: isDirectory(sessionCwd) ? sessionCwd : homedir(),
@@ -370,7 +369,7 @@ export function capture(
     mkdirSync(captureDir(env), { recursive: true })
     const log = openSync(job.logFile, 'a')
     try {
-      writeSync(log, `\n--- ${new Date().toISOString()} ${job.event}: queued lines ${job.from + 1}-${job.to} of ${job.transcript} for ${job.agent} into docket ${job.docket}\n`)
+      writeSync(log, `\n--- ${new Date().toISOString()} ${job.event}: queued lines ${job.from + 1}-${job.to} of ${job.transcript} for ${job.agent} into docket ${CAPTURE_DOCKET}\n`)
       const pid = (context.startRunner ?? startDetachedRunner)(job, log, env)
       if (pid) writeFileSync(job.pendingFile, JSON.stringify({ pid }))
     } finally {
@@ -442,8 +441,8 @@ export async function runCaptureJob(
 ): Promise<RunOutcome> {
   const env = options.env ?? process.env
   const log = options.log ?? ((message: string) => process.stdout.write(stamp(message)))
-  const lockWaitMs = options.lockWaitMs ?? (Number(env.DOCKET_CAPTURE_LOCK_WAIT_MS) || 30 * 60 * 1000)
-  const lockPollMs = options.lockPollMs ?? (Number(env.DOCKET_CAPTURE_LOCK_POLL_MS) || 5000)
+  const lockWaitMs = options.lockWaitMs ?? LOCK_WAIT_MS
+  const lockPollMs = options.lockPollMs ?? LOCK_POLL_MS
 
   const deadline = Date.now() + lockWaitMs
   while (!tryLock(job.lockFile)) {
@@ -462,7 +461,7 @@ export async function runCaptureJob(
       return 'already-reviewed'
     }
 
-    const command = agentCommand(job.agent, capturePrompt(job, from), env)
+    const command = agentCommand(job.agent, capturePrompt(job, from))
     const agentEnv: Env = { ...env, [CAPTURE_RUNNING_ENV]: '1' }
     delete agentEnv[CAPTURE_JOB_ENV]
     log(`reviewing lines ${from + 1}-${job.to} with ${command.command}`)

@@ -21,7 +21,11 @@
     try {
       await call(fetch, 'personal.ensure', { body: {} })
       await invalidateAll()
-      making = 'idle'
+      if (data.target) making = 'idle'
+      else {
+        making = 'failed'
+        makingProblem = 'Your Docket was set up, but its Me docket could not be opened.'
+      }
     } catch (cause) {
       making = 'failed'
       makingProblem = cause instanceof ApiError ? cause.message : 'Your Docket could not be set up. Try again.'
