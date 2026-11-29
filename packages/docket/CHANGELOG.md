@@ -35,6 +35,26 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   write them down, and, in the coding tools, ask before adding the
   post-tool and session-end capture hooks, with each tool's specifics.
 
+### Automatic capture into Docket Cloud from coding agents
+
+- `docket capture --event <post-tool|session-end> --agent <claude-code|codex|grok-build|muse-code>`
+  runs from a coding agent's hooks, with the hook's JSON on stdin. It decides
+  whether the part of the session no review has seen is worth a review - 200
+  unreviewed transcript lines after a tool call (`DOCKET_CAPTURE_LINES`), or
+  whatever is left at session end - starts it in the background and returns at
+  once. The review runs the agent's own headless mode (`claude -p` on Haiku,
+  `codex exec`, `grok -p`, `muse -p`), which searches the docket `me`
+  (`--docket` names another) and saves people, preferences, commitments and
+  decisions, with evidence, through the Docket MCP server the user already
+  connected. The transcript never goes to Docket. A hook run always exits 0 and
+  prints nothing; state and logs live in `~/.cache/docket/capture/`.
+  `DOCKET_CAPTURE=off` turns it off.
+- The Claude Code plugin captures into Docket Cloud: its new PostToolUse and
+  SessionEnd hooks run `docket capture` when Docket is connected as a remote
+  MCP server named `docket` and the repository has no `.docket/` (where the
+  local review still runs). `DOCKET_CAPTURE=cloud` turns it on without the
+  server being detected.
+
 ### The multi-tenant server from `docket serve` and `docket open`
 
 - `docket serve --config docket-server.yaml` runs the multi-tenant Docket

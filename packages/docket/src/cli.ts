@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { Command, Option } from 'commander'
 import { adapterAdd, adaptersList, displayCommand, type AdapterAddPlan } from './commands/adapter.js'
 import { askCommand, formatAdapters, formatAnswer } from './commands/ask.js'
+import { CAPTURE_AGENTS, CAPTURE_EVENTS, DEFAULT_CAPTURE_DOCKET, capture, type CaptureAgent, type CaptureEvent } from './commands/capture.js'
 import { cloudLink } from './commands/cloud/link.js'
 import { cloudLogin, cloudLogout, cloudWhoami } from './commands/cloud/login.js'
 import { cloudPull } from './commands/cloud/pull.js'
@@ -1151,6 +1152,22 @@ program
     else console.log(formatWhy(result))
     if (!result.resource) process.exitCode = 1
     report(result.diagnostics)
+  })
+
+program
+  .command('capture')
+  .description(
+    'Save what a coding session showed about you into Docket Cloud. Run from an agent\'s hooks with the hook\'s JSON on stdin; ' +
+      'it starts a background review with the agent\'s headless mode and returns at once. DOCKET_CAPTURE=off turns it off.'
+  )
+  .addOption(new Option('--event <event>', 'the hook that ran').choices(CAPTURE_EVENTS).makeOptionMandatory())
+  .addOption(new Option('--agent <agent>', 'the coding agent the hook belongs to').choices(CAPTURE_AGENTS).makeOptionMandatory())
+  .option('--docket <slug>', 'the docket to save into', DEFAULT_CAPTURE_DOCKET)
+  .action((options: { event: CaptureEvent; agent: CaptureAgent; docket: string }) => {
+    // A hook run never fails and never prints; what happened is in the log
+    // under ~/.cache/docket/capture/.
+    capture(options)
+    process.exit(0)
   })
 
 const cloudCommand = program

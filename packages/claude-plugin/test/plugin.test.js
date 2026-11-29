@@ -8,13 +8,18 @@ const { checkoutKey } = require("../scripts/common.js");
 const PLUGIN = path.join(__dirname, "..");
 
 describe("plugin wiring", () => {
-  it("reviews after turns, before compaction and at session end, all through one script", () => {
+  it("reviews after turns, before compaction and at session end, and captures into Docket Cloud after tool calls and at session end", () => {
     const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, "hooks", "hooks.json"), "utf8"));
 
-    for (const event of ["Stop", "PreCompact", "SessionEnd"]) {
-      const commands = hooks[event].flatMap((entry) => entry.hooks.map((hook) => hook.command));
-      assert.deepEqual(commands, ['node "${CLAUDE_PLUGIN_ROOT}/scripts/review.js"'], event);
+    const commandsOf = (event) => hooks[event].flatMap((entry) => entry.hooks.map((hook) => hook.command));
+    for (const event of ["Stop", "PreCompact"]) {
+      assert.deepEqual(commandsOf(event), ['node "${CLAUDE_PLUGIN_ROOT}/scripts/review.js"'], event);
     }
+    assert.deepEqual(commandsOf("SessionEnd"), [
+      'node "${CLAUDE_PLUGIN_ROOT}/scripts/review.js"',
+      'node "${CLAUDE_PLUGIN_ROOT}/scripts/capture.js" session-end',
+    ]);
+    assert.deepEqual(commandsOf("PostToolUse"), ['node "${CLAUDE_PLUGIN_ROOT}/scripts/capture.js" post-tool']);
     for (const entries of Object.values(hooks)) {
       for (const hook of entries.flatMap((entry) => entry.hooks)) {
         const script = /scripts\/([\w-]+\.js)/.exec(hook.command)[1];
