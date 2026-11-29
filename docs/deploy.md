@@ -145,7 +145,8 @@ Point `NODE_EXTRA_CA_CERTS` on the worker at the mounted CA that signs
 the graph certificates. Use a CNI that enforces NetworkPolicies.
 The chart grants the worker a namespaced Role for the graph resources.
 The worker creates one credential, certificate, volume and StatefulSet
-per account. Select the account limit in the server file.
+per account, on its first projection, and scales an idle one to zero after
+a day. Select the account limit in the server file.
 
 ## Docker Compose
 
