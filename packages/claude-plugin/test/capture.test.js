@@ -8,7 +8,7 @@ const { sandbox, transcriptLines, until } = require("./helpers.js");
 const SCRIPT = "capture.js";
 const SESSION = "session-1";
 
-// A `docket` that records how it was called and what it got on stdin.
+// An `npx` (or `docket`) that records how it was called and what it got on stdin.
 const FAKE_DOCKET = `#!/usr/bin/env node
 const fs = require("node:fs");
 const stdin = fs.readFileSync(0, "utf8");
@@ -26,16 +26,14 @@ afterEach(() => {
   for (const box of sandboxes.splice(0)) fs.rmSync(box.dir, { recursive: true, force: true });
 });
 
-/** A repository with no `.docket/`, a transcript, and a fake `docket` in the repo. */
+/** A repository with no `.docket/`, a transcript, and a fake `npx` that records its stdin. */
 function setup({ lines = 3, local = false } = {}) {
   const box = sandbox();
   sandboxes.push(box);
   if (!local) fs.rmSync(path.join(box.repo, ".docket"), { recursive: true, force: true });
   const transcript = path.join(box.dir, `${SESSION}.jsonl`);
   fs.writeFileSync(transcript, transcriptLines(lines));
-  const bin = path.join(box.repo, "node_modules", ".bin");
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, "docket"), FAKE_DOCKET, { mode: 0o755 });
+  fs.writeFileSync(path.join(box.dir, "bin", "npx"), FAKE_DOCKET, { mode: 0o755 });
   const input = { session_id: SESSION, transcript_path: transcript, cwd: box.repo, hook_event_name: "SessionEnd" };
   const env = (extra = {}) => box.env({ CLAUDE_PROJECT_DIR: box.repo, DOCKET_CACHE_DIR: path.join(box.home, "cache"), ...extra });
   return { box, transcript, input, env };
@@ -65,7 +63,8 @@ describe("capture hook", () => {
     assert.equal(hook.stdout, "");
     assert.ok(hook.elapsedMs < 3000, `hook took ${hook.elapsedMs} ms`);
     const [call] = await until(() => docketCalls(box).length && docketCalls(box), "docket capture to be called");
-    assert.deepEqual(call.argv, ["capture", "--event", "session-end", "--agent", "claude-code"]);
+    assert.equal(call.name, "npx");
+    assert.deepEqual(call.argv, ["-y", `${CLI_PACKAGE}@${CLI_VERSION}`, "capture", "--event", "session-end", "--agent", "claude-code"]);
     assert.equal(call.cwd, box.repo);
     assert.deepEqual(JSON.parse(call.stdin), input);
   });
@@ -99,13 +98,15 @@ describe("capture hook", () => {
     assert.deepEqual(docketCalls(box), []);
   });
 
-  it("finds the CLI the way bin/docket does: npx and the pinned release when none is installed", async () => {
+  it("runs the pinned release even when the project or PATH has another docket, which may predate capture", async () => {
     const { box, input, env } = setup();
     connectUser(box);
-    fs.rmSync(path.join(box.repo, "node_modules"), { recursive: true });
-    assert.equal(runCapture("session-end", input, env(OPTED_IN)).status, 0);
+    box.installDocket();
+    const global = box.installGlobalDocket();
+    assert.equal(runCapture("session-end", input, env({ ...OPTED_IN, PATH: `${global}${path.delimiter}${env().PATH}` })).status, 0);
     const [call] = await until(() => docketCalls(box).length && docketCalls(box), "npx to be called");
-    assert.equal(call.name, "npx");
+    await new Promise((done) => setTimeout(done, 300));
+    assert.deepEqual(docketCalls(box).map((c) => c.name), ["npx"]);
     assert.deepEqual(call.argv, ["-y", `${CLI_PACKAGE}@${CLI_VERSION}`, "capture", "--event", "session-end", "--agent", "claude-code"]);
   });
 });

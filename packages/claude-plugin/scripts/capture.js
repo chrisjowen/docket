@@ -18,7 +18,7 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { resolveDocket } = require("./cli.js");
+const { NPX_COMMAND } = require("./cli.js");
 const { canonicalPath, isRunning, projectRoot, readJson } = require("./common.js");
 
 const EVENTS = ["post-tool", "session-end"];
@@ -129,9 +129,12 @@ function decide(event, input, env = process.env) {
   return { run: true, root };
 }
 
-/** Starts `docket capture` detached, with the hook's JSON on its stdin. */
+/**
+ * Starts `docket capture` detached, with the hook's JSON on its stdin. Always
+ * the pinned release: an installed `docket` may predate `capture`.
+ */
 function startCapture(event, raw, input, root, env = process.env) {
-  const [command, args] = resolveDocket(root, env);
+  const [command, args] = NPX_COMMAND;
   let log = "ignore";
   try {
     fs.mkdirSync(captureDir(env), { recursive: true });
