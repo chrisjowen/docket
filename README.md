@@ -629,7 +629,7 @@ exactly as before, and no other command makes a network call.
 
 ```bash
 docket cloud link acme/platform   # once per project; writes .docket.yaml, needs no network
-docket cloud login                # then sign in to that workspace: a code to enter in the browser, with GitHub
+docket cloud login                # then sign in to that workspace: a code to enter in the browser
 docket cloud push                 # sends the files whose hash differs from the cloud's copy
 docket search "who owns orders"   # the local adapters and the cloud workspace, side by side
 ```
@@ -711,9 +711,9 @@ with no database and offer Postgres and the other stores as opt-ins: see
 
 The same command runs the multi-tenant Docket server, the one Docket Cloud
 runs, from a `docket-server.yaml` with `version: 1` and `mode: multi-tenant`:
-accounts, members, sign-in with GitHub, Google, OpenID Connect or a password, OAuth
-for MCP clients, the web app and the worker, in one process over Postgres. `docket open --config` runs the same file
-as a local preview. Its source is [`platform/`](platform), and
+accounts, members, sign-in with GitHub, Google, OpenID Connect or a password,
+OAuth for MCP clients, the web app and the worker, in one process over
+Postgres. `docket open --config` runs the same file as a local preview. Its source is [`platform/`](platform), and
 [The multi-tenant server](docs/self-hosting.md#the-multi-tenant-server) covers
 its configuration. [The multi-tenant Compose and Helm profiles](docs/deploy.md#multi-tenant-installs)
 install it with its optional stores and an optional separate worker.
