@@ -45,9 +45,11 @@ describe.skipIf(!TEST_PG_URL)('the documents a docket may hold', () => {
     return org?.drop()
   })
 
-  it('is 1,000 documents for a free account', () => {
-    configureLimits({})
+  it('is 1,000 documents for a free account, and 10,000 unless the operator sets it', () => {
+    configureLimits({ DOCKET_DOCUMENTS_PER_DOCKET: '1000' })
     expect(LIMITS.documentsPerWorkspace).toBe(1000)
+    configureLimits({})
+    expect(LIMITS.documentsPerWorkspace).toBe(10_000)
   })
 
   it('refuses a new document past the limit, saying so plainly, and keeps every document a docket already past it holds', async () => {

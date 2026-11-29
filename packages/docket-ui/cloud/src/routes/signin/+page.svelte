@@ -116,14 +116,21 @@
     <div class="notice" data-testid="signup-open">
       <Sprout size={16} aria-hidden="true" />
       <div>
-        <strong>Free to start</strong>
-        <p>
-          Anyone can sign up and create an account. A free account holds {count(data.limits.dockets, 'docket')} of up to
-          {count(data.limits.documents_per_docket, 'document')} and {count(data.limits.seats, 'seat')}, with ${data.limits.ai_monthly_usd.toFixed(2)} of AI a month{data
-            .limits.ai_tier === 'free'
-            ? ' on the cheap model'
-            : ''}.
-        </p>
+        {#if data.limits.ai_tier === 'free'}
+          <strong>Free to start</strong>
+          <p>
+            Anyone can sign up and create an account. A free account holds {count(data.limits.dockets, 'docket')} of up to
+            {count(data.limits.documents_per_docket, 'document')} and {count(data.limits.seats, 'seat')}, with ${data.limits.ai_monthly_usd.toFixed(2)} of AI
+            a month on the cheap model.
+          </p>
+        {:else}
+          <strong>Open sign-up</strong>
+          <p>
+            Anyone can sign up and create an account. An account holds {count(data.limits.dockets, 'docket')} of up to
+            {count(data.limits.documents_per_docket, 'document')} and {count(data.limits.seats, 'seat')}, with ${data.limits.ai_monthly_usd.toFixed(2)} of AI
+            a month.
+          </p>
+        {/if}
       </div>
     </div>
   {:else}

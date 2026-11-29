@@ -4,7 +4,7 @@
  * shared platform key, capped by metering alone), every call metered, owners
  * warned at 80% and calls refused at 100%. Search never goes through here.
  */
-export { AI_ALLOWANCE, DEFAULT_AI_ALLOWANCE, aiTierOf, configureAiAllowance, heavyAiRefusal, usd } from './allowance.js'
+export { AI_ALLOWANCE, DEFAULT_AI_ALLOWANCE, aiTierOf, configureAiAllowance, heavyAiRefusal, maxCapFor, usd } from './allowance.js'
 export type { AiAllowance, AiTier, HeavyAiFeature } from './allowance.js'
 export {
   AiCapReached,

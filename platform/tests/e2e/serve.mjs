@@ -13,7 +13,8 @@
 //   E2E_ACCOUNTS_PER_PERSON, E2E_ACCOUNT_SEATS, E2E_ACCOUNT_DOCKETS, E2E_DOCUMENTS_PER_DOCKET, E2E_AI_TIER,
 //   E2E_AI_MONTHLY_USD, E2E_AI_MAX_MONTHLY_USD
 //                        the suite's accounts' limits: roomier ones by default (1000, 25, 5, 10000, full, 20, 100), so
-//                        its fixtures need no limit of their own; set each to an empty string for the free limits
+//                        its fixtures need no limit of their own. An empty string gives the server's default; the
+//                        free limits need each set: 1, 3, 1, 1000, free, 0.50, 0.50
 //   E2E_PLATFORM_ADMINS  who may use the operator console at /admin (default alice)
 //   E2E_HOST             the host in the app's ORIGIN (default 127.0.0.1); a preview shown through the
 //                        Wheelhouse proxy uses localhost, the Origin the proxy sends

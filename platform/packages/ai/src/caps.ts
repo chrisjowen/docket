@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Tx } from '@docket/platform-tenancy'
 
-import { AI_ALLOWANCE, usd } from './allowance.js'
+import { AI_ALLOWANCE, aiTierOf, maxCapFor, usd } from './allowance.js'
 import { monthOf, monthSpend, spaceMonthSpend } from './usage.js'
 /** Owners are warned once a month when spend reaches this share of the cap (§11). */
 export const WARN_AT = 0.8
@@ -91,13 +91,14 @@ export class CapError extends Error {
   override name = 'CapError'
 }
 
-/** Sets the org's cap (owners only, §4), within the platform's maximum (`AI_ALLOWANCE.maxMonthlyUsd`). */
+/** Sets the org's cap (owners only, §4), within the account's maximum (`maxCapFor` its tier). */
 export async function setCap(tx: Tx, orgId: string, monthlyUsd: number, by: string): Promise<void> {
-  const max = AI_ALLOWANCE.maxMonthlyUsd
+  const tier = await aiTierOf(tx, orgId)
+  const max = maxCapFor(tier)
   if (!Number.isFinite(monthlyUsd) || monthlyUsd < 0) throw new CapError(`A monthly AI cap is between $0 and ${usd(max)}.`)
   if (monthlyUsd > max) {
     throw new CapError(
-      AI_ALLOWANCE.tier === 'free'
+      tier === 'free'
         ? `The AI allowance for free accounts is ${usd(max)} a month, so the cap can be at most that.`
         : `A monthly AI cap is at most ${usd(max)} on this server.`,
     )

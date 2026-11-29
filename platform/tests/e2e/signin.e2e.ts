@@ -8,10 +8,10 @@ test.describe('sign-in', () => {
     await page.goto('/signin')
     await expect(page.getByTestId('signup-open')).toContainText('Anyone can sign up and create an account.')
     await signIn(page, `mallory${unique()}`)
-    // Signed in, in no account yet: they may make one, and see what a free account gets.
+    // Signed in, in no account yet: they may make one, and see what an account gets (the suite's server is on the full tier).
     await expect(page.getByTestId('start-signup')).toBeVisible()
     await page.getByRole('link', { name: 'Create your account' }).click()
-    await expect(page.getByTestId('free-limits')).toContainText('Free to start')
+    await expect(page.getByTestId('free-limits')).toContainText('What your account includes')
     await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
     // The retired waitlist is not served.
     expect((await page.request.get('/api/v1/auth/waitlist')).status()).toBe(404)

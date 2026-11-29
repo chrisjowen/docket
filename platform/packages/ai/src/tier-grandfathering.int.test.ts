@@ -57,9 +57,16 @@ describe.skipIf(!TEST_PG_URL)('accounts made before the free AI allowance', () =
     expect(heavyAiRefusal('enrichment', await platform((tx) => aiTierOf(tx, later)))).toMatch(/is off for free accounts/)
   })
 
-  it('keeps the tier when an owner changes the cap later', async () => {
-    await platform((tx) => setCap(tx, org.orgId, 0.25, org.userId))
-    expect(await platform((tx) => capOf(tx, org.orgId))).toBe(0.25)
+  it('lets its owner set the cap up to the old $100 as before, lower it to the free allowance and raise it back, keeping the tier', async () => {
+    await platform((tx) => setCap(tx, org.orgId, 25, org.userId))
+    expect(await platform((tx) => capOf(tx, org.orgId))).toBe(25)
+    await platform((tx) => setCap(tx, org.orgId, 0.5, org.userId))
+    expect(await platform((tx) => capOf(tx, org.orgId))).toBe(0.5)
+    await platform((tx) => setCap(tx, org.orgId, 100, org.userId))
+    expect(await platform((tx) => capOf(tx, org.orgId))).toBe(100)
+    await expect(platform((tx) => setCap(tx, org.orgId, 101, org.userId))).rejects.toThrow('A monthly AI cap is at most $100.00 on this server.')
     expect(await platform((tx) => aiTierOf(tx, org.orgId))).toBe('full')
+    // A new account is held to the free allowance.
+    await expect(platform((tx) => setCap(tx, later, 1, org.userId))).rejects.toThrow('The AI allowance for free accounts is $0.50 a month, so the cap can be at most that.')
   })
 })

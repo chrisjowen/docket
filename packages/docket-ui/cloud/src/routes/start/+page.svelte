@@ -126,7 +126,7 @@
       <li data-testid="free-limits">
         <Sprout size={18} aria-hidden="true" />
         <div>
-          <strong>Free to start</strong><span
+          <strong>{data.limits.aiTier === 'free' ? 'Free to start' : 'What your account includes'}</strong><span
             >{count(data.limits.dockets, 'docket')} of up to {count(data.limits.documentsPerDocket, 'document')}, and {count(data.limits.seats, 'seat')}: people,
             system accounts and open invites.</span
           >

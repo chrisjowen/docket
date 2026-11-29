@@ -73,6 +73,14 @@ export async function aiTierOf(tx: Tx, orgId: string): Promise<AiTier> {
 }
 
 /**
+ * The most an account's owner may set its cap to: the server's maximum, or,
+ * for an account kept on the full tier on a free server, the default's ($100).
+ */
+export function maxCapFor(tier: AiTier): number {
+  return tier === 'full' && AI_ALLOWANCE.tier === 'free' ? DEFAULT_AI_ALLOWANCE.maxMonthlyUsd : AI_ALLOWANCE.maxMonthlyUsd
+}
+
+/**
  * Why a background AI feature cannot be turned on for an account on `tier`,
  * or null when it can: on the free tier it is off, because it spends more AI
  * than the allowance covers. A docket that already has it on keeps it.
