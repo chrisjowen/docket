@@ -162,10 +162,19 @@ export interface PlatformConfig {
   auth: {
     /** GitHub sign-in (an OAuth App of the operator's own). */
     github: { clientId: string; clientSecret: SecretRef; oauthUrl: string | null; apiUrl: string | null } | null
+    /**
+     * Google sign-in: the OIDC provider `google` at accounts.google.com, needing only an OAuth client's id and
+     * secret. Called back at `/auth/oidc/google/callback`. `issuer` stands another in for Google's: a test's fake.
+     */
+    google: { clientId: string; clientSecret: SecretRef; issuer: string | null } | null
     /** OpenID Connect providers, by name: the name is in their callback (`/auth/oidc/<name>/callback`) and the logins they give (`jo.<name>`). */
     oidc: Record<string, OidcProvider>
-    /** Password sign-in for the people listed: the config is the list, so someone taken off it can no longer sign in this way. */
-    password: { users: PasswordUser[] } | null
+    /**
+     * Password sign-in: for the people listed (the config is the list, so someone taken off it can no longer sign
+     * in this way), and, with `selfService`, for anyone who signs up with an email and a password, confirmed by an
+     * emailed link, and resets it by another.
+     */
+    password: { users: PasswordUser[]; selfService: boolean } | null
     /** One-click sign-in as one login, without a provider: loopback and development only. */
     local: { login: string } | null
     /**
@@ -195,6 +204,8 @@ const OTHER_LOGIN = /^(?=.{3,64}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:[._][a-z0-9]
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const NAME = /^[a-z][a-zA-Z0-9_-]{0,39}$/
 const PROVIDER_NAME = /^[a-z][a-z0-9-]{0,19}$/
+/** The hosts an issuer may be served from over plain http, outside production: this machine. */
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -523,8 +534,8 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
   }
 
   // Sign-in.
-  const authRaw = raw.auth === undefined ? {} : isObject(raw.auth) ? raw.auth : fail('auth', 'is { github, oidc, password, local, access }.')
-  known(authRaw, 'auth', ['github', 'oidc', 'password', 'local', 'access'])
+  const authRaw = raw.auth === undefined ? {} : isObject(raw.auth) ? raw.auth : fail('auth', 'is { github, google, oidc, password, local, access }.')
+  known(authRaw, 'auth', ['github', 'google', 'oidc', 'password', 'local', 'access'])
   let github: PlatformConfig['auth']['github'] = null
   if (authRaw.github !== undefined && authRaw.github !== null) {
     const value = isObject(authRaw.github) ? authRaw.github : fail('auth.github', 'is { clientId, clientSecret }: the GitHub OAuth App people sign in with.')
@@ -536,6 +547,21 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
       apiUrl: value.apiUrl === undefined ? null : url(value.apiUrl, 'auth.github.apiUrl')
     }
   }
+  let google: PlatformConfig['auth']['google'] = null
+  if (authRaw.google !== undefined && authRaw.google !== null) {
+    const value = isObject(authRaw.google) ? authRaw.google : fail('auth.google', 'is { clientId, clientSecret }: the Google OAuth client people sign in with.')
+    known(value, 'auth.google', ['clientId', 'clientSecret', 'issuer'])
+    let issuer: string | null = null
+    if (value.issuer !== undefined) {
+      issuer = url(value.issuer, 'auth.google.issuer')
+      const host = new URL(issuer).hostname
+      if (!issuer.startsWith('https://') && (environment === 'production' || !LOCAL_HOSTS.has(host))) {
+        fail('auth.google.issuer', `is https://${environment === 'production' ? `, ${inProduction}` : ' (plain http:// only for a test issuer on this machine)'}.`)
+      }
+      issuer = (value.issuer as string).trim()
+    }
+    google = { clientId: string(value.clientId, 'auth.google.clientId'), clientSecret: secret(value.clientSecret, 'auth.google.clientSecret'), issuer }
+  }
   const oidc: PlatformConfig['auth']['oidc'] = {}
   if (authRaw.oidc !== undefined && authRaw.oidc !== null) {
     const value = isObject(authRaw.oidc) ? authRaw.oidc : fail('auth.oidc', 'is a map of named OpenID Connect providers: { <name>: { issuer, clientId, clientSecret } }.')
@@ -543,11 +569,11 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
       const key = `auth.oidc.${name}`
       if (!PROVIDER_NAME.test(name)) fail(key, 'is named in lowercase letters, digits and "-", up to 20: it is in the callback URL and in the logins it gives (jo.<name>).')
       if (name === 'github') fail(key, 'is not github: GitHub sign-in is auth.github.')
+      if (name === 'google' && google) fail(key, 'is not google beside auth.google: that is Google sign-in already.')
       const provider = isObject(entry) ? entry : fail(key, 'is { issuer, clientId, clientSecret, label, scopes }.')
       known(provider, key, ['issuer', 'clientId', 'clientSecret', 'label', 'scopes'])
       const issuer = url(provider.issuer, `${key}.issuer`)
-      const issuerHost = new URL(issuer).hostname
-      const localIssuer = issuerHost === '127.0.0.1' || issuerHost === 'localhost' || issuerHost === '[::1]'
+      const localIssuer = LOCAL_HOSTS.has(new URL(issuer).hostname)
       if (!issuer.startsWith('https://') && (environment === 'production' || !localIssuer)) {
         fail(`${key}.issuer`, `is https://${environment === 'production' ? `, ${inProduction}` : ' (plain http:// only for a provider on this machine)'}.`)
       }
@@ -564,11 +590,14 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
   }
   let password: PlatformConfig['auth']['password'] = null
   if (authRaw.password !== undefined && authRaw.password !== null) {
-    const value = isObject(authRaw.password) ? authRaw.password : fail('auth.password', 'is { users: [{ login, password, name, email }] }.')
-    known(value, 'auth.password', ['users'])
-    if (!Array.isArray(value.users) || !value.users.length) fail('auth.password.users', 'lists the people who sign in with a password: [{ login: jo.bloggs, password: { file: <path> } }].')
+    const value = isObject(authRaw.password) ? authRaw.password : fail('auth.password', 'is { users: [{ login, password, name, email }], selfService }.')
+    known(value, 'auth.password', ['users', 'selfService'])
+    const selfService = value.selfService === undefined ? false : typeof value.selfService === 'boolean' ? value.selfService : fail('auth.password.selfService', 'is true (anyone may sign up with an email and a password, confirmed by email) or false.')
+    if (selfService ? value.users !== undefined && !Array.isArray(value.users) : !Array.isArray(value.users) || !value.users.length) {
+      fail('auth.password.users', 'lists the people who sign in with a password: [{ login: jo.bloggs, password: { file: <path> } }]; or set selfService: true for email sign-up alone.')
+    }
     const seen = new Set<string>()
-    const users = (value.users as unknown[]).map((entry, index): PasswordUser => {
+    const users = ((value.users ?? []) as unknown[]).map((entry, index): PasswordUser => {
       const key = `auth.password.users[${index}]`
       const user = isObject(entry) ? entry : fail(key, 'is { login, password, name, email }.')
       known(user, key, ['login', 'password', 'name', 'email'])
@@ -580,7 +609,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
       if (email !== null && !EMAIL.test(email)) fail(`${key}.email`, 'is an email address.')
       return { login, name: optionalString(user.name, `${key}.name`), email, password: secret(user.password, `${key}.password`) }
     })
-    password = { users }
+    password = { users, selfService }
   }
   let local: PlatformConfig['auth']['local'] = null
   if (authRaw.local !== undefined && authRaw.local !== null) {
@@ -591,8 +620,8 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
     if (environment === 'production') fail('auth.local', `is refused ${inProduction}.`)
     local = { login: login as string }
   }
-  if (!github && !Object.keys(oidc).length && !password && !local) {
-    fail('auth', 'says how people sign in: github (an OAuth App of your own), oidc (any OpenID Connect provider), password (people you list), or local (one login, on this machine only).')
+  if (!github && !google && !Object.keys(oidc).length && !password && !local) {
+    fail('auth', 'says how people sign in: github (an OAuth App of your own), google (an OAuth client of your own), oidc (any OpenID Connect provider), password (people you list, or selfService: anyone, by email), or local (one login, on this machine only).')
   }
   const accessRaw = authRaw.access === undefined ? {} : isObject(authRaw.access) ? authRaw.access : fail('auth.access', 'is { signup, allow, admins }.')
   known(accessRaw, 'auth.access', ['signup', 'allow', 'admins'])
@@ -645,7 +674,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
     sources,
     stores,
     ai: { providers, primary, models },
-    auth: { github, oidc, password, local, access: { signup, allow, admins } },
+    auth: { github, google, oidc, password, local, access: { signup, allow, admins } },
     integrations: { githubApp },
     limits: { accounts: bundledGraph ? 1 : accountLimit },
     proxy: {

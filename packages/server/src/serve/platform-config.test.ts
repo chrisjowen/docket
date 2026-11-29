@@ -246,8 +246,46 @@ describe('the multi-tenant docket-server.yaml', () => {
     expect(config.auth.oidc).toEqual({
       okta: { issuer: 'https://login.example.com/oauth2/default', clientId: 'docket', clientSecret: { file: join(dir, 'okta-secret') }, label: 'Okta', scopes: ['profile', 'email'] }
     })
-    expect(config.auth.password).toEqual({ users: [{ login: 'ops.admin', name: 'Operations', email: 'ops@example.com', password: { file: join(dir, 'ops-password') } }] })
+    // A config written before email sign-up reads as it did: listed users only.
+    expect(config.auth.password).toEqual({ users: [{ login: 'ops.admin', name: 'Operations', email: 'ops@example.com', password: { file: join(dir, 'ops-password') } }], selfService: false })
+    expect(config.auth.google).toBeNull()
     expect(config.auth.access).toEqual({ signup: 'invite-only', allow: ['ada', '@example.com', 'jo@example.com', 'ops.admin'], admins: ['ops.admin', 'boss@example.com'] })
+  })
+
+  it('turns on every way in at once: GitHub, Google, OIDC providers, listed passwords and email sign-up', async () => {
+    for (const name of ['gh-secret', 'google-secret', 'okta-secret', 'ops-password']) await writeFile(join(dir, name), 'x')
+    const config = await load({
+      ...minimal(),
+      auth: {
+        github: { clientId: 'Iv1.example', clientSecret: { file: './gh-secret' } },
+        google: { clientId: '123.apps.googleusercontent.com', clientSecret: { file: './google-secret' } },
+        oidc: { okta: { issuer: 'https://login.example.com', clientId: 'docket', clientSecret: { env: 'OKTA_SECRET' } } },
+        password: { users: [{ login: 'ops.admin', password: { file: './ops-password' } }], selfService: true },
+      }
+    }, { env: { ...env, OKTA_SECRET: 'x' } })
+    expect(config.auth.github?.clientId).toBe('Iv1.example')
+    expect(config.auth.google).toEqual({ clientId: '123.apps.googleusercontent.com', clientSecret: { file: join(dir, 'google-secret') }, issuer: null })
+    expect(Object.keys(config.auth.oidc)).toEqual(['okta'])
+    expect(config.auth.password).toMatchObject({ users: [{ login: 'ops.admin' }], selfService: true })
+  })
+
+  it('takes Google alone, email sign-up alone, and a test issuer for Google on this machine outside production', async () => {
+    await writeFile(join(dir, 's'), 'x')
+    const google = (entry: Record<string, unknown> = {}) => ({ ...minimal(), auth: { google: { clientId: 'c', clientSecret: { file: './s' }, ...entry } } })
+    expect((await load(google())).auth.google?.issuer).toBeNull()
+    expect((await load(google({ issuer: 'http://127.0.0.1:4472' }))).auth.google?.issuer).toBe('http://127.0.0.1:4472')
+    expect((await load({ ...minimal(), auth: { password: { selfService: true } } })).auth.password).toEqual({ users: [], selfService: true })
+    await refuses(google({ clientSecret: 'plain' }), /auth\.google\.clientSecret is a secret/)
+    await refuses(google({ clientId: undefined }), /auth\.google\.clientId/)
+    await refuses(google({ hostedDomain: 'example.com' }), /auth\.google.*hostedDomain/)
+    await refuses(google({ issuer: 'http://idp.example.com' }), /auth\.google\.issuer is https:\/\/ \(plain http:\/\/ only for a test issuer on this machine\)/)
+    await refuses(
+      { ...google({ issuer: 'http://127.0.0.1:4472' }), environment: 'production', sources: { pg: { ...(minimal().sources as Record<string, Record<string, unknown>>).pg, tls: true } } },
+      /auth\.google\.issuer is https:\/\/, in production/,
+    )
+    await refuses({ ...minimal(), auth: { google: { clientId: 'c', clientSecret: { file: './s' } }, oidc: { google: { issuer: 'https://accounts.google.com', clientId: 'c', clientSecret: { file: './s' } } } } }, /auth\.oidc\.google is not google beside auth\.google/)
+    await refuses({ ...minimal(), auth: { password: { selfService: 'yes' } } }, /auth\.password\.selfService is true/)
+    await refuses({ ...minimal(), auth: { password: { selfService: false } } }, /auth\.password\.users lists the people/)
   })
 
   it('keeps an OIDC issuer exactly as written, trailing slash and all', async () => {

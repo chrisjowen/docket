@@ -94,7 +94,7 @@ export async function platformEnv(config, { env = process.env, origin, workerOnl
   if (!pg.tls) out.PGSSLMODE = 'disable'
   if (pg.tlsCa) out.PGSSLROOTCERT = pg.tlsCa
 
-  const { github, oidc, password, local, access } = config.auth
+  const { github, google, oidc, password, local, access } = config.auth
   if (github) {
     out.GITHUB_CLIENT_ID = github.clientId
     out.GITHUB_CLIENT_SECRET = await secret(github.clientSecret, env)
@@ -102,6 +102,11 @@ export async function platformEnv(config, { env = process.env, origin, workerOnl
     if (github.apiUrl) out.GITHUB_API_URL = github.apiUrl
   }
   // Each sign-in kind stays off unless the config turns it on, whatever the shell holds.
+  out.DOCKET_GOOGLE_CLIENT_ID = google?.clientId ?? ''
+  out.DOCKET_GOOGLE_CLIENT_SECRET = google && !('file' in google.clientSecret) ? await secret(google.clientSecret, env) : ''
+  out.DOCKET_GOOGLE_CLIENT_SECRET_FILE = google && 'file' in google.clientSecret ? google.clientSecret.file : ''
+  out.DOCKET_GOOGLE_ISSUER = google?.issuer ?? ''
+  out.DOCKET_PASSWORD_SELF_SERVICE = password?.selfService ? 'true' : 'false'
   out.DOCKET_OIDC_PROVIDERS = JSON.stringify(
     await Promise.all(
       Object.entries(oidc ?? {}).map(async ([name, provider]) => ({

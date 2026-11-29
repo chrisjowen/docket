@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { DatabaseZap, Github, KeyRound, Lock, LogIn, ScrollText, Sprout, Ticket } from '@lucide/svelte'
+  import { Github, KeyRound, LogIn, Sprout, Ticket } from '@lucide/svelte'
 
   import { redirectTo, text, useActions } from '$lib/actions'
   import { ApiError, call } from '$lib/api'
   import AuthFrame from '$platform/components/auth-frame.svelte'
   import { href } from '$platform/href'
+
+  import AuthPitch from './auth-pitch.svelte'
+  import GoogleMark from './google-mark.svelte'
 
   let { data, form } = $props()
 
@@ -15,7 +18,7 @@
     {
       password: async (form) => {
         const login = text(form, 'login')
-        await call(fetch, 'auth.password', { body: { login, password: text(form, 'password') } }).catch((cause: unknown) => {
+        await call(fetch, 'auth.password', { body: { login, password: text(form, 'password'), next: data.next } }).catch((cause: unknown) => {
           throw Object.assign(cause instanceof Error ? cause : new Error(String(cause)), { login })
         })
         return redirectTo(data.next)
@@ -32,7 +35,13 @@
   )
   const query = $derived(data.next === '/' ? '' : `?next=${encodeURIComponent(data.next)}`)
   // GitHub is the hosted service's sign-in; a server with other providers says which, and may not offer GitHub at all.
-  const others = $derived(data.oidc.length > 0 || data.password)
+  const others = $derived(data.oidc.length > 0 || data.password || data.emailSignup)
+  const google = $derived(data.oidc.find((provider) => provider.name === 'google') ?? null)
+  const otherOidc = $derived(data.oidc.filter((provider) => provider.name !== 'google'))
+  const passwordForm = $derived(data.password || data.emailSignup)
+  const buttons = $derived(data.githubReady || data.oidc.length > 0)
+  // What the form's first field takes: a listed person's login, a signed-up email, or either.
+  const loginLabel = $derived(data.password && data.emailSignup ? 'Email or login' : data.emailSignup ? 'Email' : 'Login')
   /** "1 docket", "1,000 documents". */
   const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`
 </script>
@@ -42,27 +51,7 @@
 </svelte:head>
 
 <AuthFrame>
-  {#snippet pitch()}
-    <h1 class="hero">Your team's memory graph, with the evidence behind every claim.</h1>
-    <p class="lede">
-      Hosted docket for teams: a versioned ontology, Neo4j and mem0 already set up, and MCP your agents connect to
-      with OAuth or scoped tokens.
-    </p>
-    <ul class="points">
-      <li>
-        <Lock size={16} aria-hidden="true" />
-        <div><strong>Encrypted everywhere</strong><span>TLS on every hop; volumes and backups encrypted; a data key per account.</span></div>
-      </li>
-      <li>
-        <DatabaseZap size={16} aria-hidden="true" />
-        <div><strong>Your own databases</strong><span>A Postgres schema, a Neo4j database and Qdrant collections per account.</span></div>
-      </li>
-      <li>
-        <ScrollText size={16} aria-hidden="true" />
-        <div><strong>Every call audited</strong><span>OAuth for interactive tools, scoped tokens for CI, instant revocation.</span></div>
-      </li>
-    </ul>
-  {/snippet}
+  {#snippet pitch()}<AuthPitch />{/snippet}
 
   <h2>Sign in</h2>
   {#if others}
@@ -73,13 +62,6 @@
   {#if data.error}
     <p class="alert" role="alert">{data.error}</p>
   {/if}
-  {#each data.oidc as provider (provider.name)}
-    <!-- A link, like GitHub's: a server route, so a full page load. -->
-    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-    <a class="button provider" href={`${href('/auth/oidc/[provider]', { provider: provider.name })}${query}`} data-sveltekit-reload>
-      <LogIn size={16} aria-hidden="true" /> Continue with {provider.label}
-    </a>
-  {/each}
   {#if data.githubReady}
     <!-- A link, not a form: CSP form-action would refuse the redirect on to GitHub. It is a server route, so a full page load. -->
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
@@ -89,19 +71,46 @@
   {:else if !others}
     <span class="button github" aria-disabled="true"><Github size={16} aria-hidden="true" /> GitHub sign-in is not set up yet</span>
   {/if}
-  {#if data.password}
-    <form method="POST" action="?/password" class="password" data-testid="password-signin">
+  {#if google}
+    <!-- A link, like GitHub's: a server route, so a full page load. -->
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+    <a class="button provider" href={`${href('/auth/oidc/[provider]', { provider: google.name })}${query}`} data-sveltekit-reload>
+      <GoogleMark size={16} /> Continue with {google.label}
+    </a>
+  {/if}
+  {#each otherOidc as provider (provider.name)}
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+    <a class="button provider" href={`${href('/auth/oidc/[provider]', { provider: provider.name })}${query}`} data-sveltekit-reload>
+      <LogIn size={16} aria-hidden="true" /> Continue with {provider.label}
+    </a>
+  {/each}
+  {#if passwordForm}
+    {#if buttons}<p class="or" aria-hidden="true"><span>or</span></p>{/if}
+    <form method="POST" action="?/password" class="fields" data-testid="password-signin">
       <label>
-        <span>Login</span>
-        <input name="login" autocomplete="username" required value={form && 'login' in form ? String(form.login) : ''} placeholder="jo.bloggs" />
+        <span>{loginLabel}</span>
+        <input
+          name="login"
+          type={data.password ? 'text' : 'email'}
+          autocomplete={data.password ? 'username' : 'email'}
+          required
+          value={form && 'login' in form ? String(form.login) : ''}
+          placeholder={data.password && !data.emailSignup ? 'jo.bloggs' : 'you@example.com'}
+        />
       </label>
       <label>
-        <span>Password</span>
+        <span class="label-row">
+          Password
+          {#if data.emailSignup}<a class="aside" href={`${href('/signin/forgot')}${query}`}>Forgot your password?</a>{/if}
+        </span>
         <input name="password" type="password" autocomplete="current-password" required />
       </label>
       {#if form && 'passwordProblem' in form}<p class="alert" role="alert">{form.passwordProblem}</p>{/if}
       <input type="hidden" name="next" value={data.next} />
       <button class="button primary" type="submit"><KeyRound size={16} aria-hidden="true" /> Sign in with password</button>
+      {#if data.emailSignup}
+        <p class="switch">New here? <a href={`${href('/signup')}${query}`} data-testid="signup-link">Create an account with your email</a></p>
+      {/if}
     </form>
   {/if}
   {#if data.demoLogin}
@@ -150,21 +159,33 @@
   .provider {
     width: 100%;
     justify-content: center;
-    margin-top: 1rem;
+    margin-top: 0.6rem;
     padding-block: 0.7rem;
   }
-  .password {
-    display: grid;
-    gap: 0.6rem;
-    margin-block: 1.25rem 1rem;
+  .github + .provider {
+    margin-top: -0.4rem;
   }
-  .password .button {
-    justify-content: center;
+  .or {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 1.25rem 0;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
   }
-  .password label {
-    display: grid;
-    gap: 0.25rem;
-    font-size: 0.875rem;
+  .or::before,
+  .or::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--border);
+  }
+  .label-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .aside {
+    font-size: 0.8125rem;
   }
   .demo {
     display: grid;

@@ -29,6 +29,7 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
       githubReady: methods.github,
       oidc: methods.oidc,
       password: methods.password,
+      emailSignup: methods.email_signup,
       demoLogin: methods.demo_login,
       signupOpen: methods.signup === 'open',
       limits: methods.limits,
