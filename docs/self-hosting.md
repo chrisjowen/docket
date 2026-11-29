@@ -1,5 +1,9 @@
 # Self-hosting Docket: `docket serve`
 
+> **Run it yourself.** This page is for running your own Docket server. To
+> use Docket without installing anything, start with Docket Cloud instead:
+> [Get started](../README.md#get-started-with-docket-cloud).
+
 `docket serve` runs a self-hosted, single-tenant Docket server. Several
 people and agents connect to it over MCP, from wherever they work: Claude Code
 on a laptop, an agent in CI, the MCP Inspector. They all read and write the
