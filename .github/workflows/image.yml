@@ -5,12 +5,14 @@ name: Image
 #
 # On a `v<version>` tag - the tag publish.yml publishes docket to npm from - it
 # checks the chart and the Compose files (deploy/test/check.mjs), then builds
-# linux/amd64 and linux/arm64 and pushes them to GHCR as <version>,
-# <major>.<minor> and latest. The tag must match packages/docket/package.json,
-# which the chart and Compose name too.
+# linux/amd64 and linux/arm64, each on a native runner (no QEMU), pushes them to
+# GHCR by digest and joins them as <version>, <major>.<minor> and latest. The
+# tag must match packages/docket/package.json, which the chart and Compose name
+# too.
 #
-# Pull requests and main build the image in ci.yml's fast lane; the Compose and
-# Helm-on-kind gates run in heavy.yml, which never blocks a release.
+# Pull requests and main build the image in ci.yml's fast lane when its inputs
+# change; the Compose and Helm-on-kind gates run in heavy.yml, which never
+# blocks a release.
 
 on:
   push:
@@ -35,15 +37,23 @@ jobs:
           version: v4.3.2
       - run: node deploy/test/check.mjs
 
-  publish:
+  # One platform per native runner, pushed by digest only; publish joins them under the release tags.
+  build:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [check]
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
-      id-token: write # provenance attestation
-      attestations: write
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches the package version
@@ -53,7 +63,49 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match package version $version"
             exit 1
           fi
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/image/Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha
+          provenance: true
+          sbom: true
+      - run: echo "${{ steps.push.outputs.digest }}" > "$RUNNER_TEMP/digest-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digest-${{ matrix.arch }}
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -69,17 +121,13 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
       - id: push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deploy/image/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          provenance: true
-          sbom: true
+        name: Join the platforms under the release tags
+        run: |
+          tags=$(jq -r '.tags | map("-t " + .) | join(" ")' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          sources=$(sed "s|^|$IMAGE@|" "$RUNNER_TEMP"/digests/digest-* | tr '\n' ' ')
+          # shellcheck disable=SC2086 # one -t per tag and one source per digest, split on purpose
+          docker buildx imagetools create $tags $sources
+          echo "digest=$(docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@v2
         with:
           subject-name: ${{ env.IMAGE }}

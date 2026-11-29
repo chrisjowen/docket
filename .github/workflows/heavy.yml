@@ -1,16 +1,14 @@
 name: Heavy
 
 # The slow suites, kept out of the pull-request loop (ci.yml is the fast lane
-# that gates pull requests and main). They run nightly, on manual dispatch and
-# after each push to main, and gate nothing: a failure here is a signal to fix
-# forward, not a block on merging or releasing.
+# that gates pull requests and main). They run nightly and on manual dispatch,
+# and gate nothing: a failure here is a signal to fix forward, not a block on
+# merging or releasing.
 
 on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
-  push:
-    branches: [main]
 
 concurrency:
   group: heavy-${{ github.ref }}
