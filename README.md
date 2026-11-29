@@ -43,9 +43,9 @@ speaks MCP.
 
 **1. Sign up.** Go to
 [docket.chrisjowen.net/quickstart](https://docket.chrisjowen.net/quickstart)
-and sign in with **GitHub** or **Google**. Signing up with an **email**
-address is not switched on yet: once it is, you enter your address, click
-the link Docket sends you, and then choose a password.
+and sign up with **GitHub**, **Google** or **email** (the sign-in page shows
+the options available). With email, you confirm your address by clicking the
+link Docket sends you, and then choose a password.
 
 **2. Your Me docket.** The first time you sign in, Docket makes your own
 personal space with a docket called **Me** in it, straight away. There is
@@ -80,9 +80,9 @@ GitHub login or email. Each invite is a link that works once, for 7 days.
 
 # Run it yourself
 
-Everything below is for running docket yourself instead of using Docket
-Cloud: the `docket` CLI and the Claude Code plugin keeping a case file in
-your own repository, and your own Docket server.
+The rest of this README covers the open-source `docket` CLI and the Claude
+Code plugin, which keep a case file in your own repository, and running your
+own Docket server.
 
 - [How to use it](#how-to-use-it) and [Install](#install): the `docket` CLI
   and plugin, with the files kept in your repository.
