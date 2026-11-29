@@ -530,7 +530,8 @@ off until the config names it.
   the password of the account that person makes. They then sign in with the
   email and password on the same form, and a forgotten password is reset by
   an emailed link, which also ends every session they had and revokes every
-  API token they own and every OAuth grant (connected app) they approved.
+  API token they own, every service account token they created (issue
+  those again afterwards) and every OAuth grant (connected app) they approved.
   Passwords are kept only as salted scrypt
   hashes and each link only as a SHA-256 hash; a link works once, a
   confirmation for 24 hours and a reset for one hour. The pages and the API

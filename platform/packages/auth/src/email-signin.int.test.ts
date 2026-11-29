@@ -163,11 +163,12 @@ describe.skipIf(!TEST_PG_URL)('self-service email sign-in', () => {
     await db.superuser.query("INSERT INTO platform.orgs (id, slug, name, status, created_by) VALUES ($1, $1, 'Reset', 'active', $2)", [org, userId])
     await db.superuser.query("INSERT INTO platform.users (id, kind, login, service_org_id, created_by) VALUES ($1, 'service', $1, $2, $3)", [`${org}-bot`, org, userId])
     await db.superuser.query('INSERT INTO platform.memberships (org_id, user_id) VALUES ($1, $2), ($1, $3), ($1, $4)', [org, userId, other, `${org}-bot`])
-    const issue = (ownerId: string) => router.withPlatform((tx) => issueApiToken(tx, { orgId: org, ownerId, createdBy: userId }))
+    const issue = (ownerId: string, createdBy = userId) => router.withPlatform((tx) => issueApiToken(tx, { orgId: org, ownerId, createdBy }))
     const own = await issue(userId)
-    const theirs = await issue(other)
-    // A system account's token they made belongs to the account, and stays.
+    const theirs = await issue(other, other)
+    // A system account's token they made could be the former password holder's, and goes too; one another person made stays.
     const system = await issue(`${org}-bot`)
+    const othersSystem = await issue(`${org}-bot`, other)
     /** A named connection, its grant with an access and a refresh token, and the authorization server's session for the user. */
     const grant = async (grantId: string, accountId: string) => {
       await db.superuser.query("INSERT INTO platform.oauth_connections (grant_id, org_id, user_id, client_id, name) VALUES ($1, $2, $3, 'client', 'Claude Code')", [
@@ -192,7 +193,8 @@ describe.skipIf(!TEST_PG_URL)('self-service email sign-in', () => {
     const live = async (id: string) => (await db.superuser.query('SELECT revoked_at FROM platform.api_tokens WHERE id = $1', [id])).rows[0].revoked_at === null
     expect(await live(own.id)).toBe(false)
     expect(await live(theirs.id)).toBe(true)
-    expect(await live(system.id)).toBe(true)
+    expect(await live(system.id)).toBe(false)
+    expect(await live(othersSystem.id)).toBe(true)
     const store = await db.superuser.query('SELECT model, account_id FROM platform.oauth_store WHERE account_id IN ($1, $2) ORDER BY model', [userId, other])
     expect(store.rows).toEqual(['AccessToken', 'Grant', 'RefreshToken', 'Session'].map((model) => ({ model, account_id: other })))
     const connections = await db.superuser.query('SELECT user_id FROM platform.oauth_connections WHERE user_id IN ($1, $2)', [userId, other])

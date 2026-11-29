@@ -104,14 +104,14 @@ export async function revokeWorkspaceCredentials(
 
 /**
  * Revokes every credential a user holds besides their sessions (§8.5), as
- * setting a new password does: each API token they own, in every account, and
- * each OAuth grant they approved, with its named connection and every access
- * and refresh token issued under it. System accounts' tokens they made stay:
- * those belong to the account, not to them.
+ * setting a new password does: each API token they own or made, in every
+ * account, system accounts' tokens they made included, and each OAuth grant
+ * they approved, with its named connection and every access and refresh token
+ * issued under it.
  */
 export async function revokeUserCredentials(tx: Tx, input: { userId: string; by: string; now?: Date }): Promise<{ tokens: number; grants: number }> {
   const tokens = await tx.query(
-    'UPDATE platform.api_tokens SET revoked_at = $3, revoked_by = $2 WHERE owner_id = $1 AND revoked_at IS NULL',
+    'UPDATE platform.api_tokens SET revoked_at = $3, revoked_by = $2 WHERE (owner_id = $1 OR created_by = $1) AND revoked_at IS NULL',
     [input.userId, input.by, input.now ?? new Date()],
   )
   const { rows } = await tx.query<{ grant_id: string }>(

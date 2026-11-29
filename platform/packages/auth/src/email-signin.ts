@@ -37,7 +37,8 @@ import { revokeUserCredentials } from './tokens/revocation.js'
  *   confirmation after a day, a password reset after an hour. A newer reset
  *   retires the older; following any link retires every other of its kind.
  * - Setting a new password ends every session the user has, and revokes every
- *   API token they own and every OAuth grant they approved.
+ *   API token they own or made (a system account's included) and every OAuth
+ *   grant they approved.
  *
  * Nothing here says whether an email has an account: the caller answers
  * every sign-up and reset request alike, and these functions return what to
@@ -215,8 +216,8 @@ export async function requestPasswordReset(tx: Tx, input: { email: string; next?
 
 /**
  * Follows a reset link: the new password replaces the old, every session the
- * user had ends, and every API token they own and OAuth grant they approved
- * is revoked, so nothing a former holder of the password made outlives it.
+ * user had ends, and every API token they own or made (a system account's
+ * included) and OAuth grant they approved is revoked, so nothing a former holder of the password made outlives it.
  * Null for a link that is unknown, used or expired.
  */
 export async function resetPassword(tx: Tx, input: { token: string; password: string; now?: Date }): Promise<(EmailEntry & { next: string | null }) | null> {

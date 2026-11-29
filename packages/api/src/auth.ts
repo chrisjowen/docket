@@ -123,7 +123,7 @@ export const AUTH_OPERATIONS = [
     path: '/api/v1/auth/email/reset',
     tag: 'Signing in',
     summary:
-      'Follows a password-reset link: sets the new password, ends every session the account had, revokes every API token it owns and OAuth grant it approved, and signs in (setting the session cookie) where the server lets that email in. A link works once, for an hour.',
+      'Follows a password-reset link: sets the new password, ends every session the account had, revokes every API token it owns or created (service accounts' tokens included, which must be issued again) and OAuth grant it approved, and signs in (setting the session cookie) where the server lets that email in. A link works once, for an hour.',
     auth: [],
     errors: ['invalid_request', 'csrf', 'forbidden', 'not_found', 'rate_limited', 'server_error'],
     body: z.object({ token: emailToken, password: newPassword }),

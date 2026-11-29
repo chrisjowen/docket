@@ -64,7 +64,7 @@ export function resetEmail(input: { origin: string; to: string; token: string })
       '',
       link(input.origin, '/signin/reset', input.token),
       '',
-      'The link works once, for the next 1 hour. Setting a new password signs you out everywhere else, and revokes your API tokens and the apps you connected to Docket.',
+      'The link works once, for the next 1 hour. Setting a new password signs you out everywhere else, and revokes your API tokens, the service account tokens you created (issue those again afterwards) and the apps you connected to Docket.',
       '',
       'If you did not ask, ignore this email: your password stays as it is.',
     ].join('\n'),
