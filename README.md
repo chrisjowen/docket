@@ -1487,8 +1487,8 @@ publisher on npmjs.com.
 The same `v<version>` tag also has
 [`.github/workflows/image.yml`](.github/workflows/image.yml) build and push
 `docket serve`'s image to GHCR (`ghcr.io/chrisjowen/docket`), tagged
-`<version>`, `<major>.<minor>` and `latest`, once its own checks and gates
-pass. No separate step is needed, and it is never pushed by hand.
+`<version>`, `<major>.<minor>` and `latest`, once its chart and Compose check
+passes. No separate step is needed, and it is never pushed by hand.
 
 ## Contributing and licence
 
