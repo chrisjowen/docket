@@ -31,6 +31,8 @@ auth:
     clientId: replace-me
     clientSecret: { env: DOCKET_GITHUB_CLIENT_SECRET }
   access:
+    # A private install: only the people listed sign in (invite-only, the default; open lets any GitHub account sign up).
+    signup: invite-only
     allow: [example-user]
 limits:
   accounts: 1

@@ -2,7 +2,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 import type { Tx } from './db.js'
-import { INVITE_TTL_MS, LIMITS, PROVISIONING_TIMEOUT_MS } from './limits.js'
+import { INVITE_TTL_MS, LIMITS, LIMIT_MESSAGES, PROVISIONING_TIMEOUT_MS } from './limits.js'
 import { ACCOUNT, BUILTIN_ROLES, CAPABILITIES, grantCaps, isCapability, mayGrant, placeFromRow, placeIdOf, type Access, type Capability, type Place } from './roles.js'
 
 /**
@@ -263,6 +263,17 @@ export async function countLiveOrgs(tx: Tx): Promise<number> {
   return Number(rows[0]?.count ?? 0)
 }
 
+/** The live accounts a person owns: what `DOCKET_ACCOUNTS_PER_PERSON` counts. */
+export async function countOwnedOrgs(tx: Tx, userId: string): Promise<number> {
+  const { rows } = await tx.query<{ count: string }>(
+    `SELECT count(*) FROM platform.memberships m JOIN platform.orgs o ON o.id = m.org_id
+      WHERE m.user_id = $1 AND m.owner AND o.status <> 'deleted'
+        AND NOT (o.status = 'provisioning' AND o.created_at < now() - make_interval(secs => $2))`,
+    [userId, PROVISIONING_TIMEOUT_MS / 1000],
+  )
+  return Number(rows[0]?.count ?? 0)
+}
+
 /** Removes orgs stuck in provisioning past the timeout, freeing their slugs and beta slots. Returns their ids. */
 export async function reapStaleOrgs(tx: Tx): Promise<string[]> {
   const { rows } = await tx.query<{ id: string }>(
@@ -275,17 +286,22 @@ export async function reapStaleOrgs(tx: Tx): Promise<string[]> {
 /**
  * Records a new org, its owner's membership, and nothing else: the org's
  * stores come from the provisioner, which marks the org active.
- * Serialised so the beta's org limit holds under concurrent sign-ups.
+ * Serialised so the platform's account limit holds under concurrent sign-ups.
  */
 export async function insertOrg(
   tx: Tx,
-  input: { id: string; slug: string; name: string; ownerId: string; maxOrgs?: number },
+  input: { id: string; slug: string; name: string; ownerId: string; maxOrgs?: number; maxOwned?: number },
 ): Promise<Org> {
   await tx.query("SELECT pg_advisory_xact_lock(hashtext('docket-cloud:org-create'))")
   await reapStaleOrgs(tx)
   const maxOrgs = input.maxOrgs ?? LIMITS.orgs
   if ((await countLiveOrgs(tx)) >= maxOrgs) {
-    throw new TenancyError('limit', `The beta is full: it holds ${maxOrgs} accounts.`)
+    throw new TenancyError('limit', `Docket isn't taking new accounts right now: it is at its limit of ${maxOrgs.toLocaleString('en-US')} accounts. Please try again later.`)
+  }
+  // The accounts one person may own (none counted for a platform admin, who is given no limit): past it, nothing
+  // they already own is touched; only a new one is refused.
+  if (input.maxOwned !== undefined && (await countOwnedOrgs(tx, input.ownerId)) >= input.maxOwned) {
+    throw new TenancyError('limit', LIMIT_MESSAGES.owned(input.maxOwned))
   }
   const taken = await tx.query('SELECT 1 FROM platform.orgs WHERE slug = $1', [input.slug])
   if (taken.rowCount) throw new TenancyError('conflict', 'That name is taken.')
@@ -375,10 +391,14 @@ export async function listMembers(tx: Tx, orgId: string): Promise<Member[]> {
   }))
 }
 
+/** "3 seats", "1 seat". */
+const seats = (limit: number) => `${limit.toLocaleString('en-US')} ${limit === 1 ? 'seat' : 'seats'}`
+
 /**
  * Locks the org row and checks a new seat fits under the members limit: the
- * account's own, which the operator sets, or the beta's. The org admin API's
- * service accounts take no seat.
+ * account's own, which the operator sets, or the platform's. The org admin
+ * API's service accounts take no seat. An account already past its limit
+ * keeps everyone it has; it only cannot add more.
  */
 async function reserveSeat(tx: Tx, orgId: string): Promise<void> {
   const locked = await tx.query<{ max_members: number | null }>('SELECT max_members FROM platform.orgs WHERE id = $1 FOR UPDATE', [orgId])
@@ -390,7 +410,7 @@ async function reserveSeat(tx: Tx, orgId: string): Promise<void> {
     [orgId],
   )
   if (Number(rows[0]?.count ?? 0) >= limit) {
-    throw new TenancyError('limit', `This account holds at most ${limit} members and invites.`)
+    throw new TenancyError('limit', `This account is at its limit of ${seats(limit)}, counting people, system accounts and open invites. Remove someone or revoke an invite to make room.`)
   }
 }
 

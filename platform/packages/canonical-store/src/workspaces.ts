@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { LIMITS, SLUG, newTenantId, type Tx } from '@docket/platform-tenancy'
+import { LIMITS, LIMIT_MESSAGES, SLUG, newTenantId, type Tx } from '@docket/platform-tenancy'
 
 import { purgeWorkspaceFromChats } from './chats.js'
 import type { StoreContext } from './documents.js'
@@ -77,7 +77,7 @@ export async function countMemberWorkspaces(tx: Tx): Promise<number> {
  * Records a workspace, in `spaceId` or else General. Its first ontology version is published by the ontology service, in the same transaction.
  * `maxWorkspaces` replaces the beta's limit for the org admin API, which holds the org to its own (docs/org-api.md),
  * counting every workspace; otherwise members' workspaces are held to `docketLimit`, the account's own limit that the
- * platform operator sets, or else the beta's (`countMemberWorkspaces`).
+ * platform operator sets, or else the platform's (`countMemberWorkspaces`). An account already past it keeps its dockets.
  */
 export async function insertWorkspace(
   tx: Tx,
@@ -97,7 +97,7 @@ export async function insertWorkspace(
   if (count >= limit) {
     throw new WorkspaceError(
       'limit',
-      input.maxWorkspaces === undefined ? `This account holds at most ${limit} dockets.` : `This organisation holds at most ${input.maxWorkspaces} databases.`,
+      input.maxWorkspaces === undefined ? LIMIT_MESSAGES.dockets(limit) : `This organisation holds at most ${input.maxWorkspaces} databases.`,
     )
   }
   const taken = await tx.query('SELECT 1 FROM workspaces WHERE slug = $1', [input.slug])

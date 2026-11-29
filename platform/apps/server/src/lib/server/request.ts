@@ -25,7 +25,7 @@ export interface SignedIn {
   name: string | null
   avatarUrl: string | null
   emails: string[]
-  /** On the beta or sign-in allowlist: may create orgs. */
+  /** On the beta or sign-in allowlist: what an invite-only server lets create accounts (`mayCreateAccounts`). */
   allowlisted: boolean
 }
 
@@ -82,6 +82,16 @@ export function requireUser(event: RequestEvent): SignedIn {
     redirect(303, `/signin?next=${encodeURIComponent(next)}`)
   }
   return user
+}
+
+/**
+ * Whether the user may create accounts: everyone while sign-up is open
+ * (`DOCKET_SIGNUP=open`); on an invite-only server, the default, only the
+ * people on its allowlists.
+ */
+export function mayCreateAccounts(user: Pick<SignedIn, 'allowlisted'> | null): boolean {
+  if (user === null) return false
+  return getRuntime().signupOpen || user.allowlisted
 }
 
 /** Whether the user runs the platform (`DOCKET_PLATFORM_ADMINS`: their login or a verified email), which no org role grants. */

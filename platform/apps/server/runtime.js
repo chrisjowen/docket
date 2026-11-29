@@ -125,6 +125,8 @@ export async function platformEnv(config, { env = process.env, origin, workerOnl
     ),
   )
   if (local) out.DOCKET_DEMO_LOGIN = local.login
+  // Sign-up is invite-only unless the config opens it; then only the allowlists say who else may sign in and create accounts.
+  out.DOCKET_SIGNUP = access.signup ?? 'invite-only'
   // GitHub logins go to the beta allowlist as before; emails, @domains and other providers' logins to the sign-in allowlist.
   const githubLogin = (entry) => /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(entry)
   out.DOCKET_BETA_ALLOWLIST = access.allow.filter(githubLogin).join(',')

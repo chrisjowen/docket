@@ -63,7 +63,7 @@ export { CREDENTIALS, type Credential }
  * Every `/api/v1` answer carries it (`X-Docket-Api-Version`), as does the OpenAPI document; a client built for
  * another major, or a newer minor, says so rather than call what is not there.
  */
-export const API_VERSION = '1.4'
+export const API_VERSION = '1.5'
 
 /** Whether a client built for API `wanted` can use a server answering `served`: the same major, and no newer minor. */
 export function compatible(wanted: string, served: string): boolean {
@@ -76,7 +76,7 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** What a call needs, as data and as words. */
 export interface Needs {
-  /** A capability, held on `on`; or nothing (anyone, no credential), being signed in, a member, an owner, or on the beta list. */
+  /** A capability, held on `on`; or nothing (anyone, no credential), being signed in, a member, an owner, or allowed to create accounts (anyone while sign-up is open). */
   capability: Capability | 'anyone' | 'signed-in' | 'member' | 'owner' | 'allowlisted' | 'operator'
   /** Where it must be held: the account, the place the call names, a space, a docket, or a place a system account reaches. */
   on?: 'account' | 'place' | 'space' | 'docket' | 'system-account' | 'anywhere'
@@ -262,7 +262,7 @@ export const OPERATIONS = [
     method: 'PATCH',
     path: '/api/v1/operator/accounts/{acct}',
     tag: 'Operator',
-    summary: 'Suspends or resumes an account, and sets its own limits on seats and dockets (null: the beta’s). A suspended account is not served; nothing in it is lost.',
+    summary: 'Suspends or resumes an account, and sets its own limits on seats and dockets (null: the platform’s). A suspended account is not served; nothing in it is lost.',
     auth: SESSION,
     params: acct,
     body: z.object({
@@ -276,52 +276,6 @@ export const OPERATIONS = [
     status: 200,
   }),
 
-  op({
-    id: 'operator.waitlist.list',
-    method: 'GET',
-    path: '/api/v1/operator/waitlist',
-    tag: 'Operator',
-    summary: 'The beta waitlist: who asked to join, from which team, and whether they were let in.',
-    auth: SESSION,
-    query: z.object({ status: z.enum(['waiting', 'invited', 'all']).optional().describe('Default: waiting') }),
-    needs: { capability: 'operator', text: 'A platform operator (DOCKET_PLATFORM_ADMINS), in their own browser session' },
-    response: z.object({
-      filter: z.enum(['waiting', 'invited', 'all']),
-      /** How many are waiting, whatever the filter. */
-      waiting: z.number().int(),
-      platform: z.object({ live: z.number().int(), max: z.number().int() }),
-      entries: z.array(
-        z.object({
-          id: z.string(),
-          via: z.string(),
-          email: z.string().nullable(),
-          team_name: z.string().nullable(),
-          team_size: z.string().nullable(),
-          github_login: z.string().nullable(),
-          github_verified: z.boolean(),
-          note: z.string().nullable(),
-          status: z.string(),
-          allowlisted: z.boolean(),
-          created_at: z.iso.datetime({ offset: true }),
-          invited_at: z.iso.datetime({ offset: true }).nullable(),
-          invited_by: z.string().nullable(),
-        }),
-      ),
-    }),
-    status: 200,
-  }),
-  op({
-    id: 'operator.waitlist.invite',
-    method: 'POST',
-    path: '/api/v1/operator/waitlist/{id}/invite',
-    tag: 'Operator',
-    summary: "Lets a waitlist entry into the beta through the beta's own invite: its verified GitHub account joins the allowlist.",
-    auth: SESSION,
-    params: z.object({ id: z.string().min(1).max(100) }),
-    needs: { capability: 'operator', text: 'A platform operator (DOCKET_PLATFORM_ADMINS), in their own browser session' },
-    response: z.object({ who: z.string(), github_login: z.string().nullable() }),
-    status: 200,
-  }),
   // --- Accounts ----------------------------------------------------------------
   op({
     id: 'accounts.list',
@@ -341,7 +295,7 @@ export const OPERATIONS = [
     summary: 'Creates an account, with you as its owner, and sets up its stores.',
     auth: SESSION,
     body: z.object({ name, slug: SLUG }),
-    needs: { capability: 'allowlisted', text: 'Signed in, on the beta list' },
+    needs: { capability: 'allowlisted', text: 'Signed in: anyone while sign-up is open, else on the server\'s list' },
     response: Account,
     status: 201,
   }),

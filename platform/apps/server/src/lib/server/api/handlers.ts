@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { capOf, placeAiSettings, saveAiSettings, setCap, type PlaceAiSettings, type Provider } from '@docket/platform-ai'
+import { aiTierOf, capOf, heavyAiRefusal, placeAiSettings, saveAiSettings, setCap, type PlaceAiSettings, type Provider } from '@docket/platform-ai'
 import { audit, listAudit } from '@docket/platform-audit'
 import {
   issueApiToken,
@@ -34,6 +34,7 @@ import { createWorkspace, isTemplateId, orgTemplateId, type OntologyStart } from
 import {
   ACCOUNT,
   CAPABILITIES,
+  LIMITS,
   because,
   createInvite,
   createServiceAccount,
@@ -47,8 +48,6 @@ import {
   listSystemAccounts,
   mayCreateSpace,
   mayGrant,
-  inviteFromWaitlist,
-  listWaitlist,
   membershipsOf,
   newTenantId,
   openInvitesOf,
@@ -81,7 +80,7 @@ import { accountRoles } from '../members'
 import { changeAccount, operatorAccountView, operatorOverview } from '../operator'
 import { becauseLabel, placeAccess } from '../place-access'
 import { askOwnGraph, giveUpOwnGraph, setSpaceKey, spaceKeys } from '../place-settings'
-import { isPlatformAdmin, type SignedIn } from '../request'
+import { isPlatformAdmin, mayCreateAccounts, type SignedIn } from '../request'
 import { accountShell, commandSearch, docketFacts } from '../shell'
 import { mayChangeAccount, mayManageSystemAccounts } from '../system-accounts'
 import { actorNames, docketLimitOf, inOrg } from '../workspace'
@@ -272,7 +271,7 @@ export const HANDLERS: Record<string, Handler> = {
               account: credentialOrg,
             }
           : null,
-        allowlisted: caller.session?.allowlisted ?? false,
+        allowlisted: mayCreateAccounts(caller.session ?? null),
         platform_admin: caller.session ? isPlatformAdmin(caller.session) : false,
         accounts,
       },
@@ -379,50 +378,6 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   // --- The platform operator -------------------------------------------------------
-  'operator.waitlist.list': async (call) => {
-    mustOperate(call)
-    const filter = (call.query.status as 'waiting' | 'invited' | 'all' | undefined) ?? 'waiting'
-    const [entries, waiting, live] = await platform(async (tx) =>
-      Promise.all([listWaitlist(tx, filter === 'all' ? {} : { status: filter }), listWaitlist(tx, { status: 'waiting' }).then((rows) => rows.length), countLiveOrgs(tx)]),
-    )
-    call.audit.target = ['operator:waitlist']
-    return {
-      body: {
-        filter,
-        waiting,
-        platform: { live, max: runtime().maxOrgs },
-        entries: entries.map((entry) => ({
-          id: entry.id,
-          via: entry.via,
-          email: entry.email,
-          team_name: entry.teamName,
-          team_size: entry.teamSize,
-          github_login: entry.githubLogin,
-          github_verified: entry.githubVerified,
-          note: entry.note,
-          status: entry.status,
-          allowlisted: entry.allowlisted,
-          created_at: entry.createdAt.toISOString(),
-          invited_at: entry.invitedAt?.toISOString() ?? null,
-          invited_by: entry.invitedByLogin,
-        })),
-      },
-    }
-  },
-
-  // Lets a waitlist entry in through the beta's own invite: its verified GitHub account joins the allowlist.
-  'operator.waitlist.invite': async (call) => {
-    const operator = mustOperate(call)
-    const invited = await platform(async (tx) => {
-      const entry = await inviteFromWaitlist(tx, { id: call.params.id ?? '', invitedBy: operator.id })
-      call.audit.target = [`waitlist:${entry.id}`, `github:${entry.githubLogin}`]
-      await audit(tx, auditFields({ ...call, action: 'waitlist.invite' }, 'ok'))
-      call.audit.written = true
-      return entry
-    })
-    return { body: { who: invited.teamName ?? invited.email ?? `@${invited.githubLogin}`, github_login: invited.githubLogin } }
-  },
-
   'operator.accounts.list': async (call) => {
     mustOperate(call)
     const { accounts, defaults, platform: box } = await operatorOverview()
@@ -453,7 +408,11 @@ export const HANDLERS: Record<string, Handler> = {
 
   'accounts.create': async (call) => {
     const session = call.caller.session
-    if (!session?.allowlisted) refuse('Only accounts on the beta list can create an account.')
+    if (!session) refuse('Only your own browser session can do this, never a token.')
+    // While sign-up is open anyone signed in may; an invite-only server (the default) lets only the people on its list.
+    if (!runtime().signupOpen && !session.allowlisted) {
+      refuse('This server is invite-only: only people on its list can create an account. Ask someone for an invite to theirs instead.')
+    }
     const name = String(call.body.name).trim()
     const slug = String(call.body.slug)
     const problem = slugProblem(slug)
@@ -462,7 +421,9 @@ export const HANDLERS: Record<string, Handler> = {
     const id = newTenantId()
     call.audit.target = [`org:${id}`, `slug:${slug}`]
     await router.withPlatform(async (tx) => {
-      await insertOrg(tx, { id, slug, name, ownerId: session.id, maxOrgs })
+      // One person owns at most LIMITS.accountsPerPerson accounts, when there is a limit; the platform's admins are given none.
+      const maxOwned = isPlatformAdmin(session) ? null : LIMITS.accountsPerPerson
+      await insertOrg(tx, { id, slug, name, ownerId: session.id, maxOrgs, ...(maxOwned === null ? {} : { maxOwned }) })
       await audit(tx, auditFields({ ...call, action: 'org.create' }, 'ok'))
     })
     try {
@@ -1011,6 +972,17 @@ export const HANDLERS: Record<string, Handler> = {
     // As in the app: enrichment spends the account's AI and may publish onto the ontology.
     if (enrichment && !acct.capsAt(ACCOUNT).has('settings')) refuse(`Changing ${workspace.name}'s enrichment needs Change settings on the account.`)
     if (cognee?.enabled === true && !runtime().cognee) throw new ApiFailure('invalid_request', 'cognee does not run on this server, so it cannot be turned on.')
+    // On the account's free tier the background AI stays off: turning it on is refused, and a docket that already has it keeps it.
+    const tier = await runtime().router.withPlatform((tx) => aiTierOf(tx, acct.org.id))
+    const refusals = { enrichment: enrichment?.enabled === true ? heavyAiRefusal('enrichment', tier) : null, cognee: cognee?.enabled === true ? heavyAiRefusal('cognee', tier) : null }
+    if (refusals.enrichment || refusals.cognee) {
+      const on = await runtime().router.withTenant(acct.org.id, async (tx) => ({
+        enrichment: (await enrichmentSettings(tx, workspace.id)).enabled,
+        cognee: (await cogneeSettings(tx, workspace.id)).enabled,
+      }))
+      if (refusals.enrichment && !on.enrichment) throw new ApiFailure('forbidden', refusals.enrichment)
+      if (refusals.cognee && !on.cognee) throw new ApiFailure('forbidden', refusals.cognee)
+    }
     const by = `user:${call.caller.user.id}`
     let published: { number: number; added: string[] } | null = null
     await inPlatformThenTenant(

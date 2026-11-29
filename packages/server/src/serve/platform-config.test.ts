@@ -98,7 +98,7 @@ describe('the multi-tenant docket-server.yaml', () => {
     expect(config.stores.search).toMatchObject({ provisioning: 'bundled', url: 'http://qdrant:6333' })
     expect(config.stores.embedder).toMatchObject({ provider: 'ollama', dimensions: 768 })
     expect(config.ai.primary).toEqual({ kind: 'openrouter', apiKey: { env: 'PG_URL' }, provisioningKey: null })
-    expect(config.auth.access).toEqual({ allow: ['alice', 'bob'], admins: ['alice'] })
+    expect(config.auth.access).toEqual({ signup: 'invite-only', allow: ['alice', 'bob'], admins: ['alice'] })
     expect(config.integrations.githubApp).toMatchObject({ id: '42', slug: 'docket-example', privateKey: { file: join(dir, 'app.pem') } })
   })
 
@@ -240,14 +240,14 @@ describe('the multi-tenant docket-server.yaml', () => {
       auth: {
         oidc: { okta: { issuer: 'https://login.example.com/oauth2/default', clientId: 'docket', clientSecret: { file: './okta-secret' }, label: 'Okta' } },
         password: { users: [{ login: 'Ops.Admin', password: { file: './ops-password' }, name: 'Operations', email: 'Ops@Example.com' }] },
-        access: { allow: ['ada', '@Example.com', 'jo@example.com', 'ops.admin'], admins: ['ops.admin', 'boss@example.com'] }
+        access: { signup: 'invite-only', allow: ['ada', '@Example.com', 'jo@example.com', 'ops.admin'], admins: ['ops.admin', 'boss@example.com'] }
       }
     })
     expect(config.auth.oidc).toEqual({
       okta: { issuer: 'https://login.example.com/oauth2/default', clientId: 'docket', clientSecret: { file: join(dir, 'okta-secret') }, label: 'Okta', scopes: ['profile', 'email'] }
     })
     expect(config.auth.password).toEqual({ users: [{ login: 'ops.admin', name: 'Operations', email: 'ops@example.com', password: { file: join(dir, 'ops-password') } }] })
-    expect(config.auth.access).toEqual({ allow: ['ada', '@example.com', 'jo@example.com', 'ops.admin'], admins: ['ops.admin', 'boss@example.com'] })
+    expect(config.auth.access).toEqual({ signup: 'invite-only', allow: ['ada', '@example.com', 'jo@example.com', 'ops.admin'], admins: ['ops.admin', 'boss@example.com'] })
   })
 
   it('keeps an OIDC issuer exactly as written, trailing slash and all', async () => {
@@ -274,6 +274,7 @@ describe('the multi-tenant docket-server.yaml', () => {
 
     await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { admins: ['@example.com'] } } }, /admins\[0\] is a person/)
     await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { allow: ['not a login'] } } }, /allow\[0\] is one of GitHub logins/)
+    await refuses({ ...minimal(), auth: { local: { login: 'alice' }, access: { signup: 'closed' } } }, /auth\.access\.signup is open \(anyone may sign up\) or invite-only/)
     await refuses({ ...minimal(), auth: {} }, /auth says how people sign in: github .*, oidc .*, password/)
   })
 })

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { MAX_MONTHLY_CAP_USD, PROVIDER_INFO, placeAiSettings, placesWithSettings, resolveAiSettings } from '@docket/platform-ai'
+import { PROVIDER_INFO, aiTierOf, maxCapFor, placeAiSettings, placesWithSettings, resolveAiSettings } from '@docket/platform-ai'
 import { listSpaces, listWorkspaces } from '@docket/platform-canonical-store'
 
 import { modelSlots } from './place-settings'
@@ -27,7 +27,7 @@ export async function accountSettingsView(access: OrgAccess) {
         'SELECT space_id, provider, hint FROM platform.provider_keys WHERE org_id = $1',
         [orgId],
       )
-      return { resolved, own, places, keys: keys.rows }
+      return { resolved, own, places, keys: keys.rows, maxCapUsd: maxCapFor(await aiTierOf(tx, orgId)) }
     }),
     router.withTenant(orgId, listSpaces),
     router.withTenant(orgId, listWorkspaces),
@@ -60,7 +60,7 @@ export async function accountSettingsView(access: OrgAccess) {
     ai: { capUsd: status.capUsd, spentUsd: status.spentUsd, month: status.month, warnedAt: status.warnedAt?.toISOString() ?? null },
     models: modelSlots(view.resolved, view.own),
     overrides,
-    maxCapUsd: MAX_MONTHLY_CAP_USD,
+    maxCapUsd: view.maxCapUsd,
     owner: access.owner,
   }
 }

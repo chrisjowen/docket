@@ -87,7 +87,7 @@ describe.skipIf(!TEST_PG_URL)('the operator console', () => {
     expect(DEFAULT_ACCOUNT_LIMITS).toEqual({ maxMembers: LIMITS.membersPerOrg, maxDockets: LIMITS.workspacesPerOrg })
 
     expect(await router.withPlatform((tx) => setAccountLimits(tx, { orgId: acme.id, maxMembers: 2, maxDockets: 12 }))).toEqual({ maxMembers: 2, maxDockets: 12 })
-    // A limit left out stays; null puts the beta's back.
+    // A limit left out stays; null puts the platform's back.
     expect(await router.withPlatform((tx) => setAccountLimits(tx, { orgId: acme.id, maxDockets: null }))).toEqual({ maxMembers: 2, maxDockets: null })
     expect(await router.withPlatform((tx) => accountLimits(tx, acme.id))).toEqual({ maxMembers: 2, maxDockets: LIMITS.workspacesPerOrg })
     await expect(router.withPlatform((tx) => setAccountLimits(tx, { orgId: acme.id, maxMembers: 0 }))).rejects.toMatchObject({ code: 'invalid' })
@@ -97,7 +97,10 @@ describe.skipIf(!TEST_PG_URL)('the operator console', () => {
     const invite = async (who: string) =>
       router.withPlatform(async (tx) => createInvite(tx, { orgId: acme.id, who, roleId: 'reader', place: ACCOUNT, actorId: owner.id, actor: await accessFor(acme.id, owner) }))
     await invite('first-seat')
-    await expect(invite('second-seat')).rejects.toMatchObject({ code: 'limit', message: 'This account holds at most 2 members and invites.' })
+    await expect(invite('second-seat')).rejects.toMatchObject({
+      code: 'limit',
+      message: 'This account is at its limit of 2 seats, counting people, system accounts and open invites. Remove someone or revoke an invite to make room.',
+    })
     await router.withPlatform((tx) => setAccountLimits(tx, { orgId: acme.id, maxMembers: null }))
     await invite('second-seat')
   })

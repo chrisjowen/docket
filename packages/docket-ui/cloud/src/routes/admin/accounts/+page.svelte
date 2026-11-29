@@ -5,11 +5,10 @@
   import { fail, text, useActions } from '$lib/actions'
   import { call } from '$lib/api'
   import Csrf from '$platform/components/csrf.svelte'
-  import OperatorTabs from '$platform/components/operator-tabs.svelte'
 
   let { data, form } = $props()
 
-  /** A limit from the form: blank is the beta's (null); anything else must be a whole number. */
+  /** A limit from the form: blank is the platform's (null); anything else must be a whole number. */
   const limitFrom = (form: FormData, field: string) => {
     const raw = text(form, field).trim()
     return raw ? Number(raw) : null
@@ -33,7 +32,7 @@
         const slug = text(form, 'account')
         const limits = { max_members: limitFrom(form, 'max_members'), max_dockets: limitFrom(form, 'max_dockets') }
         if (Object.values(limits).some((limit) => limit !== null && !Number.isInteger(limit))) {
-          return fail(400, { problem: 'A limit is a whole number, or blank for the beta’s.', account: slug })
+          return fail(400, { problem: 'A limit is a whole number, or blank for the platform’s.', account: slug })
         }
         await call(fetch, 'operator.accounts.update', { params: { acct: slug }, body: limits })
         return { flash: `Set ${nameOf(slug)}'s limits.`, account: slug }
@@ -55,7 +54,6 @@
     Every account on this server, newest first. The platform holds {data.platform.live} of {data.platform.max} accounts. You see who owns each one and how
     many people, system accounts and open invites it has, never anything of its content.
   </p>
-  <OperatorTabs active="accounts" />
 
   {#if form && 'problem' in form}<p class="alert" role="alert">{form.problem}</p>{/if}
   {#if form && 'flash' in form}<p class="flash" role="status">{form.flash}</p>{/if}
@@ -77,8 +75,8 @@
               {account.people}
               <div class="muted">{account.systemAccounts} system · {account.openInvites} invited</div>
             </td>
-            <td data-label="Seats" class="small">{account.limits.maxMembers ?? `${data.defaults.maxMembers} (beta)`}</td>
-            <td data-label="Dockets" class="small">{account.limits.maxDockets ?? `${data.defaults.maxDockets} (beta)`}</td>
+            <td data-label="Seats" class="small">{account.limits.maxMembers ?? `${data.defaults.maxMembers} (default)`}</td>
+            <td data-label="Dockets" class="small">{account.limits.maxDockets ?? `${data.defaults.maxDockets} (default)`}</td>
             <td data-label="Status" class="small">
               <span class="badge" class:warn={account.status === 'suspended'}>{STATUS[account.status]}</span>
               {#if account.suspended}
@@ -103,7 +101,7 @@
                       <input name="max_dockets" type="number" min="1" max="1000" inputmode="numeric" value={account.limits.maxDockets ?? ''} placeholder={String(data.defaults.maxDockets)} />
                     </label>
                     <button class="button small" type="submit">Set limits</button>
-                    <p class="muted fine">Blank: the beta's. Lowering a limit keeps what the account has and refuses anything new.</p>
+                    <p class="muted fine">Blank: the platform's default. Lowering a limit keeps what the account has and refuses anything new.</p>
                   </form>
                   {#if account.status === 'active'}
                     <form method="POST" action="?/suspend" class="suspend">

@@ -170,7 +170,7 @@ ${workerSources}auth:
   password:
     users:
       - { login: ops.admin, password: { file: ./ops-password }, email: ops@example.com }
-  access: { allow: ['@example.com'] }
+  access: { signup: invite-only, allow: ['@example.com'] }
 `,
     )
   }, 60_000)

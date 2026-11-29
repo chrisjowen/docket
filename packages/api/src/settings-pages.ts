@@ -82,6 +82,8 @@ export const DocketSettingsOverview = z.object({
   cognee: z.object({
     /** Whether a cognee service runs on this server. */
     available: z.boolean(),
+    /** Why it cannot be turned on here although it runs (off for free accounts), or null. */
+    unavailable: z.string().nullable(),
     enabled: z.boolean(),
     floor: z.number(),
     monthlyLimitUsd: z.number(),
@@ -89,6 +91,8 @@ export const DocketSettingsOverview = z.object({
     capUsd: z.number(),
   }),
   enrichment: z.object({
+    /** Why it cannot be turned on here (off for free accounts), or null. A docket that has it on keeps it. */
+    unavailable: z.string().nullable(),
     enabled: z.boolean(),
     schedule: z.enum(['nightly', 'weekly']),
     monthlyLimitUsd: z.number(),

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { decryptText, encrypt } from '@docket/platform-keys'
-import { LIMITS, type Tx } from '@docket/platform-tenancy'
+import { LIMITS, LIMIT_MESSAGES, type Tx } from '@docket/platform-tenancy'
 
 import { hashContent, parseMemoryFile, type Diagnostic } from './docket.js'
 import type { OrgKeyring } from './keyring.js'
@@ -177,7 +177,7 @@ export async function putDocument(
       [input.workspaceId],
     )
     if (Number(count[0]?.count ?? 0) >= LIMITS.documentsPerWorkspace) {
-      throw new DocumentError('limit', `A workspace holds at most ${LIMITS.documentsPerWorkspace} documents in the beta.`)
+      throw new DocumentError('limit', LIMIT_MESSAGES.documents(LIMITS.documentsPerWorkspace))
     }
     const id = randomUUID()
     const sealed = await seal(ctx, input.workspaceId, id, 1, input.raw)

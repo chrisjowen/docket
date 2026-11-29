@@ -6,7 +6,19 @@ import { platformKeyService } from '@docket/platform-keys'
 import { createWorkspace } from '@docket/platform-ontology-service'
 import { memoryBucketStore, rateLimiter } from '@docket/platform-limits'
 import { postgresProvisioner } from '@docket/platform-provisioner'
-import { allowlist, listGrants, listMembers, openInvitesOf, spacePlace, tenantRouter, upsertGitHubUser, type TenantRouter } from '@docket/platform-tenancy'
+import { aiCaps, capOf, configureAiAllowance, setCap } from '@docket/platform-ai'
+import {
+  LIMITS,
+  allowlist,
+  configureLimits,
+  listGrants,
+  listMembers,
+  openInvitesOf,
+  spacePlace,
+  tenantRouter,
+  upsertGitHubUser,
+  type TenantRouter,
+} from '@docket/platform-tenancy'
 import { TEST_PG_URL, createTestDatabase, type TestDatabase } from '@docket/platform-tenancy/testing'
 import type { RequestEvent } from '@sveltejs/kit'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -16,6 +28,16 @@ import { rateLimiter as addressLimiter } from '../rate-limit'
 import type { Runtime } from '../runtime'
 
 let runtime: Runtime
+
+/** The free limits, as Docket Cloud sets them. */
+const FREE = {
+  DOCKET_SIGNUP: 'open',
+  DOCKET_ACCOUNT_SEATS: '3',
+  DOCKET_ACCOUNT_DOCKETS: '1',
+  DOCKET_DOCUMENTS_PER_DOCKET: '1000',
+  DOCKET_AI_MONTHLY_USD: '0.50',
+  DOCKET_AI_TIER: 'free',
+}
 vi.mock('../runtime', () => ({ getRuntime: () => runtime }))
 const { handleApiV1 } = await import('./v1')
 
@@ -67,6 +89,9 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
       provisioner: postgresProvisioner({ admin: db.admin, keys, appRole: db.appRole }),
       origin: 'https://docket.example',
       maxOrgs: 100,
+      // Invite-only, as a closed server is; the open sign-up tests below open it.
+      signupOpen: false,
+      platformAdmins: new Set<string>(),
       mailer,
       secureCookies: true,
       limiter: rateLimiter({ store: memoryBucketStore() }),
@@ -79,13 +104,13 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
   })
   afterAll(() => db?.drop())
 
-  it('steps 1 and 2: signs in first, then makes the account, its owner the one who made it; only from the beta list', async () => {
+  it('steps 1 and 2: signs in first, then makes the account, its owner the one who made it; on an invite-only server only from its list', async () => {
     expect((await api(null, 'GET', '/api/v1/signup')).status).toBe(401)
     const page = (await api('owner', 'GET', '/api/v1/signup')).body
     expect(page).toMatchObject({ allowlisted: true, full: false, invites: [], ai_cap_usd: expect.any(Number) })
 
     const refused = await api('stranger', 'POST', '/api/v1/accounts', { name: 'Nope', slug: `nope-${slug}` })
-    expect(refused).toMatchObject({ status: 403, body: { error_description: expect.stringContaining('beta list') } })
+    expect(refused).toMatchObject({ status: 403, body: { error_description: expect.stringContaining('This server is invite-only') } })
 
     expect((await api('owner', 'POST', '/api/v1/accounts', { name: 'Acme Wizard', slug })).status).toBe(201)
     const orgId = (await db.admin.query('SELECT id FROM platform.orgs WHERE slug = $1', [slug])).rows[0].id as string
@@ -208,5 +233,151 @@ describe.skipIf(!TEST_PG_URL)('signing up', () => {
     // A member who is not an admin of the whole account does not set it up.
     expect((await api('stranger', 'GET', setup())).status).toBe(403)
     expect((await api('stranger', 'POST', setup('/invites'), { rows: [{ to: 'someone', role: 'reader', place: 'account' }] })).status).toBe(403)
+  })
+
+  describe('open sign-up, with the free limits', () => {
+    // The server as Docket Cloud runs it: sign-up open, and every account held to the free limits.
+    beforeAll(() => {
+      configureLimits(FREE)
+      configureAiAllowance(FREE)
+      runtime.signupOpen = true
+      runtime.maxOrgs = LIMITS.orgs
+      runtime.cognee = true
+      // A docket's Settings tab reads the account's cap.
+      runtime.caps = aiCaps({ platform: (fn) => router.withPlatform(fn), notifyOwners: async () => undefined })
+    })
+    const free = `free-${slug.slice(5)}`
+    const acct = (path = '') => `/api/v1/accounts/${free}${path}`
+
+    it('lets anyone signed in create an account, with no list, and says what a free account gets', async () => {
+      await person('newcomer')
+      const page = (await api('newcomer', 'GET', '/api/v1/signup')).body
+      expect(page).toMatchObject({
+        allowlisted: true,
+        full: false,
+        limit: 200,
+        owns_max: false,
+        limits: { accounts_per_person: 1, seats: 3, dockets: 1, documents_per_docket: 1000, ai_tier: 'free' },
+        ai_cap_usd: 0.5,
+      })
+      expect(await api('newcomer', 'POST', '/api/v1/accounts', { name: 'Free Co', slug: free })).toMatchObject({ status: 201 })
+      const orgId = (await db.admin.query('SELECT id FROM platform.orgs WHERE slug = $1', [free])).rows[0].id as string
+      expect((await router.withPlatform((tx) => listMembers(tx, orgId))).map((member) => [member.login, member.owner])).toEqual([[users.newcomer!.login, true]])
+    })
+
+    it('holds a free account to one docket and three seats, saying which limit was hit and what makes room', async () => {
+      expect(await api('newcomer', 'POST', acct('/dockets'), { space: 'general', name: 'First', template: 'blank' })).toMatchObject({ status: 201 })
+      expect(await api('newcomer', 'POST', acct('/dockets'), { space: 'general', name: 'Second', template: 'blank' })).toMatchObject({
+        status: 403,
+        body: { error_description: 'This account is at its limit of 1 docket. Delete one to make room for another.' },
+      })
+      // The owner takes one seat of three: two invites fit, a third does not.
+      for (const to of ['one@example.com', 'two@example.com']) {
+        expect((await api('newcomer', 'POST', acct('/invites'), { to, place: 'account', role: 'reader' })).status, to).toBe(201)
+      }
+      expect(await api('newcomer', 'POST', acct('/invites'), { to: 'three@example.com', place: 'account', role: 'reader' })).toMatchObject({
+        status: 403,
+        body: {
+          error_description: 'This account is at its limit of 3 seats, counting people, system accounts and open invites. Remove someone or revoke an invite to make room.',
+        },
+      })
+    })
+
+    it('gives a free account $0.50 of AI a month on the cheap model, with enrichment and cognee off', async () => {
+      expect(await api('newcomer', 'PATCH', acct('/settings'), { monthly_cap_usd: 5 })).toMatchObject({
+        status: 400,
+        body: { error_description: 'The AI allowance for free accounts is $0.50 a month, so the cap can be at most that.' },
+      })
+      expect((await api('newcomer', 'PATCH', acct('/settings'), { monthly_cap_usd: 0.25 })).status).toBe(200)
+      // Every use runs on the cheap model; another is not on the list.
+      const settings = (await api('newcomer', 'GET', acct('/settings'))).body
+      expect(JSON.stringify(settings)).toContain('anthropic/claude-haiku-5.5')
+      expect(JSON.stringify(settings)).not.toContain('claude-sonnet')
+      expect(await api('newcomer', 'PATCH', acct('/settings'), { models: { synthesis: 'anthropic/claude-sonnet-5.5' } })).toMatchObject({ status: 400 })
+      expect(await api('newcomer', 'PATCH', acct('/dockets/first/settings'), { enrichment: { enabled: true } })).toMatchObject({
+        status: 403,
+        body: {
+          error_description:
+            'Enrichment (and the consolidation that follows it) is off for free accounts: it runs AI in the background, more than the free allowance of $0.50 a month covers.',
+        },
+      })
+      expect(await api('newcomer', 'PATCH', acct('/dockets/first/settings'), { cognee: { enabled: true } })).toMatchObject({
+        status: 403,
+        body: { error_description: expect.stringMatching(/^cognee is off for free accounts/) },
+      })
+      // The docket's Settings tab says so before anyone tries.
+      expect((await api('newcomer', 'GET', acct('/dockets/first/settings/overview'))).body).toMatchObject({
+        enrichment: { enabled: false, unavailable: expect.stringMatching(/^Enrichment \(and the consolidation that follows it\) is off for free accounts/) },
+        cognee: { enabled: false, unavailable: expect.stringMatching(/^cognee is off for free accounts/) },
+      })
+    })
+
+    it('keeps everything an account already past a limit has, and refuses only something new', async () => {
+      // Acme Wizard, made before: two dockets, its owner and Pat, Sam and the stranger, and a $20 cap of its own.
+      const orgId = (await db.admin.query('SELECT id FROM platform.orgs WHERE slug = $1', [slug])).rows[0].id as string
+      configureAiAllowance({ DOCKET_AI_MONTHLY_USD: '20', DOCKET_AI_MAX_MONTHLY_USD: '100' })
+      await router.withPlatform((tx) => setCap(tx, orgId, 20, users.owner!.id))
+      configureAiAllowance(FREE)
+      const before = await router.withPlatform((tx) => listMembers(tx, orgId))
+      expect(before.length).toBeGreaterThan(3)
+      expect((await router.withTenant(orgId, listWorkspaces)).length).toBe(2)
+
+      // Everything it has stays, and works.
+      expect((await api('owner', 'GET', `/api/v1/accounts/${slug}/dockets/payments`)).status).toBe(200)
+      expect((await router.withPlatform((tx) => listMembers(tx, orgId))).length).toBe(before.length)
+      expect(await router.withPlatform((tx) => capOf(tx, orgId))).toBe(20)
+      // Nothing new past a limit.
+      expect(await api('owner', 'POST', `/api/v1/accounts/${slug}/dockets`, { space: 'general', name: 'Third', template: 'blank' })).toMatchObject({
+        status: 403,
+        body: { error_description: 'This account is at its limit of 1 docket. Delete one to make room for another.' },
+      })
+      expect(await api('owner', 'POST', `/api/v1/accounts/${slug}/invites`, { to: 'late@example.com', place: 'account', role: 'reader' })).toMatchObject({
+        status: 403,
+        body: { error_description: expect.stringMatching(/^This account is at its limit of 3 seats/) },
+      })
+      expect((await router.withTenant(orgId, listWorkspaces)).length).toBe(2)
+    })
+
+    it('lets each person own one account: a second is refused, in plain words, and signing up says so first', async () => {
+      expect((await api('newcomer', 'GET', '/api/v1/signup')).body).toMatchObject({ owns_max: true, limits: { accounts_per_person: 1 } })
+      expect(await api('newcomer', 'POST', '/api/v1/accounts', { name: 'Second Co', slug: `second-${slug.slice(5)}` })).toMatchObject({
+        status: 403,
+        body: { error_description: 'Each person may own 1 account here, and you already own one. Delete one first, or ask someone to invite you to theirs instead.' },
+      })
+      expect((await db.admin.query('SELECT 1 FROM platform.orgs WHERE slug = $1', [`second-${slug.slice(5)}`])).rowCount).toBe(0)
+    })
+
+    it('leaves someone who already owns more untouched, and gives the platform admins no such limit', async () => {
+      // Sam owns two accounts, made while more were allowed.
+      configureLimits({ ...FREE, DOCKET_ACCOUNTS_PER_PERSON: '5' })
+      for (const made of ['sam-one', 'sam-two']) expect((await api('sam', 'POST', '/api/v1/accounts', { name: made, slug: `${made}-${slug.slice(5)}` })).status).toBe(201)
+      configureLimits(FREE)
+      for (const made of ['sam-one', 'sam-two']) expect((await api('sam', 'GET', `/api/v1/accounts/${made}-${slug.slice(5)}`)).status, made).toBe(200)
+      expect((await api('sam', 'POST', '/api/v1/accounts', { name: 'Sam three', slug: `sam-three-${slug.slice(5)}` })).status).toBe(403)
+      // A platform admin makes as many as they need.
+      runtime.platformAdmins = new Set([users.newcomer!.login])
+      try {
+        expect((await api('newcomer', 'GET', '/api/v1/signup')).body).toMatchObject({ owns_max: false, limits: { accounts_per_person: null } })
+        expect((await api('newcomer', 'POST', '/api/v1/accounts', { name: 'Admin Co', slug: `admin-${slug.slice(5)}` })).status).toBe(201)
+      } finally {
+        runtime.platformAdmins = new Set()
+      }
+    })
+
+    it('holds the platform to 200 accounts, and says so plainly once it is full', async () => {
+      const { rows } = await db.admin.query<{ count: string }>("SELECT count(*) FROM platform.orgs WHERE status <> 'deleted'")
+      const filler = Array.from({ length: 200 - Number(rows[0]!.count) }, (_, index) => `filler-${index}-${slug.slice(5)}`)
+      await db.admin.query(
+        `INSERT INTO platform.orgs (id, slug, name, created_by, status)
+         SELECT 'f' || md5(s), s, s, $2, 'active' FROM unnest($1::text[]) s`,
+        [filler, users.owner!.id],
+      )
+      expect((await api('newcomer', 'GET', '/api/v1/signup')).body).toMatchObject({ full: true, limit: 200 })
+      expect(await api('newcomer', 'POST', '/api/v1/accounts', { name: 'One too many', slug: `late-${slug.slice(5)}` })).toMatchObject({
+        status: 403,
+        body: { error_description: "Docket isn't taking new accounts right now: it is at its limit of 200 accounts. Please try again later." },
+      })
+      await db.admin.query('DELETE FROM platform.orgs WHERE slug = ANY($1::text[])', [filler])
+    })
   })
 })

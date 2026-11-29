@@ -8,6 +8,8 @@
   interface Props {
     cognee: {
       available: boolean
+      /** Why it cannot be turned on here although it runs (off for free accounts), or null. */
+      unavailable: string | null
       enabled: boolean
       floor: number
       monthlyLimitUsd: number
@@ -40,9 +42,11 @@
 
   {#if !cognee.available}
     <p class="muted fine" data-testid="cognee-unavailable">cognee does not run on this server{cognee.enabled ? '; it stays off here until it does' : ''}.</p>
+  {:else if cognee.unavailable}
+    <p class="notice-off" data-testid="cognee-unavailable">{cognee.unavailable}</p>
   {/if}
 
-  {#if canManage}
+  {#if canManage && !(cognee.available && cognee.unavailable)}
     <form method="POST" action="?/cognee" class="stack">
       <Csrf token={csrf} />
       <label class="toggle">
@@ -76,6 +80,14 @@
 </section>
 
 <style>
+  .notice-off {
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--gilt);
+    border-radius: var(--radius);
+    font-size: 0.875rem;
+  }
   .section {
     max-width: 40rem;
     padding: 1.25rem;

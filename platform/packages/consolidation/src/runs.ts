@@ -31,11 +31,13 @@ export const CONSOLIDATION_LIMITS = {
   sameSubjectSimilarity: 0.8,
   /** The most pairs one run asks the AI to judge for a contradiction; the next run carries on. */
   contradictionChecksPerRun: 20,
-  /** New summary documents stop here, leaving the rest of the workspace's document limit to people and repos. */
-  summaryDocumentsUntil: Math.floor(LIMITS.documentsPerWorkspace * 0.9),
+  /** New summary documents stop here, leaving the rest of the workspace's document limit (as configured) to people and repos. */
+  get summaryDocumentsUntil() {
+    return Math.floor(LIMITS.documentsPerWorkspace * 0.9)
+  },
   /** A run still running after this long belongs to a worker that stopped. */
   staleAfterMs: 60 * 60_000,
-} as const
+}
 
 export type RunStatus = 'running' | 'ok' | 'limited' | 'failed'
 

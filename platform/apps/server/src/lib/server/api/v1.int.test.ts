@@ -572,7 +572,7 @@ describe.skipIf(!TEST_PG_URL)('the /api/v1 contract, by browser session and by b
     conforms('operator.accounts.update', limited.body)
     const refused = await api(asToken('owner'), 'POST', `/api/v1/accounts/${slug()}/dockets`, { space: 'general', name: 'One more', template: 'blank' })
     expect(refused.status).toBe(403)
-    expect(refused.body).toMatchObject({ error: 'forbidden', error_description: 'This account holds at most 1 dockets.' })
+    expect(refused.body).toMatchObject({ error: 'forbidden', error_description: 'This account is at its limit of 1 docket. Delete one to make room for another.' })
     expect((await api(operator, 'PATCH', `/api/v1/operator/accounts/${slug()}`, { max_dockets: null })).body).toMatchObject({ limits: { max_dockets: null } })
     expect((await api(operator, 'PATCH', `/api/v1/operator/accounts/${slug()}`, {})).status).toBe(400)
     expect((await api(operator, 'PATCH', '/api/v1/operator/accounts/no-such-account', { max_members: 3 })).status).toBe(404)

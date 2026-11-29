@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Tx } from '@docket/platform-tenancy'
 
+import { aiTierOf, type AiTier } from './allowance.js'
 import { capOf } from './caps.js'
 import { modelAllowlist, type ModelUse } from './models.js'
 
@@ -80,6 +81,8 @@ export interface ProviderKeyInfo {
 export interface SettingsChain {
   account: PlaceAiSettings
   accountCapUsd: number
+  /** The account's AI tier (`aiTierOf`); absent, the server's. */
+  tier?: AiTier
   space?: { id: string; settings: PlaceAiSettings; key: ProviderKeyInfo | null }
   docket?: { id: string; settings: PlaceAiSettings }
 }
@@ -132,7 +135,7 @@ const perUse = <T>(fn: (use: ModelUse) => T): Record<ModelUse, T> => ({ cypher: 
  * first model the limits allow. A space's own key narrows its models, and
  * its dockets', to those its provider serves.
  */
-export function resolveChain(chain: SettingsChain, allowlist: Readonly<Record<ModelUse, readonly string[]>> = modelAllowlist()): ResolvedAiSettings {
+export function resolveChain(chain: SettingsChain, allowlist: Readonly<Record<ModelUse, readonly string[]>> = modelAllowlist(chain.tier)): ResolvedAiSettings {
   const place: AiPlace = chain.docket ? 'docket' : chain.space ? 'space' : 'account'
   const key = chain.space?.key
   const served = (list: readonly string[]) => (key ? list.filter((model) => providerModel(key.provider, model) !== null) : list)
@@ -222,12 +225,14 @@ export async function settingsChain(tx: Tx, orgId: string, at: AiSettingsAt = {}
   // One query at a time: they share the caller's transaction.
   const account = await placeAiSettings(tx, orgId, { kind: 'account' })
   const accountCapUsd = await capOf(tx, orgId)
+  const tier = await aiTierOf(tx, orgId)
   const space = spaceId ? await placeAiSettings(tx, orgId, { kind: 'space', id: spaceId }) : null
   const key = spaceId ? await providerKeyInfo(tx, orgId, spaceId) : null
   const docket = docketId ? await placeAiSettings(tx, orgId, { kind: 'docket', id: docketId }) : null
   return {
     account,
     accountCapUsd,
+    tier,
     ...(spaceId && space ? { space: { id: spaceId, settings: space, key } } : {}),
     ...(docketId && docket ? { docket: { id: docketId, settings: docket } } : {}),
   }
@@ -245,7 +250,7 @@ export async function resolveAiSettings(tx: Tx, orgId: string, at: AiSettingsAt 
  */
 export async function modelChoices(tx: Tx, orgId: string, docketId?: string | null): Promise<Record<ModelUse, string>> {
   const resolved = await resolveAiSettings(tx, orgId, { docketId: docketId ?? null })
-  const fallback = modelAllowlist()
+  const fallback = modelAllowlist(await aiTierOf(tx, orgId))
   return perUse((use) => resolved.models[use].model ?? (fallback[use][0] as string))
 }
 

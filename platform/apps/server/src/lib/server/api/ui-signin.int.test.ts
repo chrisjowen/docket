@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { randomUUID } from 'node:crypto'
 
+import { configureAiAllowance } from '@docket/platform-ai'
 import { SESSION_COOKIE, syncPasswordUsers } from '@docket/platform-auth'
 import { memoryBucketStore, rateLimiter } from '@docket/platform-limits'
-import { allowlist, identitiesOf, resolveIdentity, tenantRouter, type ExternalIdentity, type TenantRouter } from '@docket/platform-tenancy'
+import { allowlist, configureLimits, identitiesOf, resolveIdentity, tenantRouter, type ExternalIdentity, type TenantRouter } from '@docket/platform-tenancy'
 import { TEST_PG_URL, createTestDatabase, type TestDatabase } from '@docket/platform-tenancy/testing'
 import type { RequestEvent } from '@sveltejs/kit'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -104,20 +105,48 @@ describe.skipIf(!TEST_PG_URL)('signing in', () => {
     expect(alsoRefused).toMatchObject({ status: 429 })
   })
 
-  it("signs a local preview's demo user in only while it is on the beta list, and nowhere else", async () => {
+  it("signs a local preview's demo user in, on an invite-only server only while it is on the list", async () => {
     expect((await call('POST', '/api/v1/auth/demo', {})).status).toBe(404)
+    runtime.signupOpen = false
     runtime.demo = { login: 'demo-lister', githubId: 4242 } as Runtime['demo']
     const signedIn = await call('POST', '/api/v1/auth/demo', { next: '/' })
     expect(signedIn.status).toBe(204)
     expect(signedIn.cookies[SESSION_COOKIE]).toEqual(expect.any(String))
     runtime.demo = { login: 'not-listed', githubId: 4343 } as Runtime['demo']
-    expect(await call('POST', '/api/v1/auth/demo', {})).toMatchObject({ status: 403, body: { error_description: expect.stringMatching(/not on this preview's beta list/) } })
+    expect(await call('POST', '/api/v1/auth/demo', {})).toMatchObject({ status: 403, body: { error_description: expect.stringMatching(/This server is invite-only, and not-listed is not on its list/) } })
   })
 
-  it('reads and describes the waitlist entry only from the browser that signed in', async () => {
-    expect(await call('GET', '/api/v1/auth/waitlist')).toMatchObject({ status: 200, body: { login: null, on_list: false } })
-    const describe = { email: 'sam@example.com', team_name: 'Sam & co', team_size: '2-5' }
-    expect(await call('PUT', '/api/v1/auth/waitlist', describe)).toMatchObject({ status: 403, body: { error_description: 'This form expired. Sign in with GitHub again.' } })
+  it('signs anyone in while sign-up is open, with no list at all', async () => {
+    runtime.signupOpen = true
+    runtime.demo = { login: 'not-listed', githubId: 4343 } as Runtime['demo']
+    const signedIn = await call('POST', '/api/v1/auth/demo', { next: '/' })
+    expect(signedIn.status).toBe(204)
+    expect(signedIn.cookies[SESSION_COOKIE]).toEqual(expect.any(String))
+  })
+
+  it('says whether sign-up is open, and the limits a new account gets', async () => {
+    // The free limits, as Docket Cloud sets them.
+    const free = { DOCKET_SIGNUP: 'open', DOCKET_ACCOUNT_SEATS: '3', DOCKET_ACCOUNT_DOCKETS: '1', DOCKET_DOCUMENTS_PER_DOCKET: '1000', DOCKET_AI_MONTHLY_USD: '0.50', DOCKET_AI_TIER: 'free' }
+    configureLimits(free)
+    configureAiAllowance(free)
+    runtime.signupOpen = true
+    expect(await call('GET', '/api/v1/auth/methods')).toMatchObject({
+      status: 200,
+      body: { signup: 'open', limits: { seats: 3, dockets: 1, documents_per_docket: 1000, ai_monthly_usd: 0.5, ai_tier: 'free' } },
+    })
+    // An unconfigured server keeps the limits it always had.
+    configureLimits({})
+    configureAiAllowance({})
+    runtime.signupOpen = false
+    expect((await call('GET', '/api/v1/auth/methods')).body).toMatchObject({
+      signup: 'invite-only',
+      limits: { seats: 25, dockets: 5, documents_per_docket: 10_000, ai_monthly_usd: 20, ai_tier: 'full' },
+    })
+  })
+
+  it('has no waitlist to read or describe any more', async () => {
+    expect((await call('GET', '/api/v1/auth/waitlist')).status).toBe(404)
+    expect((await call('PUT', '/api/v1/auth/waitlist', { email: 'sam@example.com', team_name: 'Sam & co', team_size: '2-5' })).status).toBe(404)
   })
 
   it('resolves two genuinely concurrent first sign-ins of the same brand-new OIDC identity to one user, not two', async () => {

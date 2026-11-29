@@ -4,8 +4,8 @@ import { op } from './define.js'
 
 /**
  * Signing in, for the web UI's sign-in screens (§8.1): which ways in this
- * server offers, a password or a local preview's one-click sign-in, and the
- * beta waitlist a GitHub sign-in off the list lands on. They take no
+ * server offers, and a password or a local preview's one-click sign-in.
+ * Signing in is signing up while sign-up is open. They take no
  * credential (`auth: []`): a sign-in answers by setting the session cookie,
  * and each change must come from the server's own origin. Signing in with
  * GitHub or an OIDC provider stays a redirect through the server
@@ -23,18 +23,18 @@ export const SignInMethods = z.object({
   password: z.boolean(),
   /** A local preview's one-click demo login; null in every deployment. */
   demo_login: z.string().nullable(),
-})
-
-/** The beta waitlist entry a GitHub sign-in off the list made in this browser, within the hour. */
-export const PendingWaitlist = z.object({
-  /** The GitHub login it signed in as; null when this browser has none pending. */
-  login: z.string().nullable(),
-  on_list: z.boolean(),
-  /** Whether it already said who its team is. */
-  described: z.boolean(),
-  email: z.string().nullable(),
-  team_name: z.string().nullable(),
-  team_size: z.string().nullable(),
+  /** `open`: anyone a provider vouches for may sign in and create an account; `invite-only`: members, invitees and the server's list. */
+  signup: z.enum(['open', 'invite-only']),
+  /** What a new account may hold and spend: the server's limits, such as the free ones where its operator set them. */
+  limits: z.object({
+    seats: z.number().int(),
+    dockets: z.number().int(),
+    documents_per_docket: z.number().int(),
+    /** Each account's monthly AI budget, in US dollars. */
+    ai_monthly_usd: z.number(),
+    /** `free`: the cheap model only, and no enrichment, consolidation or cognee. */
+    ai_tier: z.enum(['free', 'full']),
+  }),
 })
 
 const PUBLIC = { capability: 'anyone', text: 'Anyone: no credential' } as const
@@ -74,36 +74,6 @@ export const AUTH_OPERATIONS = [
     auth: [],
     errors: ['invalid_request', 'csrf', 'forbidden', 'not_found', 'rate_limited', 'server_error'],
     body: z.object({ next }),
-    needs: PUBLIC,
-    response: null,
-    status: 204,
-  }),
-  op({
-    id: 'auth.waitlist.get',
-    method: 'GET',
-    path: '/api/v1/auth/waitlist',
-    tag: 'Signing in',
-    summary: 'The waitlist entry the GitHub account this browser just signed in as joined, off the beta list: "invite-only for now".',
-    auth: [],
-    errors: ['rate_limited', 'server_error'],
-    needs: PUBLIC,
-    response: PendingWaitlist,
-    status: 200,
-  }),
-  op({
-    id: 'auth.waitlist.describe',
-    method: 'PUT',
-    path: '/api/v1/auth/waitlist',
-    tag: 'Signing in',
-    summary: 'Says who the waitlisted person’s team is, from the browser that signed in within the hour.',
-    auth: [],
-    errors: ['invalid_request', 'csrf', 'forbidden', 'rate_limited', 'server_error'],
-    body: z.object({
-      email: z.string().max(320),
-      team_name: z.string().max(200),
-      team_size: z.string().max(40),
-      note: z.string().max(2000).optional(),
-    }),
     needs: PUBLIC,
     response: null,
     status: 204,

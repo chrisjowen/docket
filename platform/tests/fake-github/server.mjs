@@ -62,7 +62,7 @@ export function startFakeGitHub({ port = 0, clientId = 'fake-client', clientSecr
         `<!doctype html><title>Fake GitHub</title>
         <style>body{font:15px system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem}input,button{font:inherit;padding:.4rem .6rem}</style>
         <h1>Fake GitHub</h1><p>Sign in to <b>Docket Cloud</b> as any login. Scope: ${escape(params.get('scope') ?? '')}</p>
-        ${demoLogin ? `<p><b>Local preview:</b> sign in as <code>${escape(demoLogin)}</code>, the demo user, who owns the seeded organisation. Any other login is not invited and lands on the invite-only page.</p>` : ''}
+        ${demoLogin ? `<p><b>Local preview:</b> sign in as <code>${escape(demoLogin)}</code>, the demo user, who owns the seeded organisation. Any other login signs up as someone new (or, on an invite-only server, is told it is not invited).</p>` : ''}
         <form method="get" action="/login/oauth/authorize/as">${hidden}
           <p><label>Login <input name="login" value="${escape(demoLogin)}" required autofocus></label></p>
           <p><label>Name <input name="name"></label></p>

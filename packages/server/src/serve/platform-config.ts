@@ -169,11 +169,14 @@ export interface PlatformConfig {
     /** One-click sign-in as one login, without a provider: loopback and development only. */
     local: { login: string } | null
     /**
-     * Who may sign in besides members and invitees: GitHub logins, emails,
-     * `@domain`s (every verified email there) and other providers' logins.
-     * Who administers the platform: logins and emails.
+     * Whether anyone a sign-in provider vouches for may sign in and create an
+     * account (`open`), or only members, invitees and `allow` (`invite-only`,
+     * the default). Who may sign in and create accounts besides members and
+     * invitees on an invite-only server: GitHub logins, emails, `@domain`s
+     * (every verified email there) and other providers' logins. Who
+     * administers the platform: logins and emails.
      */
-    access: { allow: string[]; admins: string[] }
+    access: { signup: 'open' | 'invite-only'; allow: string[]; admins: string[] }
   }
   integrations: {
     /** The GitHub App repository sync and export PRs run as. */
@@ -591,8 +594,9 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
   if (!github && !Object.keys(oidc).length && !password && !local) {
     fail('auth', 'says how people sign in: github (an OAuth App of your own), oidc (any OpenID Connect provider), password (people you list), or local (one login, on this machine only).')
   }
-  const accessRaw = authRaw.access === undefined ? {} : isObject(authRaw.access) ? authRaw.access : fail('auth.access', 'is { allow, admins }.')
-  known(accessRaw, 'auth.access', ['allow', 'admins'])
+  const accessRaw = authRaw.access === undefined ? {} : isObject(authRaw.access) ? authRaw.access : fail('auth.access', 'is { signup, allow, admins }.')
+  known(accessRaw, 'auth.access', ['signup', 'allow', 'admins'])
+  const signup = accessRaw.signup === undefined ? 'invite-only' : accessRaw.signup === 'open' || accessRaw.signup === 'invite-only' ? accessRaw.signup : fail('auth.access.signup', 'is open (anyone may sign up) or invite-only.')
   const allow = accessEntries(accessRaw.allow, 'auth.access.allow', { domains: true })
   const admins = accessEntries(accessRaw.admins, 'auth.access.admins', { domains: false })
   if (local) {
@@ -641,7 +645,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
     sources,
     stores,
     ai: { providers, primary, models },
-    auth: { github, oidc, password, local, access: { allow, admins } },
+    auth: { github, oidc, password, local, access: { signup, allow, admins } },
     integrations: { githubApp },
     limits: { accounts: bundledGraph ? 1 : accountLimit },
     proxy: {
