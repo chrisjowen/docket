@@ -8,7 +8,8 @@ import { TEST_PG_URL, createTestDatabase, type TestDatabase } from '@docket/plat
 import type { RequestEvent } from '@sveltejs/kit'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { memoryMailer } from '../mail'
+import { bodyOf, fakeSmtp } from '../fake-smtp'
+import { mailerFrom, memoryMailer } from '../mail'
 import { rateLimiter as addressLimiter } from '../rate-limit'
 import type { Runtime } from '../runtime'
 
@@ -168,6 +169,38 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
   it('takes a change only from its own pages', async () => {
     expect(await call('POST', '/api/v1/auth/email/signup', { email: email(), password: 'correct horse battery' }, { origin: 'https://evil.example' })).toMatchObject({ status: 403, body: { error: 'csrf' } })
     expect(mailer.sent).toEqual([])
+  })
+
+  it('sends the confirmation over SMTP, and the link in the email that arrives confirms the email and signs in', async () => {
+    const smtp = await fakeSmtp()
+    try {
+      // As production would send it: through DOCKET_MAIL=smtp://, to a server on this machine.
+      runtime.mailer = mailerFrom(`smtp://127.0.0.1:${smtp.port}`, { production: true, smtp: { from: 'Docket <docket@docket.example>' } })
+      const to = email()
+      expect(await signUp(to, 'correct horse battery', { next: '/a/acme' })).toMatchObject({ status: 204 })
+      // Sent without the answer waiting on it, so it arrives a moment later.
+      await vi.waitFor(() => expect(smtp.sessions.at(-1)?.data).toBeTruthy(), { timeout: 10_000 })
+      const session = smtp.sessions.at(-1)
+      expect(session?.commands).toContain(`RCPT TO:<${to}>`)
+      const link = new URL(/https:\/\/\S+/.exec(bodyOf(session?.data ?? ''))?.[0] ?? '')
+      expect(`${link.origin}${link.pathname}`).toBe(`${ORIGIN}/signin/verify`)
+      const verified = await call('POST', '/api/v1/auth/email/verify', { token: link.searchParams.get('token') })
+      expect(verified).toMatchObject({ status: 200, body: { next: '/a/acme' } })
+      expect(verified.cookies[SESSION_COOKIE]).toEqual(expect.any(String))
+      expect((await signIn(to, 'correct horse battery')).status).toBe(204)
+    } finally {
+      smtp.server.close()
+    }
+  })
+
+  it('answers a reset request alike when SMTP fails, for an email with an account and one without', async () => {
+    const to = email()
+    await signUp(to)
+    await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })
+    // Nothing listens here: every send fails.
+    runtime.mailer = mailerFrom('smtp://127.0.0.1:9', { production: true, smtp: { from: 'docket@docket.example' } })
+    expect(await call('POST', '/api/v1/auth/email/reset-request', { email: to })).toMatchObject({ status: 204, body: null })
+    expect(await call('POST', '/api/v1/auth/email/reset-request', { email: email() })).toMatchObject({ status: 204, body: null })
   })
 
   it('limits the emails sent to one address, and the sign-ups and resets from one client address', async () => {
