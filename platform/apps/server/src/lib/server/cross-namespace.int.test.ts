@@ -306,11 +306,18 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
     org = await createTestOrg({ everyoneReadsGeneral: false })
     slug = `o-${org.orgId}`
     users.owner = { id: org.userId, login: org.login }
-    docket.alpha = await seed(org.orgId, 'alpha', MARK.alpha, org.userId)
-    docket.beta = await seed(org.orgId, 'beta', MARK.beta, org.userId)
-    const added = await org.addOrg()
-    other = { ...added, slug: `o-${added.orgId}` }
-    await seed(other.orgId, 'alpha', MARK.elsewhere, other.userId)
+    // The other account is provisioned and seeded beside this one's Dockets: nothing below depends on their order.
+    await Promise.all([
+      (async () => {
+        docket.alpha = await seed(org.orgId, 'alpha', MARK.alpha, org.userId)
+        docket.beta = await seed(org.orgId, 'beta', MARK.beta, org.userId)
+      })(),
+      (async () => {
+        const added = await org.addOrg()
+        other = { ...added, slug: `o-${added.orgId}` }
+        await seed(other.orgId, 'alpha', MARK.elsewhere, other.userId)
+      })(),
+    ])
 
     const admin = await human(`admin-${org.orgId.slice(0, 6)}`)
     await org.db.admin.query('INSERT INTO platform.memberships (org_id, user_id) VALUES ($1, $2)', [org.orgId, admin.id])
@@ -320,19 +327,23 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
       admin.id,
     ])
     users.admin = { id: admin.id, login: admin.login }
-    for (const member of GRANTED_ALPHA_ONLY) {
-      const user = await human(`${member.name}-${org.orgId.slice(0, 6)}`)
-      await org.db.admin.query('INSERT INTO platform.memberships (org_id, user_id, guest) VALUES ($1, $2, $3)', [org.orgId, user.id, member.accountRole === 'guest'])
-      await org.db.admin.query(
-        "INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id, remove_caps) VALUES ($1, $2, $3, 'docket', $4, $5, $6)",
-        [`g_${randomUUID()}`, org.orgId, user.id, docket.alpha, ROLE_OF[member.permission], member.accountRole === 'provisioner' ? CONTENT_CAPABILITIES : []],
-      )
-      users[member.name] = { id: user.id, login: user.login }
-    }
-    for (const [name, user] of Object.entries(users)) {
-      apiTokens[name] = (await apiToken(user.id, docket.alpha)).token
-      oauthTokens[name] = await oauthToken(user.id)
-    }
+    await Promise.all(
+      GRANTED_ALPHA_ONLY.map(async (member) => {
+        const user = await human(`${member.name}-${org.orgId.slice(0, 6)}`)
+        await org.db.admin.query('INSERT INTO platform.memberships (org_id, user_id, guest) VALUES ($1, $2, $3)', [org.orgId, user.id, member.accountRole === 'guest'])
+        await org.db.admin.query(
+          "INSERT INTO platform.grants (id, org_id, principal_id, place_kind, place_id, role_id, remove_caps) VALUES ($1, $2, $3, 'docket', $4, $5, $6)",
+          [`g_${randomUUID()}`, org.orgId, user.id, docket.alpha, ROLE_OF[member.permission], member.accountRole === 'provisioner' ? CONTENT_CAPABILITIES : []],
+        )
+        users[member.name] = { id: user.id, login: user.login }
+      }),
+    )
+    await Promise.all(
+      Object.entries(users).map(async ([name, user]) => {
+        apiTokens[name] = (await apiToken(user.id, docket.alpha)).token
+        oauthTokens[name] = await oauthToken(user.id)
+      }),
+    )
     ;({ id: betaTokenId, token: betaToken } = await apiToken(org.userId, docket.beta))
 
     // A proposal in beta, and the path of the document only beta has.
@@ -370,9 +381,10 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
   afterAll(() => org?.drop())
 
   describe('the web app, signed in', () => {
-    // Some 900 calls: 20 s on its own, but 75-90 s in CI beside the other suites sharing the stores.
-    it('refuses beta, and the other account, on every docket route: each page, action and API', async () => {
-      const handlers: { route: string; name: string; call: (event: RequestEvent) => unknown; method: string; body?: 'form' | 'json' }[] = []
+    type Handler = { route: string; name: string; call: (event: RequestEvent) => unknown; method: string; body?: 'form' | 'json' }
+    /** Every handler of every docket route the server still has, found once for the cases below. */
+    const handlers: Handler[] = []
+    beforeAll(async () => {
       for (const file of (await Promise.all(DOCKET_TREES.map(routeFiles))).flat()) {
         const route = relative(ROUTES, file).split(sep).join('/')
         // The CLI's bearer-only API is held to the same docket below, by token.
@@ -386,8 +398,55 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
           handlers.push({ route, name: `actions.${name}`, call: action as never, method: 'POST', body: 'form' })
         }
       }
-      // Every docket route the server still has is in the sweep: the docket's bare address, its export and repo
-      // install hand-offs, and the workspace APIs (its pages are the web UI's, below, by their operations).
+    }, 120_000)
+
+    const apiEvent = (name: string, orgSlug: string, docketSlug: string, operation: Operation) => {
+      const sample = SAMPLES[operation.id] ?? {}
+      const path = pathOf(operation, { acct: orgSlug, docket: docketSlug, id: betaProposal, token: 'tok_none', number: '1' })
+      const url = new URL(`https://docket.example${path}${sample.query?.(betaSecretPath) ?? ''}`)
+      const body = operation.body ? { body: JSON.stringify(sample.body ?? {}), headers: { 'content-type': 'application/json' } } : {}
+      return {
+        url,
+        request: new Request(url, { method: operation.method, ...body }),
+        params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') },
+        route: { id: '/api/v1/[...path]' },
+        locals: { user: { ...users[name]!, name: null, avatarUrl: null, emails: [], allowlisted: false }, startedAt: performance.now(), requestId: randomUUID(), csrf: 'csrf' },
+        cookies: { get: () => undefined, delete: () => undefined },
+        getClientAddress: () => '192.0.2.40',
+      } as unknown as RequestEvent
+    }
+    const request = (handler: Handler) => ({
+      method: handler.method,
+      params: { id: betaProposal, path: betaSecretPath, login: users.owner!.login },
+      body: handler.body,
+      path: '?id=service.shared&q=Secret',
+    })
+    /**
+     * What `name` is answered on `docketSlug` in `orgSlug` by every docket route's handler and every /api/v1 operation
+     * inside a docket, each line beside the one it must be; and that beta holds what it held before.
+     */
+    async function sweep(name: string, orgSlug: string, docketSlug: string, label: string, refusal: number) {
+      // A case run on its own still sweeps every route, never none.
+      expect(handlers.length).toBeGreaterThan(5)
+      const before = await betaState()
+      const answers: string[] = []
+      const expected: string[] = []
+      for (const handler of handlers) {
+        const event = sessionEvent(name, orgSlug, docketSlug, request(handler))
+        answers.push(`${name} ${label}${handler.route} ${handler.name} ${await statusOf(() => handler.call(event))}`)
+        expected.push(`${name} ${label}${handler.route} ${handler.name} ${refusal}`)
+      }
+      for (const operation of DOCKET_OPERATIONS) {
+        answers.push(`${name} ${label}api ${operation.id} ${(await handleApiV1(apiEvent(name, orgSlug, docketSlug, operation))).status}`)
+        expected.push(`${name} ${label}api ${operation.id} ${refusal}`)
+      }
+      expect(answers).toEqual(expected)
+      expect(await betaState()).toEqual(before)
+    }
+
+    it('sweeps every docket route the server still has, and every /api/v1 operation inside a docket', () => {
+      // The docket's bare address, its export and repo install hand-offs, and the workspace APIs (its pages are the
+      // web UI's, below, by their operations).
       expect(handlers.length).toBeGreaterThan(5)
       expect(handlers.map((handler) => `${handler.route} ${handler.name}`)).toEqual(
         expect.arrayContaining([
@@ -401,57 +460,20 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
       expect(DOCKET_OPERATIONS.map((each) => each.id)).toEqual(
         expect.arrayContaining(['dockets.graph', 'documents.get', 'proposals.decide', 'ontology.publish', 'dockets.tokens.revoke', 'dockets.settings.overview', 'repos.connect', 'dockets.sync.recheck']),
       )
-      const apiEvent = (name: string, orgSlug: string, docketSlug: string, operation: Operation) => {
-        const sample = SAMPLES[operation.id] ?? {}
-        const path = pathOf(operation, { acct: orgSlug, docket: docketSlug, id: betaProposal, token: 'tok_none', number: '1' })
-        const url = new URL(`https://docket.example${path}${sample.query?.(betaSecretPath) ?? ''}`)
-        const body = operation.body ? { body: JSON.stringify(sample.body ?? {}), headers: { 'content-type': 'application/json' } } : {}
-        return {
-          url,
-          request: new Request(url, { method: operation.method, ...body }),
-          params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') },
-          route: { id: '/api/v1/[...path]' },
-          locals: { user: { ...users[name]!, name: null, avatarUrl: null, emails: [], allowlisted: false }, startedAt: performance.now(), requestId: randomUUID(), csrf: 'csrf' },
-          cookies: { get: () => undefined, delete: () => undefined },
-          getClientAddress: () => '192.0.2.40',
-        } as unknown as RequestEvent
-      }
+    })
 
-      const params = { id: betaProposal, path: betaSecretPath, login: users.owner!.login }
-      const request = (handler: (typeof handlers)[number]) => ({ method: handler.method, params, body: handler.body, path: '?id=service.shared&q=Secret' })
-      const before = await betaState()
-      const answers: string[] = []
-      const expected: string[] = []
-      for (const member of GRANTED_ALPHA_ONLY) {
-        // The control: alpha opens, so a refusal on beta is the grant deciding, not a broken request.
-        expect(await statusOf(() => docketLayout(sessionEvent(member.name, slug, 'alpha') as never))).toBe(member.accountRole === 'provisioner' ? 403 : 200)
-        for (const handler of handlers) {
-          const event = sessionEvent(member.name, slug, 'beta', request(handler))
-          answers.push(`${member.name} ${handler.route} ${handler.name} ${await statusOf(() => handler.call(event))}`)
-          expected.push(`${member.name} ${handler.route} ${handler.name} ${refusalOnBeta(member)}`)
-        }
-      }
-      for (const member of GRANTED_ALPHA_ONLY) {
-        for (const operation of DOCKET_OPERATIONS) {
-          answers.push(`${member.name} api ${operation.id} ${(await handleApiV1(apiEvent(member.name, slug, 'beta', operation))).status}`)
-          expected.push(`${member.name} api ${operation.id} ${refusalOnBeta(member)}`)
-        }
-      }
-      // Nobody in this account reaches the other account's Docket of the same name, nor its owner.
-      for (const name of ['owner', 'admin', 'member-admin', 'guest-admin']) {
-        for (const handler of handlers) {
-          const event = sessionEvent(name, other.slug, 'alpha', request(handler))
-          answers.push(`${name} elsewhere ${handler.route} ${handler.name} ${await statusOf(() => handler.call(event))}`)
-          expected.push(`${name} elsewhere ${handler.route} ${handler.name} 404`)
-        }
-        for (const operation of DOCKET_OPERATIONS) {
-          answers.push(`${name} elsewhere api ${operation.id} ${(await handleApiV1(apiEvent(name, other.slug, 'alpha', operation))).status}`)
-          expected.push(`${name} elsewhere api ${operation.id} 404`)
-        }
-      }
-      expect(answers).toEqual(expected)
-      expect(await betaState()).toEqual(before)
-    }, 180_000)
+    // One case per caller, each its own few dozen calls: together some 900, which run in seconds alone and many
+    // times that beside the other suites sharing the stores, so no one case carries the whole sweep.
+    it.each(GRANTED_ALPHA_ONLY.map((member) => [member.name, member] as const))('refuses %s beta on every docket route: each page, action and API', async (_, member) => {
+      // The control: alpha opens, so a refusal on beta is the grant deciding, not a broken request.
+      expect(await statusOf(() => docketLayout(sessionEvent(member.name, slug, 'alpha') as never))).toBe(member.accountRole === 'provisioner' ? 403 : 200)
+      await sweep(member.name, slug, 'beta', '', refusalOnBeta(member))
+    })
+
+    // Nobody in this account reaches the other account's Docket of the same name, nor its owner.
+    it.each(['owner', 'admin', 'member-admin', 'guest-admin'])("refuses %s the other account's alpha on every docket route: each page, action and API", async (name) => {
+      await sweep(name, other.slug, 'alpha', 'elsewhere ', 404)
+    })
 
     it('never names beta to a guest, nor the other account to anyone, in the sidebar', async () => {
       const sidebar = async (name: string, orgSlug = slug) =>
@@ -532,23 +554,22 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
   })
 
   describe('MCP', () => {
-    const everyone = () => ['owner', 'admin', ...GRANTED_ALPHA_ONLY.map((member) => member.name)]
+    /** Everyone this account holds a token for: each its own case below, so no one case carries every call. */
+    const everyone = ['owner', 'admin', ...GRANTED_ALPHA_ONLY.map((member) => member.name)]
 
-    it('refuses an alpha token, API or OAuth, on beta and on the other account, for every call', async () => {
-      for (const name of everyone()) {
-        for (const token of [apiTokens[name]!, oauthTokens[name]!]) {
-          for (const [ws, orgSlug] of [['beta', slug], ['alpha', other.slug]] as const) {
-            for (const [method, params] of [
-              ['tools/list', {}],
-              ['resources/list', {}],
-              ['tools/call', { name: 'docket_search', arguments: { query: 'Secret' } }],
-              ['tools/call', { name: 'docket_get', arguments: { id: 'service.shared' } }],
-              ['tools/call', { name: 'docket_retire', arguments: { id: 'service.shared', reason: 'gone' } }],
-            ] as const) {
-              const answer = await mcp(token, ws, method, params, orgSlug)
-              expect(answer.status, `${name} ${orgSlug === slug ? ws : 'elsewhere'} ${method}`).toBe(401)
-              expect(answer.text).not.toMatch(/MARK/)
-            }
+    it.each(everyone)("refuses %s's alpha tokens, API and OAuth, on beta and on the other account, for every call", async (name) => {
+      for (const token of [apiTokens[name]!, oauthTokens[name]!]) {
+        for (const [ws, orgSlug] of [['beta', slug], ['alpha', other.slug]] as const) {
+          for (const [method, params] of [
+            ['tools/list', {}],
+            ['resources/list', {}],
+            ['tools/call', { name: 'docket_search', arguments: { query: 'Secret' } }],
+            ['tools/call', { name: 'docket_get', arguments: { id: 'service.shared' } }],
+            ['tools/call', { name: 'docket_retire', arguments: { id: 'service.shared', reason: 'gone' } }],
+          ] as const) {
+            const answer = await mcp(token, ws, method, params, orgSlug)
+            expect(answer.status, `${name} ${orgSlug === slug ? ws : 'elsewhere'} ${method}`).toBe(401)
+            expect(answer.text).not.toMatch(/MARK/)
           }
         }
       }
@@ -601,18 +622,19 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
       revoke: (await import('../../routes/api/o/[acct]/w/[docket]/tokens/[id]/+server')).DELETE,
     })
 
-    it('answers an alpha token, API or OAuth, as if beta and the other account had no such workspace', async () => {
-      const routes = await cliRoutes()
-      const calls: [keyof typeof routes, string, string, object][] = [
-        ['me', 'GET', '/me', {}],
-        ['documents', 'GET', '/documents?origin=cloud&include=raw', {}],
-        ['push', 'POST', '/documents/push', { body: { checkout: 'leak', upsert: [], remove: [] } }],
-        ['tokens', 'GET', '/tokens', {}],
-        ['mint', 'POST', '/tokens', { body: { scopes: ['docket:read'] } }],
-        ['revoke', 'DELETE', `/tokens/${betaTokenId}`, { params: { id: betaTokenId } }],
-      ]
-      const before = await betaState()
-      for (const name of ['owner', 'admin', ...GRANTED_ALPHA_ONLY.map((member) => member.name)]) {
+    it.each(['owner', 'admin', ...GRANTED_ALPHA_ONLY.map((member) => member.name)])(
+      "answers %s's alpha tokens, API and OAuth, as if beta and the other account had no such workspace",
+      async (name) => {
+        const routes = await cliRoutes()
+        const calls: [keyof typeof routes, string, string, object][] = [
+          ['me', 'GET', '/me', {}],
+          ['documents', 'GET', '/documents?origin=cloud&include=raw', {}],
+          ['push', 'POST', '/documents/push', { body: { checkout: 'leak', upsert: [], remove: [] } }],
+          ['tokens', 'GET', '/tokens', {}],
+          ['mint', 'POST', '/tokens', { body: { scopes: ['docket:read'] } }],
+          ['revoke', 'DELETE', `/tokens/${betaTokenId}`, { params: { id: betaTokenId } }],
+        ]
+        const before = await betaState()
         for (const token of [apiTokens[name]!, oauthTokens[name]!]) {
           for (const [ws, orgSlug] of [['beta', slug], ['alpha', other.slug]] as const) {
             for (const [route, method, path, options] of calls) {
@@ -624,11 +646,11 @@ describe.skipIf(!TEST_PG_URL)('cross-namespace isolation', () => {
             }
           }
         }
-      }
-      expect(await betaState()).toEqual(before)
-      const { rows } = await org.db.admin.query('SELECT revoked_at FROM platform.api_tokens WHERE id = $1', [betaTokenId])
-      expect(rows).toEqual([{ revoked_at: null }])
-    })
+        expect(await betaState()).toEqual(before)
+        const { rows } = await org.db.admin.query('SELECT revoked_at FROM platform.api_tokens WHERE id = $1', [betaTokenId])
+        expect(rows).toEqual([{ revoked_at: null }])
+      },
+    )
 
     it("lists and revokes alpha's own only, for an admin of alpha: never beta's documents or tokens", async () => {
       const routes = await cliRoutes()
