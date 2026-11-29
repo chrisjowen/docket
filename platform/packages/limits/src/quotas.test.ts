@@ -22,10 +22,21 @@ describe('sign-in limits', () => {
     for (let i = 0; i < 10; i++) expect((await attempt('192.0.2.1')).allowed).toBe(true)
     expect(await attempt('192.0.2.1')).toMatchObject({ allowed: false, limit: { key: 'password:email:ada@example.com:192.0.2.1' } })
     expect((await attempt('198.51.100.2')).allowed).toBe(true)
-    // From many addresses, the login's ceiling: 20, counting the 11 allowed above.
+    // From many addresses, the login's ceiling: 100, counting the 11 allowed above.
     let allowed = 11
-    for (let i = 0; allowed < 20; i++) if ((await attempt(`203.0.113.${i}`)).allowed) allowed++
+    for (let i = 0; allowed < 100; i++) if ((await attempt(`203.0.113.${i}`)).allowed) allowed++
     expect(await attempt('203.0.113.250')).toMatchObject({ allowed: false, limit: { key: 'password-login:email:ada@example.com' } })
+  })
+
+  it('never let wrong passwords from two addresses lock the login out from a third', async () => {
+    const now = 0
+    const limiter = rateLimiter({ store: memoryBucketStore({ now: () => now }), now: () => now })
+    const attempt = (address: string) => limiter.check(passwordLimits('email:ada@example.com', address))
+    for (const address of ['192.0.2.1', '198.51.100.2']) {
+      for (let i = 0; i < 10; i++) expect((await attempt(address)).allowed).toBe(true)
+      expect((await attempt(address)).allowed).toBe(false)
+    }
+    expect((await attempt('203.0.113.3')).allowed).toBe(true)
   })
 
   it('count a sign-up or reset against the mailbox it emails, shared by both, and the address asking, by kind', () => {

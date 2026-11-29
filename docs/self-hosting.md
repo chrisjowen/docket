@@ -518,9 +518,9 @@ off until the config names it.
   of anyone you take off the list. A password login has a `.` or `_` in it,
   like `jo.bloggs` or `ops_admin`, so no GitHub account can ever have it.
   Attempts are limited per address, and per login from each address (10,
-  then one every 6 minutes), so wrong guesses from one place never lock the
-  person out from another, with a ceiling per login across every address
-  (20, then 20 an hour).
+  then one every 6 minutes), so wrong guesses from one place, or a few, never
+  lock the person out from another, with a ceiling per login across every
+  address (100, then 100 an hour).
 - **Email sign-up** (`selfService: true`) lets anyone make their own password
   sign-in: they give an email alone, and the server emails them a link. The
   page it opens asks for a password of at least 10 characters and optionally

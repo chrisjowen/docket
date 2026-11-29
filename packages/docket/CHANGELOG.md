@@ -92,9 +92,9 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   they do not read), with a forgotten password reset by another link, which
   also revokes the account's API tokens, the service account tokens it
   created (issue those again) and its OAuth grants. Password attempts
-  are limited per login (or email) from each address, with a ceiling (20 an
-  hour) across every address, so wrong guesses from one place never lock its
-  owner out from another. The sign-in page shows a button for each provider and one form for
+  are limited per login (or email) from each address, with a ceiling (100 an
+  hour) across every address, so wrong guesses from one place, or a few,
+  never lock its owner out from another. The sign-in page shows a button for each provider and one form for
   a login or an email. `mail: { smtp, from, user, password }` in
   `docket-server.yaml` (or `DOCKET_MAIL=smtp://host:port`, `DOCKET_MAIL_FROM`,
   `DOCKET_SMTP_USER` and `DOCKET_SMTP_PASSWORD` or

@@ -256,6 +256,19 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     expect((await signIn(to, 'correct horse battery')).status).toBe(204)
   })
 
+  it('never lets wrong passwords from two addresses lock the account’s owner out from a third', async () => {
+    const to = email()
+    await signUp(to)
+    await confirm(to)
+    for (const from of ['192.0.2.201', '198.51.100.201']) {
+      address = from
+      for (let i = 0; i < 10; i++) expect((await signIn(to, 'wrong password!')).status).toBe(403)
+      expect((await signIn(to, 'correct horse battery')).status).toBe(429)
+    }
+    address = '203.0.113.201'
+    expect((await signIn(to, 'correct horse battery')).status).toBe(204)
+  })
+
   it('limits password attempts per email from each address, and per client address across emails', async () => {
     const to = email()
     for (let i = 0; i < 10; i++) expect((await signIn(to, 'wrong password!')).status).toBe(403)
