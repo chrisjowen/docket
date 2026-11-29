@@ -78,23 +78,31 @@ test.describe('signing in other than with GitHub', () => {
     await expect(page.getByTestId('signup-link')).toBeVisible()
   })
 
-  test('signs up with an email, confirms it by the emailed link, signs in with the password, and resets a forgotten one', async ({ page }) => {
+  test('signs up with an email, chooses the password on the emailed link, signs in with it, and resets a forgotten one', async ({ page }) => {
     const email = `ada${unique()}@example.com`
     await page.goto('/signin')
     await page.getByTestId('signup-link').click()
     await expect(page).toHaveURL(/\/signup$/)
-    await page.getByLabel('Name').fill('Ada Lovelace')
+    // The sign-up form takes the email alone.
+    await expect(page.getByTestId('email-signup').locator('input[type=password]')).toHaveCount(0)
     await page.getByLabel('Email').fill(email)
-    await page.getByLabel('Password').fill('analytical engine 1843')
     await page.getByRole('button', { name: 'Sign up' }).click()
     await expect(page.getByTestId('signup-sent')).toContainText(`We sent a link to ${email}`)
 
-    // Not before the email is confirmed.
+    // Not before the link is followed and a password chosen there.
     await signInWithPassword(page, email, 'analytical engine 1843')
-    await expect(page.getByRole('alert')).toContainText('That email and password do not match, or the email is not confirmed yet.')
+    await expect(page.getByRole('alert')).toContainText('That email and password do not match, or the email is not confirmed yet. Forgot your password? Reset it by email.')
 
-    // The emailed link confirms the email and signs in; its secret leaves the address bar.
+    // The emailed link opens a page that asks for the password, and submits nothing until it is given; its secret
+    // leaves the address bar.
     await page.goto(await linkIn(email, /Confirm your email/))
+    await expect(page).toHaveURL(/\/signin\/verify$/)
+    await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible()
+    expect((await page.request.get('/api/v1/me')).status()).toBe(401)
+    await page.getByLabel('Name').fill('Ada Lovelace')
+    await page.getByLabel('Password', { exact: true }).fill('analytical engine 1843')
+    await page.getByLabel('Password, again').fill('analytical engine 1843')
+    await page.getByRole('button', { name: 'Create account and sign in' }).click()
     expect(await expectSignedInAs(page, 'Ada Lovelace')).toMatch(/\.email$/)
     await signOut(page)
 
@@ -105,6 +113,7 @@ test.describe('signing in other than with GitHub', () => {
     // Forgot it: a link by email sets a new one, and signs in.
     await page.goto('/signin')
     await page.getByRole('link', { name: 'Forgot your password?' }).click()
+    await expect(page.getByRole('heading', { name: 'Forgot your password?' })).toBeVisible()
     await page.getByLabel('Email').fill(email)
     await page.getByRole('button', { name: 'Email me a link' }).click()
     await expect(page.getByTestId('reset-sent')).toContainText(`If ${email} has an account here`)
@@ -122,23 +131,29 @@ test.describe('signing in other than with GitHub', () => {
     await expectSignedInAs(page, 'Ada Lovelace')
   })
 
+  /** Follows the last confirmation link mailed to an address, choosing this password on its page. */
+  async function choosePassword(page: Page, email: string, password: string) {
+    await page.goto(await linkIn(email, /Confirm your email/))
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    await page.getByLabel('Password, again').fill(password)
+    await page.getByRole('button', { name: 'Create account and sign in' }).click()
+    await expect(page).not.toHaveURL(/\/signin\/verify/)
+  }
+
   test('answers alike for an email that has an account, and for one that has none', async ({ page }) => {
     const known = `known${unique()}@example.com`
     // Through the page, as anyone would: sign up twice, and ask for a reset for an unknown email.
     for (let round = 0; round < 2; round++) {
       await page.goto('/signup')
       await page.getByLabel('Email').fill(known)
-      await page.getByLabel('Password').fill('a long enough password')
       await page.getByRole('button', { name: 'Sign up' }).click()
       await expect(page.getByTestId('signup-sent')).toContainText(`We sent a link to ${known}`)
     }
-    await page.goto(await linkIn(known, /Confirm your email/))
-    await expect(page).not.toHaveURL(/\/signin\/verify/)
+    await choosePassword(page, known, 'a long enough password')
     await expect.poll(async () => (await page.request.get('/api/v1/me')).status()).toBe(200)
     await signOut(page)
     await page.goto('/signup')
     await page.getByLabel('Email').fill(known)
-    await page.getByLabel('Password').fill('another long password')
     await page.getByRole('button', { name: 'Sign up' }).click()
     await expect(page.getByTestId('signup-sent')).toContainText(`We sent a link to ${known}`)
     await expect.poll(() => mailbox(known).at(-1)?.subject).toBe('You already have a Docket account')
@@ -151,8 +166,36 @@ test.describe('signing in other than with GitHub', () => {
     expect(mailbox(unknown)).toEqual([])
   })
 
+  test('someone who signs up with another person’s email never gets in with a password: the mailbox owner chooses it', async ({ page, browser }) => {
+    const victim = `victim${unique()}@example.com`
+    // The attacker's sign-up: the form has nowhere to put a password.
+    await page.goto('/signup')
+    await page.getByLabel('Email').fill(victim)
+    await page.getByRole('button', { name: 'Sign up' }).click()
+    await expect(page.getByTestId('signup-sent')).toContainText(`We sent a link to ${victim}`)
+    // The link reaches the victim, who follows it in their own browser and chooses their own password.
+    const theirs = await browser.newContext()
+    try {
+      await choosePassword(await theirs.newPage(), victim, 'only the victim knows this')
+    } finally {
+      await theirs.close()
+    }
+    // Whatever the attacker tries signs them in nowhere.
+    for (const guess of ['a long enough password', 'analytical engine 1843']) {
+      await signInWithPassword(page, victim, guess)
+      await expect(page.getByRole('alert')).toContainText('do not match')
+    }
+    await signInWithPassword(page, victim, 'only the victim knows this')
+    await expect.poll(async () => (await page.request.get('/api/v1/me')).status()).toBe(200)
+  })
+
   test('a used or broken link says so, and signs nobody in', async ({ page }) => {
     await page.goto('/signin/verify?token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+    // Opening it sends nothing: the page waits for a password.
+    await expect(page.getByTestId('verify-problem')).toHaveCount(0)
+    await page.getByLabel('Password', { exact: true }).fill('a long enough password')
+    await page.getByLabel('Password, again').fill('a long enough password')
+    await page.getByRole('button', { name: 'Create account and sign in' }).click()
     await expect(page.getByTestId('verify-problem')).toContainText('That link has expired or was already used.')
     await page.goto('/signin/reset?token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
     await page.getByLabel('New password', { exact: true }).fill('a long enough password')

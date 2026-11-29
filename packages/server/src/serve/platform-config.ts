@@ -172,8 +172,8 @@ export interface PlatformConfig {
     oidc: Record<string, OidcProvider>
     /**
      * Password sign-in: for the people listed (the config is the list, so someone taken off it can no longer sign
-     * in this way), and, with `selfService`, for anyone who signs up with an email and a password, confirmed by an
-     * emailed link, and resets it by another.
+     * in this way), and, with `selfService`, for anyone who signs up with an email and chooses their password on the
+     * page an emailed link opens, and resets it by another.
      */
     password: { users: PasswordUser[]; selfService: boolean } | null
     /** One-click sign-in as one login, without a provider: loopback and development only. */
@@ -598,7 +598,7 @@ export function platformConfigOf(raw: Record<string, unknown>, options: LoadServ
   if (authRaw.password !== undefined && authRaw.password !== null) {
     const value = isObject(authRaw.password) ? authRaw.password : fail('auth.password', 'is { users: [{ login, password, name, email }], selfService }.')
     known(value, 'auth.password', ['users', 'selfService'])
-    const selfService = value.selfService === undefined ? false : typeof value.selfService === 'boolean' ? value.selfService : fail('auth.password.selfService', 'is true (anyone may sign up with an email and a password, confirmed by email) or false.')
+    const selfService = value.selfService === undefined ? false : typeof value.selfService === 'boolean' ? value.selfService : fail('auth.password.selfService', 'is true (anyone may sign up with an email, choosing a password on the emailed link) or false.')
     if (selfService ? value.users !== undefined && !Array.isArray(value.users) : !Array.isArray(value.users) || !value.users.length) {
       fail('auth.password.users', 'lists the people who sign in with a password: [{ login: jo.bloggs, password: { file: <path> } }]; or set selfService: true for email sign-up alone.')
     }

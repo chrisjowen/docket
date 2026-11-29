@@ -14,7 +14,7 @@ const link = (origin: string, path: string, token?: string) => {
   return url.toString()
 }
 
-/** The link that confirms a new sign-up's email, and makes its account. */
+/** The link that confirms a new sign-up's email: its page asks for a password, and makes the account with it. */
 export function verifyEmail(input: { origin: string; to: string; token: string }): Mail {
   return {
     kind: 'signin',
@@ -23,13 +23,13 @@ export function verifyEmail(input: { origin: string; to: string; token: string }
     text: [
       'Someone, hopefully you, signed up for Docket with this email address.',
       '',
-      'Confirm it, and finish signing up, by opening this link:',
+      'Confirm it, and choose your password, by opening this link:',
       '',
       link(input.origin, '/signin/verify', input.token),
       '',
       'The link works once, for the next 24 hours.',
       '',
-      'If you did not sign up, ignore this email: no account is made without it.',
+      'If you did not sign up, ignore this email: no account is made unless a password is chosen at that link.',
     ].join('\n'),
   }
 }
@@ -64,7 +64,7 @@ export function resetEmail(input: { origin: string; to: string; token: string })
       '',
       link(input.origin, '/signin/reset', input.token),
       '',
-      'The link works once, for the next 1 hour. Setting a new password signs you out everywhere else.',
+      'The link works once, for the next 1 hour. Setting a new password signs you out everywhere else, and revokes your API tokens, the service account tokens you created (issue those again afterwards) and the apps you connected to Docket.',
       '',
       'If you did not ask, ignore this email: your password stays as it is.',
     ].join('\n'),

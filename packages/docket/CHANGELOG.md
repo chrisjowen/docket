@@ -86,9 +86,15 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
 - Several ways in at once on the multi-tenant server, each turned on in
   `docket-server.yaml`: `auth.google` signs people in with Google (an OAuth
   client's id and secret, called back at `/auth/oidc/google/callback`), and
-  `auth.password.selfService: true` lets anyone sign up with an email and a
-  password, confirmed by an emailed link, with a forgotten password reset by
-  another. The sign-in page shows a button for each provider and one form for
+  `auth.password.selfService: true` lets anyone sign up with an email, then
+  choose their password on the page an emailed link opens (signing up takes
+  no password, so nobody can set the password of an account for an email
+  they do not read), with a forgotten password reset by another link, which
+  also revokes the account's API tokens, the service account tokens it
+  created (issue those again) and its OAuth grants. Password attempts
+  are limited per login (or email) from each address, with a ceiling (100 an
+  hour) across every address, so wrong guesses from one place, or a few,
+  never lock its owner out from another. The sign-in page shows a button for each provider and one form for
   a login or an email. `mail: { smtp, from, user, password }` in
   `docket-server.yaml` (or `DOCKET_MAIL=smtp://host:port`, `DOCKET_MAIL_FROM`,
   `DOCKET_SMTP_USER` and `DOCKET_SMTP_PASSWORD` or
@@ -99,6 +105,10 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   are listed by email.
   `DOCKET_MAIL=dir:<path>` writes each email to a file, outside production,
   for a test or a local preview.
+  Email sign-ins made before this fix had their password set by whoever filled
+  in the sign-up form, so the upgrade clears those passwords and revokes their
+  sessions, API tokens and OAuth grants; those people set a new password by an
+  emailed reset.
 
 ### Users, system accounts, tokens and named connections (multi-tenant server)
 

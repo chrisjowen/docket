@@ -15,26 +15,30 @@ import {
 
 import { MAX_PASSWORD, hashPassword, verifyPassword } from './password.js'
 import { hashSecret, newSecret } from './session.js'
+import { revokeUserCredentials } from './tokens/revocation.js'
 
 /**
  * Self-service email and password sign-in (§8.1), where the operator turns it
- * on (`auth.password.selfService`): anyone may sign up with an email and a
- * password, and confirm the email by a link sent to it; then they sign in
- * with both, and set a new password by another emailed link when they forget
- * it.
+ * on (`auth.password.selfService`): anyone may sign up with an email, and
+ * a link sent to it opens a page where they choose their password; then they
+ * sign in with both, and set a new password by another emailed link when they
+ * forget it.
  *
- * - A sign-up is only its emailed link until that link is followed: the link
- *   carries the password hash of the sign-up that sent it, so whoever reads
- *   the mailbox gets the password they chose, and someone who signs up with
- *   another person's email first plants nothing.
- * - Following the link makes the user, whose identity is the sign-up's own
+ * - A sign-up is only its emailed link until that link is followed, and it
+ *   carries no password: whoever reads the mailbox chooses the password, on
+ *   the page the link opens, and only then is the account made. Someone who
+ *   signs up with another person's email plants nothing, since what they
+ *   typed never becomes the account's password.
+ * - Choosing the password makes the user, whose identity is the sign-up's own
  *   id under the issuer `email`, never the email; like every other way in it
  *   is never joined to another user whose email matches.
  * - Passwords are stored only as salted scrypt hashes (`hashPassword`); each
  *   link's secret only as its SHA-256. A link is used once and expires: a
  *   confirmation after a day, a password reset after an hour. A newer reset
  *   retires the older; following any link retires every other of its kind.
- * - Setting a new password ends every session the user has.
+ * - Setting a new password ends every session the user has, and revokes every
+ *   API token they own or made (a system account's included) and every OAuth
+ *   grant they approved.
  *
  * Nothing here says whether an email has an account: the caller answers
  * every sign-up and reset request alike, and these functions return what to
@@ -80,7 +84,7 @@ export function checkNewPassword(password: string): void {
 const cleanName = (name: string | null | undefined) => name?.trim().slice(0, MAX_NAME) || null
 const cleanNext = (next: string | null | undefined) => (next && next.length <= MAX_NEXT ? next : null)
 
-type SigninRow = { id: string; email: string; hash: string; user_id: string }
+type SigninRow = { id: string; email: string; hash: string | null; user_id: string }
 
 async function signinByEmail(tx: Tx, email: string): Promise<SigninRow | null> {
   const { rows } = await tx.query<SigninRow>('SELECT id, email, hash, user_id FROM platform.email_signins WHERE email = $1', [email])
@@ -96,29 +100,26 @@ async function lockEmail(tx: Tx, email: string): Promise<void> {
 }
 
 /**
- * Starts a sign-up: a confirmation link for a new email, carrying the hash of
- * the password chosen now. An email that already has an account gets no
- * link and keeps its password: the caller tells its owner instead.
+ * Starts a sign-up with an email alone: a confirmation link for a new email,
+ * whose page asks the mailbox owner for their password. An email that already
+ * has an account gets no link and keeps its password: the caller tells its
+ * owner instead.
  */
-export async function signUpWithEmail(tx: Tx, input: { email: string; password: string; name?: string | null; next?: string | null; now?: Date }): Promise<EmailSignUp> {
+export async function signUpWithEmail(tx: Tx, input: { email: string; next?: string | null; now?: Date }): Promise<EmailSignUp> {
   const email = signupEmail(input.email)
-  checkNewPassword(input.password)
   const now = input.now ?? new Date()
-  // Hashed whether or not it is kept, so an email with an account answers no faster than a new one.
-  const hash = await hashPassword(input.password)
   await lockEmail(tx, email)
   if (await signinByEmail(tx, email)) return { kind: 'registered', email }
   const token = newSecret()
   const expiresAt = new Date(now.getTime() + VERIFY_TTL_MS)
   await tx.query(
-    `INSERT INTO platform.email_tokens (hash, purpose, email, password_hash, name, next, created_at, expires_at)
-     VALUES ($1, 'verify', $2, $3, $4, $5, $6, $7)`,
-    [hashSecret(token), email, hash, cleanName(input.name), cleanNext(input.next), now, expiresAt],
+    `INSERT INTO platform.email_tokens (hash, purpose, email, next, created_at, expires_at) VALUES ($1, 'verify', $2, $3, $4, $5)`,
+    [hashSecret(token), email, cleanNext(input.next), now, expiresAt],
   )
   return { kind: 'verify', email, token, expiresAt }
 }
 
-type TokenRow = { email: string; password_hash: string | null; name: string | null; next: string | null }
+type TokenRow = { email: string; next: string | null }
 
 /** Uses a link once: the row it names, if it is of this kind, unused and unexpired; null otherwise. */
 async function consume(tx: Tx, purpose: 'verify' | 'reset', token: string, now: Date): Promise<TokenRow | null> {
@@ -126,7 +127,7 @@ async function consume(tx: Tx, purpose: 'verify' | 'reset', token: string, now: 
   const { rows } = await tx.query<TokenRow>(
     `UPDATE platform.email_tokens SET used_at = $3
       WHERE hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $3
-      RETURNING email, password_hash, name, next`,
+      RETURNING email, next`,
     [hashSecret(token), purpose, now],
   )
   return rows[0] ?? null
@@ -138,14 +139,20 @@ async function retire(tx: Tx, purpose: 'verify' | 'reset', email: string, now: D
 }
 
 /**
- * Follows a confirmation link: the email is confirmed, and its account made
- * with the password the link's sign-up chose. Null for a link that is
- * unknown, used, expired, or for an email that has an account by now.
+ * Follows a confirmation link with the password its reader chose there: the
+ * email is confirmed, and its account made with that password (and the name
+ * they gave, if any). Null for a link that is unknown, used, expired, or for
+ * an email that has an account by now.
  */
-export async function verifyEmail(tx: Tx, input: { token: string; now?: Date }): Promise<(EmailEntry & { next: string | null }) | null> {
+export async function verifyEmail(
+  tx: Tx,
+  input: { token: string; password: string; name?: string | null; now?: Date },
+): Promise<(EmailEntry & { next: string | null }) | null> {
+  checkNewPassword(input.password)
   const now = input.now ?? new Date()
   const row = await consume(tx, 'verify', input.token, now)
-  if (!row?.password_hash) return null
+  if (!row) return null
+  const hash = await hashPassword(input.password)
   await lockEmail(tx, row.email)
   if (await signinByEmail(tx, row.email)) return null
   const id = randomUUID()
@@ -154,14 +161,14 @@ export async function verifyEmail(tx: Tx, input: { token: string; now?: Date }):
     issuer: EMAIL_ISSUER,
     subject: id,
     login: oidcLogin('email', { username: null, email: row.email }),
-    name: row.name,
+    name: cleanName(input.name),
     avatarUrl: null,
     emails: [row.email],
   }
   const user = await resolveIdentity(tx, identity)
   await tx.query(
     `INSERT INTO platform.email_signins (id, email, hash, user_id, verified_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5, $5)`,
-    [id, row.email, row.password_hash, user.id, now],
+    [id, row.email, hash, user.id, now],
   )
   await retire(tx, 'verify', row.email, now)
   return { user, identity: identityOf({ id, email: row.email }, user), next: row.next }
@@ -170,11 +177,11 @@ export async function verifyEmail(tx: Tx, input: { token: string; now?: Date }):
 /** A hash no password matches, checked when the email is unknown so a miss takes as long as a wrong password. */
 let decoy: Promise<string> | undefined
 
-/** The person an email and password sign in as, or null: an unknown email, an unconfirmed one and a wrong password look the same, and take as long. */
+/** The person an email and password sign in as, or null: an unknown email, an unconfirmed one, one with no password until it is reset and a wrong password look the same, and take as long. */
 export async function emailSignIn(tx: Tx, input: { email: string; password: string; now?: Date }): Promise<EmailEntry | null> {
   const email = normaliseEmail(input.email)
   const row = email ? await signinByEmail(tx, email) : null
-  if (!row) {
+  if (!row?.hash) {
     await verifyPassword(input.password, await (decoy ??= hashPassword(randomBytes(16).toString('hex'))))
     return null
   }
@@ -208,8 +215,10 @@ export async function requestPasswordReset(tx: Tx, input: { email: string; next?
 }
 
 /**
- * Follows a reset link: the new password replaces the old, and every session
- * the user had ends. Null for a link that is unknown, used or expired.
+ * Follows a reset link: the new password replaces the old, every session the
+ * user had ends, and every API token they own or made (a system account's
+ * included) and OAuth grant they approved is revoked, so nothing a former holder of the password made outlives it.
+ * Null for a link that is unknown, used or expired.
  */
 export async function resetPassword(tx: Tx, input: { token: string; password: string; now?: Date }): Promise<(EmailEntry & { next: string | null }) | null> {
   checkNewPassword(input.password)
@@ -220,6 +229,7 @@ export async function resetPassword(tx: Tx, input: { token: string; password: st
   if (!signin) return null
   await tx.query('UPDATE platform.email_signins SET hash = $2, updated_at = $3 WHERE id = $1', [signin.id, await hashPassword(input.password), now])
   await tx.query('UPDATE platform.sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL', [signin.user_id, now])
+  await revokeUserCredentials(tx, { userId: signin.user_id, by: signin.user_id, now })
   await retire(tx, 'reset', row.email, now)
   const user = await identityUser(tx, { provider: 'password', issuer: EMAIL_ISSUER, subject: signin.id })
   if (!user) return null

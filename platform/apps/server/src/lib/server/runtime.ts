@@ -79,7 +79,7 @@ export interface Runtime {
   oidc: ReadonlyMap<string, OidcProviderConfig>
   /** Whether the operator lists password users (`DOCKET_PASSWORD_USERS`): then the sign-in page asks for a login and password. */
   password: boolean
-  /** Whether anyone may sign up with an email and a password, confirmed by an emailed link (`DOCKET_PASSWORD_SELF_SERVICE`). */
+  /** Whether anyone may sign up with an email, choosing their password on an emailed link (`DOCKET_PASSWORD_SELF_SERVICE`). */
   emailSignup: boolean
   /** The GitHub App repo sync runs as (§14.1); null until its id, slug and private key are configured. */
   githubApp: GitHubApp | null

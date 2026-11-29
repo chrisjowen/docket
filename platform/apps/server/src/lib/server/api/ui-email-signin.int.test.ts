@@ -75,7 +75,7 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     const text = await response.text()
     return { status: response.status, body: text ? JSON.parse(text) : null, cookies: set }
   }
-  const signUp = (to: string, password = 'correct horse battery', extra: Record<string, unknown> = {}) => call('POST', '/api/v1/auth/email/signup', { email: to, password, ...extra })
+  const signUp = (to: string, extra: Record<string, unknown> = {}) => call('POST', '/api/v1/auth/email/signup', { email: to, ...extra })
   const signIn = (login: string, password: string, extra: Record<string, unknown> = {}) => call('POST', '/api/v1/auth/password', { login, password, ...extra })
   /** The token of the last link mailed to an address. */
   const tokenIn = (to: string, path: string) => {
@@ -84,6 +84,9 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     if (!match) throw new Error(`no ${path} link mailed to ${to}`)
     return match[1] as string
   }
+  /** Follows the last confirmation link mailed to an address, choosing this password on its page. */
+  const confirm = (to: string, password = 'correct horse battery', extra: Record<string, unknown> = {}) =>
+    call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify'), password, ...extra })
 
   it('says email sign-up is on', async () => {
     expect((await call('GET', '/api/v1/auth/methods', undefined, { origin: null })).body).toMatchObject({ password: true, email_signup: true })
@@ -91,18 +94,22 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     expect((await call('GET', '/api/v1/auth/methods', undefined, { origin: null })).body).toMatchObject({ email_signup: false })
   })
 
-  it('signs up, confirms the email by its link (signed in, back where it started), then signs in with the password', async () => {
+  it('signs up with an email, sets the password on its link (signed in, back where it started), then signs in with it', async () => {
     const to = email()
-    expect(await signUp(to, 'correct horse battery', { name: 'Ada', next: '/a/acme' })).toMatchObject({ status: 204, cookies: {} })
+    expect(await signUp(to, { next: '/a/acme' })).toMatchObject({ status: 204, cookies: {} })
     expect(mailer.sent.at(-1)).toMatchObject({ to, kind: 'signin', subject: 'Confirm your email for Docket' })
     // Not yet: the same answer as a wrong password.
-    expect(await signIn(to, 'correct horse battery')).toMatchObject({ status: 403, body: { error_description: 'That email and password do not match, or the email is not confirmed yet.' } })
+    expect(await signIn(to, 'correct horse battery')).toMatchObject({ status: 403, body: { error_description: 'That email and password do not match, or the email is not confirmed yet. Forgot your password? Reset it by email.' } })
+    // The link alone makes nothing: it needs the password chosen on its page.
+    expect(await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })).toMatchObject({ status: 400, body: { error: 'invalid_request' } })
 
-    const verified = await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })
+    const verified = await confirm(to, 'correct horse battery', { name: 'Ada' })
     expect(verified).toMatchObject({ status: 200, body: { next: '/a/acme' } })
     expect(verified.cookies[SESSION_COOKIE]).toEqual(expect.any(String))
+    const userId = (await router.withPlatform((tx) => readSession(tx, verified.cookies[SESSION_COOKIE] as string)))?.userId
+    expect((await db.superuser.query('SELECT name, email FROM platform.users WHERE id = $1', [userId])).rows).toEqual([{ name: 'Ada', email: to }])
     // Once only.
-    expect(await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })).toMatchObject({ status: 400, body: { error_description: expect.stringMatching(/expired or was already used/) } })
+    expect(await confirm(to)).toMatchObject({ status: 400, body: { error_description: expect.stringMatching(/expired or was already used/) } })
 
     const signedIn = await signIn(to.toUpperCase(), 'correct horse battery')
     expect(signedIn.status).toBe(204)
@@ -112,11 +119,25 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     expect((await signIn('jo.bloggs', 'correct horse battery')).status).toBe(204)
   })
 
+  it('never lets someone who signs up with another person’s email in with a password of their choosing', async () => {
+    const victim = email()
+    // The attacker signs the victim's email up, sending a password too as the old form did: it is not taken.
+    expect(await signUp(victim, { password: 'the attacker chose this' })).toMatchObject({ status: 204 })
+    expect(mailer.sent.at(-1)?.text).not.toContain('the attacker chose this')
+    // The victim follows the link that reached their mailbox, and chooses their own password.
+    expect((await confirm(victim, 'the victim chose this')).status).toBe(200)
+    expect(await signIn(victim, 'the attacker chose this')).toMatchObject({ status: 403 })
+    expect((await signIn(victim, 'the victim chose this')).status).toBe(204)
+    // Signing the email up again, the attacker gets no link; the owner is told instead.
+    expect(await signUp(victim, { password: 'the attacker chose this' })).toMatchObject({ status: 204 })
+    expect(mailer.sent.at(-1)).toMatchObject({ to: victim, subject: 'You already have a Docket account' })
+  })
+
   it('answers a sign-up for an email with an account the same, and mails its owner instead of a link', async () => {
     const to = email()
     await signUp(to)
-    await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })
-    const again = await signUp(to, 'a different password')
+    await confirm(to)
+    const again = await signUp(to)
     expect(again).toMatchObject({ status: 204, body: null })
     expect(mailer.sent.at(-1)).toMatchObject({ to, subject: 'You already have a Docket account' })
     expect(mailer.sent.at(-1)?.text).not.toContain('token=')
@@ -125,7 +146,7 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
   it('resets a forgotten password by its link, signing in and ending every older session; an unknown email gets the same answer', async () => {
     const to = email()
     await signUp(to)
-    const first = await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })
+    const first = await confirm(to)
     const before = mailer.sent.length
     expect(await call('POST', '/api/v1/auth/email/reset-request', { email: 'nobody-here@example.com' })).toMatchObject({ status: 204, body: null })
     expect(mailer.sent.length).toBe(before)
@@ -146,8 +167,8 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     runtime.signupOpen = false
     const to = email()
     await signUp(to)
-    const refused = await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })
-    expect(refused).toMatchObject({ status: 403, body: { error_description: expect.stringMatching(/^Your email is confirmed\. This server is invite-only/) }, cookies: {} })
+    const refused = await confirm(to)
+    expect(refused).toMatchObject({ status: 403, body: { error_description: expect.stringMatching(/^Your email is confirmed and your password is set\. This server is invite-only/) }, cookies: {} })
     expect(await signIn(to, 'correct horse battery')).toMatchObject({ status: 403, body: { error_description: expect.stringMatching(/invite-only/) } })
     await db.superuser.query("INSERT INTO platform.signin_allowlist (kind, value) VALUES ('email', $1)", [to])
     expect((await signIn(to, 'correct horse battery')).status).toBe(204)
@@ -155,10 +176,14 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
 
   it('refuses a bad address, a short password, and every email call where email sign-up is off', async () => {
     expect(await signUp('not-an-email')).toMatchObject({ status: 400, body: { error_description: 'Enter an email address.' } })
-    expect(await signUp(email(), 'short')).toMatchObject({ status: 400 })
+    const to = email()
+    await signUp(to)
+    expect(await confirm(to, 'short')).toMatchObject({ status: 400, body: { error_description: expect.stringMatching(/at least 10/) } })
+    // A refused password leaves the link for a good one.
+    expect((await confirm(to, 'long enough now')).status).toBe(200)
     runtime.emailSignup = false
     expect((await signUp(email())).status).toBe(404)
-    expect((await call('POST', '/api/v1/auth/email/verify', { token: 'x' })).status).toBe(404)
+    expect((await call('POST', '/api/v1/auth/email/verify', { token: 'x', password: 'a brand new password' })).status).toBe(404)
     expect((await call('POST', '/api/v1/auth/email/reset-request', { email: email() })).status).toBe(404)
     expect((await call('POST', '/api/v1/auth/email/reset', { token: 'x', password: 'a brand new password' })).status).toBe(404)
     // By email, password sign-in is off with it; by login it stays.
@@ -167,7 +192,7 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
   })
 
   it('takes a change only from its own pages', async () => {
-    expect(await call('POST', '/api/v1/auth/email/signup', { email: email(), password: 'correct horse battery' }, { origin: 'https://evil.example' })).toMatchObject({ status: 403, body: { error: 'csrf' } })
+    expect(await call('POST', '/api/v1/auth/email/signup', { email: email() }, { origin: 'https://evil.example' })).toMatchObject({ status: 403, body: { error: 'csrf' } })
     expect(mailer.sent).toEqual([])
   })
 
@@ -177,14 +202,14 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
       // As production would send it: through DOCKET_MAIL=smtp://, to a server on this machine.
       runtime.mailer = mailerFrom(`smtp://127.0.0.1:${smtp.port}`, { production: true, smtp: { from: 'Docket <docket@docket.example>' } })
       const to = email()
-      expect(await signUp(to, 'correct horse battery', { next: '/a/acme' })).toMatchObject({ status: 204 })
+      expect(await signUp(to, { next: '/a/acme' })).toMatchObject({ status: 204 })
       // Sent without the answer waiting on it, so it arrives a moment later.
       await vi.waitFor(() => expect(smtp.sessions.at(-1)?.data).toBeTruthy(), { timeout: 10_000 })
       const session = smtp.sessions.at(-1)
       expect(session?.commands).toContain(`RCPT TO:<${to}>`)
       const link = new URL(/https:\/\/\S+/.exec(bodyOf(session?.data ?? ''))?.[0] ?? '')
       expect(`${link.origin}${link.pathname}`).toBe(`${ORIGIN}/signin/verify`)
-      const verified = await call('POST', '/api/v1/auth/email/verify', { token: link.searchParams.get('token') })
+      const verified = await call('POST', '/api/v1/auth/email/verify', { token: link.searchParams.get('token'), password: 'correct horse battery' })
       expect(verified).toMatchObject({ status: 200, body: { next: '/a/acme' } })
       expect(verified.cookies[SESSION_COOKIE]).toEqual(expect.any(String))
       expect((await signIn(to, 'correct horse battery')).status).toBe(204)
@@ -196,7 +221,7 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
   it('answers a reset request alike when SMTP fails, for an email with an account and one without', async () => {
     const to = email()
     await signUp(to)
-    await call('POST', '/api/v1/auth/email/verify', { token: tokenIn(to, '/signin/verify') })
+    await confirm(to)
     // Nothing listens here: every send fails.
     runtime.mailer = mailerFrom('smtp://127.0.0.1:9', { production: true, smtp: { from: 'docket@docket.example' } })
     expect(await call('POST', '/api/v1/auth/email/reset-request', { email: to })).toMatchObject({ status: 204, body: null })
@@ -219,7 +244,32 @@ describe.skipIf(!TEST_PG_URL)('signing up and in with an email', () => {
     expect((await call('POST', '/api/v1/auth/email/reset-request', { email: email() })).status).toBe(429)
   })
 
-  it('limits password attempts per email, and per client address across emails', async () => {
+  it('never lets wrong passwords from one address lock the account’s owner out from another', async () => {
+    const to = email()
+    await signUp(to)
+    await confirm(to)
+    address = '192.0.2.200'
+    for (let i = 0; i < 10; i++) expect((await signIn(to, 'wrong password!')).status).toBe(403)
+    // From that address, even the right password waits now.
+    expect(await signIn(to, 'correct horse battery')).toMatchObject({ status: 429, body: { error: 'rate_limited' } })
+    address = '198.51.100.200'
+    expect((await signIn(to, 'correct horse battery')).status).toBe(204)
+  })
+
+  it('never lets wrong passwords from two addresses lock the account’s owner out from a third', async () => {
+    const to = email()
+    await signUp(to)
+    await confirm(to)
+    for (const from of ['192.0.2.201', '198.51.100.201']) {
+      address = from
+      for (let i = 0; i < 10; i++) expect((await signIn(to, 'wrong password!')).status).toBe(403)
+      expect((await signIn(to, 'correct horse battery')).status).toBe(429)
+    }
+    address = '203.0.113.201'
+    expect((await signIn(to, 'correct horse battery')).status).toBe(204)
+  })
+
+  it('limits password attempts per email from each address, and per client address across emails', async () => {
     const to = email()
     for (let i = 0; i < 10; i++) expect((await signIn(to, 'wrong password!')).status).toBe(403)
     expect((await signIn(to, 'wrong password!')).status).toBe(429)

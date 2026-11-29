@@ -46,7 +46,7 @@
   {#snippet pitch()}<AuthPitch />{/snippet}
 
   <h2>Choose a new password</h2>
-  <p class="muted">Setting it signs you in here, and out everywhere else.</p>
+  <p class="muted">Setting it signs you in here and out everywhere else, and revokes your API tokens, the service account tokens you created (issue those again afterwards) and the apps you connected to Docket.</p>
   <form class="fields" onsubmit={submit} data-testid="reset-password">
     <label>
       <span>New password</span>

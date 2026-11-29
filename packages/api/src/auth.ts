@@ -5,9 +5,9 @@ import { op } from './define.js'
 /**
  * Signing in, for the web UI's sign-in screens (§8.1): which ways in this
  * server offers, a password or a local preview's one-click sign-in, and,
- * where the operator turns it on, signing up with an email and a password:
- * confirming the email by its emailed link, and setting a new password by
- * another.
+ * where the operator turns it on, signing up with an email: its emailed link
+ * opens a page where the mailbox owner chooses their password, and another
+ * sets a new one.
  * Signing in is signing up while sign-up is open. They take no
  * credential (`auth: []`): a sign-in answers by setting the session cookie,
  * and each change must come from the server's own origin. Signing in with
@@ -24,7 +24,7 @@ export const SignInMethods = z.object({
   oidc: z.array(z.object({ name: z.string(), label: z.string() })),
   /** Whether the operator lists people who sign in with a login and a password. */
   password: z.boolean(),
-  /** Whether anyone may sign up with an email and a password, confirmed by an emailed link; they then sign in with both (`auth.password`). */
+  /** Whether anyone may sign up with an email, choosing their password on the page its emailed link opens; they then sign in with both (`auth.password`). */
   email_signup: z.boolean(),
   /** A local preview's one-click demo login; null in every deployment. */
   demo_login: z.string().nullable(),
@@ -82,10 +82,10 @@ export const AUTH_OPERATIONS = [
     path: '/api/v1/auth/email/signup',
     tag: 'Signing in',
     summary:
-      'Signs up with an email and a password: emails a link that confirms the address and makes the account. The answer is the same whether or not the email already has an account (its owner is emailed about it instead).',
+      'Signs up with an email alone: emails a link that opens a page where the mailbox owner chooses their password (`auth.email.verify`). No password is taken here, so signing up with someone else’s email gives nobody theirs. The answer is the same whether or not the email already has an account (its owner is emailed about it instead).',
     auth: [],
     errors: ['invalid_request', 'csrf', 'not_found', 'rate_limited', 'server_error'],
-    body: z.object({ email: z.string().max(254), password: newPassword, name: z.string().max(200).optional(), next }),
+    body: z.object({ email: z.string().max(254), next }),
     needs: PUBLIC,
     response: null,
     status: 204,
@@ -96,10 +96,10 @@ export const AUTH_OPERATIONS = [
     path: '/api/v1/auth/email/verify',
     tag: 'Signing in',
     summary:
-      'Follows a sign-up’s emailed link: confirms the email, makes the account with the password chosen at sign-up, and signs in (setting the session cookie) where the server lets that email in. A link works once, for a day.',
+      'Follows a sign-up’s emailed link with the password (and, optionally, the name) its reader chose on the page it opened: confirms the email, makes the account with that password, and signs in (setting the session cookie) where the server lets that email in. A link works once, for a day.',
     auth: [],
     errors: ['invalid_request', 'csrf', 'forbidden', 'not_found', 'rate_limited', 'server_error'],
-    body: z.object({ token: emailToken }),
+    body: z.object({ token: emailToken, password: newPassword, name: z.string().max(200).optional() }),
     needs: PUBLIC,
     response: EmailEntered,
     status: 200,
@@ -123,7 +123,7 @@ export const AUTH_OPERATIONS = [
     path: '/api/v1/auth/email/reset',
     tag: 'Signing in',
     summary:
-      'Follows a password-reset link: sets the new password, ends every session the account had, and signs in (setting the session cookie) where the server lets that email in. A link works once, for an hour.',
+      'Follows a password-reset link: sets the new password, ends every session the account had, revokes every API token it owns or created (service accounts’ tokens included, which must be issued again) and OAuth grant it approved, and signs in (setting the session cookie) where the server lets that email in. A link works once, for an hour.',
     auth: [],
     errors: ['invalid_request', 'csrf', 'forbidden', 'not_found', 'rate_limited', 'server_error'],
     body: z.object({ token: emailToken, password: newPassword }),
