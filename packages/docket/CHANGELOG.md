@@ -83,6 +83,22 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   provider, or a password the operator gives them, all as users of the same
   platform, and calls OpenRouter or any OpenAI-compatible model endpoint; the
   start-up lines say which.
+- Several ways in at once on the multi-tenant server, each turned on in
+  `docket-server.yaml`: `auth.google` signs people in with Google (an OAuth
+  client's id and secret, called back at `/auth/oidc/google/callback`), and
+  `auth.password.selfService: true` lets anyone sign up with an email and a
+  password, confirmed by an emailed link, with a forgotten password reset by
+  another. The sign-in page shows a button for each provider and one form for
+  a login or an email. `mail: { smtp, from, user, password }` in
+  `docket-server.yaml` (or `DOCKET_MAIL=smtp://host:port`, `DOCKET_MAIL_FROM`,
+  `DOCKET_SMTP_USER` and `DOCKET_SMTP_PASSWORD` or
+  `DOCKET_SMTP_PASSWORD_FILE` in the environment) sends invite and sign-in
+  emails over SMTP, only ever over TLS for a remote server. A login email
+  sign-up or Google gives (`ada.email`, `ada.google`) cannot be listed under
+  `auth.access.allow` or `admins`, since anyone may choose it: those people
+  are listed by email.
+  `DOCKET_MAIL=dir:<path>` writes each email to a file, outside production,
+  for a test or a local preview.
 
 ### Users, system accounts, tokens and named connections (multi-tenant server)
 

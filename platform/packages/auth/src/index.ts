@@ -13,6 +13,21 @@ export type { OidcIdentity, OidcMetadata, OidcProviderConfig } from './oidc.js'
 export { MIN_PASSWORD, hashPassword, passwordSignIn, syncPasswordUsers, verifyPassword } from './password.js'
 export type { PasswordUser } from './password.js'
 export {
+  MIN_SELF_SERVICE_PASSWORD,
+  RESET_TTL_MS,
+  VERIFY_TTL_MS,
+  checkNewPassword,
+  emailSignIn,
+  pruneEmailTokens,
+  requestPasswordReset,
+  resetPassword,
+  signUpWithEmail,
+  signupEmail,
+  verifyEmail,
+} from './email-signin.js'
+export type { EmailEntry, EmailIdentity, EmailSignUp } from './email-signin.js'
+export { GOOGLE_ISSUER, googleProvider } from './google.js'
+export {
   SESSION_ABSOLUTE_MS,
   SESSION_COOKIE,
   SESSION_IDLE_MS,

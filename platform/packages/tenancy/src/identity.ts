@@ -23,8 +23,10 @@ export type IdentityProvider = 'github' | 'oidc' | 'password'
 
 /** The issuer of every GitHub identity: users.github_id is GitHub's own key, so one GitHub per server. */
 export const GITHUB_ISSUER = 'github'
-/** The issuer of every password identity: this server. */
+/** The issuer of every password identity the operator lists: this server. */
 export const PASSWORD_ISSUER = 'local'
+/** The issuer of every password identity someone signed up for themselves with an email: its subject is the sign-up's own id, never the email. */
+export const EMAIL_ISSUER = 'email'
 
 /** An identity a provider vouched for, as the resolver takes it. */
 export type ExternalIdentity =
@@ -58,6 +60,16 @@ export function isGitHubLogin(login: string): boolean {
 export function normaliseOtherLogin(value: string): string | null {
   const login = value.trim().replace(/^@/, '').toLowerCase()
   return login.length <= MAX_LOGIN && OTHER_LOGIN.test(login) ? login : null
+}
+
+/**
+ * Whether a login is one email sign-up (`ada.email`) or Google (`ada.google`)
+ * gives, a number added when taken: anyone may sign up with any email or make
+ * a Google account, so its first part is theirs to choose, and the login
+ * never stands for a particular person on an allowlist or an admin list.
+ */
+export function isSelfChosenLogin(login: string): boolean {
+  return /\.(?:email|google)(?:-[0-9]+)?$/.test(login.trim().toLowerCase())
 }
 
 /** Any login a user can have: a GitHub login, or another provider's (`normaliseOtherLogin`). */
@@ -124,7 +136,7 @@ export async function resolveIdentity(tx: Tx, identity: ExternalIdentity): Promi
   const login = normaliseOtherLogin(identity.login)
   if (!login) throw new TenancyError('invalid', `not a login for ${identity.provider} sign-in: ${JSON.stringify(identity.login)} (it has a "." or "_", so it is never a GitHub login)`)
   const id = randomUUID()
-  // A password login is the operator's choice and must be free; an OIDC one gets a number until it is.
+  // A listed password user's login is the operator's choice and must be free; any other gets a number until it is.
   for (let attempt = 1; attempt <= 100; attempt++) {
     const candidate = attempt === 1 ? login : `${login.slice(0, MAX_LOGIN - String(attempt).length - 1)}-${attempt}`
     const { rows } = await tx.query<UserRow>(
@@ -138,7 +150,7 @@ export async function resolveIdentity(tx: Tx, identity: ExternalIdentity): Promi
       await recordIdentity(tx, key, id)
       return toUser(rows[0])
     }
-    if (identity.provider === 'password') break
+    if (identity.provider === 'password' && identity.issuer === PASSWORD_ISSUER) break
   }
   throw new TenancyError('conflict', `the login ${login} is already taken`)
 }

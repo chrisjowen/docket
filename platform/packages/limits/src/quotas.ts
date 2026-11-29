@@ -19,6 +19,12 @@ export const RATE_LIMITS = {
   signInPerAddress: perMinute(30),
   /** Password attempts per login, from anywhere: 10, then one every 6 minutes, so guessing one person's password is slow even from many addresses. */
   passwordPerLogin: { capacity: 10, perSecond: 1 / 360 },
+  /** Password attempts per client address, across every login and email: 20, then one every 30 seconds. */
+  passwordPerAddress: { capacity: 20, perSecond: 1 / 30 },
+  /** Sign-up and password-reset emails per address emailed: 3, then one every 20 minutes, so nobody's mailbox is flooded. */
+  emailsPerAddressee: { capacity: 3, perSecond: 1 / 1200 },
+  /** Sign-ups and password-reset requests per client address: 10, then one every 6 minutes. */
+  emailRequestsPerAddress: { capacity: 10, perSecond: 1 / 360 },
   /**
    * Token requests per pending device code (RFC 8628 §3.5): one every 5
    * seconds, the interval the device response advertises, with one poll of
@@ -67,9 +73,28 @@ export function signInLimits(address: string, rule: BucketRule = RATE_LIMITS.sig
   return [{ scope: 'address', what: 'requests', key: `signin:${address}`, rule }]
 }
 
-/** The limit a password attempt counts against, beside its address's sign-in limit. */
-export function passwordLimits(login: string): Limit[] {
-  return [{ scope: 'login', what: 'password attempts', key: `password:${login.toLowerCase()}`, rule: RATE_LIMITS.passwordPerLogin }]
+/**
+ * The limits a password attempt counts against, beside its address's sign-in
+ * limit: its login's (or email's), and, given one, its client address's.
+ */
+export function passwordLimits(login: string, address?: string | null): Limit[] {
+  return [
+    { scope: 'login', what: 'password attempts', key: `password:${login.toLowerCase()}`, rule: RATE_LIMITS.passwordPerLogin },
+    ...(address ? [{ scope: 'address', what: 'password attempts', key: `password-address:${address}`, rule: RATE_LIMITS.passwordPerAddress } satisfies Limit] : []),
+  ]
+}
+
+/**
+ * The limits a request that sends an email counts against (signing up with
+ * an email, asking for a password reset): the address it is sent to, and the
+ * client address asking, whether or not the email has an account, so a
+ * refusal says nothing about it.
+ */
+export function emailRequestLimits(kind: 'signup' | 'reset', email: string, address: string | null): Limit[] {
+  return [
+    { scope: 'email', what: 'emails to this address', key: `email:${email.toLowerCase()}`, rule: RATE_LIMITS.emailsPerAddressee },
+    ...(address ? [{ scope: 'address', what: kind === 'signup' ? 'sign-ups' : 'password resets', key: `email-${kind}:${address}`, rule: RATE_LIMITS.emailRequestsPerAddress } satisfies Limit] : []),
+  ]
 }
 
 /** The OAuth limits' rules, each overridable. */

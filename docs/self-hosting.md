@@ -326,8 +326,9 @@ signed in on the server), or an Ollama model
 
 Everything above is the single-tenant server. The same two commands also run
 the multi-tenant Docket server, the one the hosted Docket Cloud runs: accounts
-with their dockets and members, sign-in with GitHub, any OpenID Connect
-provider or a password, Docket's own OAuth for MCP
+with their dockets and members, sign-in with GitHub, Google, any OpenID
+Connect provider, a password you give someone or an email and password they
+sign up with, Docket's own OAuth for MCP
 clients and the CLI's device sign-in, per-account encryption keys, the
 hash-chained audit log, rate limits and AI budgets, enrichment and
 consolidation, repository sync, and the web app. Its source is in
@@ -401,8 +402,9 @@ ai:
   # primary: local                 # which one the server calls, when there are several
   # models: { cypher: [qwen2.5:7b], synthesis: [llama3.1:8b] }   # what accounts may choose; needed for openai-compatible
 
-auth:
+auth:                              # turn on any of these, together or alone
   github: { clientId: Iv1.example, clientSecret: { file: /run/secrets/docket/github-client-secret } }
+  google: { clientId: 1234.apps.googleusercontent.com, clientSecret: { file: /run/secrets/docket/google-client-secret } }
   oidc:
     sso:                           # any OpenID Connect provider; the name is in its callback URL
       issuer: https://identity.example.com
@@ -412,10 +414,17 @@ auth:
   password:
     users:                         # people you give a password; the list is the config's
       - { login: ops.admin, email: ops@example.com, password: { file: /run/secrets/docket/ops-admin-password } }
+    selfService: true              # and anyone may sign up with an email and a password, confirmed by email
   access:
     signup: invite-only                       # the default; open: anyone who signs in may create an account
     allow: [ada, '@example.com', ops.admin]   # invite-only: besides members and invitees, GitHub logins, emails, @domains, other logins
     admins: [ada, ops.admin]                  # platform administrators: logins or emails
+
+mail:                              # how invite and sign-in emails are sent; email sign-up needs it
+  smtp: smtp://smtp.example.com:587   # STARTTLS; smtps://host:465 for TLS from the start
+  from: 'Docket <docket@example.com>'
+  user: docket
+  password: { file: /run/secrets/docket/smtp-password }
 
 integrations:
   github:
@@ -434,10 +443,13 @@ integrations:
 | `ai.providers` | `openrouter`, with a shared `apiKey` and/or a `provisioningKey` that gives each account a key capped at its budget; or `openai-compatible`, any OpenAI-style chat completions API at a `url`, with an optional `apiKey`. `ai.primary` picks one when there are several. Without one, AI is off and search still works. |
 | `ai.models` | The models accounts may choose from, for `cypher` (graph queries, extraction) and `synthesis` (answers), the first of each the default. Optional for OpenRouter, which has its own list; needed for `openai-compatible`. |
 | `auth.github` | Sign-in with a GitHub OAuth App of your own, called back at `<publicUrl>/auth/github/callback`. |
+| `auth.google` | Sign-in with Google: an OAuth client of your own, `clientId` and `clientSecret`. Called back at `<publicUrl>/auth/oidc/google/callback`. Always Google's own issuer, accounts.google.com; `issuer` stands a test's fake issuer on this machine in for it, outside production only. |
 | `auth.oidc.<name>` | Sign-in with an OpenID Connect provider: `issuer`, `clientId`, `clientSecret`, and optionally `label` and `scopes` (default `profile email`). Called back at `<publicUrl>/auth/oidc/<name>/callback`. |
 | `auth.password.users` | People who sign in with a login and a password you give them: `login`, `password`, and optionally `name` and `email`. |
+| `auth.password.selfService` | `true`: anyone may sign up with an email and a password, confirm the email by an emailed link, and reset a forgotten password by another. `users` may then be left out. Default `false`. |
 | `auth.local` | `{ login }`: one-click sign-in as that login, with no provider: on loopback and outside production only, for a local preview. |
-| `auth.access` | `signup`: `invite-only` (the default), or `open`, where anyone a sign-in provider vouches for may sign in and create an account. `allow`: on an invite-only server, who may sign in and create accounts besides members and invitees: GitHub logins, emails, `@domain`s and other providers' logins. `admins`: platform administrators, by login or email. |
+| `auth.access` | `signup`: `invite-only` (the default), or `open`, where anyone a sign-in provider vouches for may sign in and create an account. `allow`: on an invite-only server, who may sign in and create accounts besides members and invitees: GitHub logins, emails, `@domain`s and other providers' logins. `admins`: platform administrators, by login or email. A login email sign-up or Google gives (`ada.email`, `ada.google`) is refused in both: anyone may choose it, so list those people by email. |
+| `mail` | How invite and sign-in emails are sent: `smtp` (`smtp://host[:port]` or `smtps://host[:port]`), `from`, and optionally `user` and `password` (a secret). Without it, the `DOCKET_MAIL` variables below, if set. |
 | `integrations.github.app` | The GitHub App repository sync and export pull requests run as; separate from sign-in. |
 
 The documented deployment keys `DOCKET_SERVE_CONFIG`, `DOCKET_SERVE_HOST`,
@@ -470,13 +482,25 @@ auth:
 Every way of signing in leads to the same users: memberships, roles, tokens,
 OAuth grants and the audit log do not care how someone signed in. A person's
 identity is the provider's own stable id for them (GitHub's account id, an
-OIDC issuer and `sub`, a password login), never their email. A new identity
+OIDC issuer and `sub`, a password login, an email sign-up's own id), never
+their email. A new identity
 is a new user: two identities are never joined because their emails match,
 so moving a person from one provider to another is an explicit step, not a
 guess.
 
+Turn on as many ways in as you like: the sign-in page shows a button for each
+provider and, with passwords, one form for a login or an email. Each one is
+off until the config names it.
+
 - **GitHub** works as before. Create an OAuth App with the callback
   `<publicUrl>/auth/github/callback`.
+- **Google** needs only an OAuth client: in the Google Cloud console, create
+  an OAuth client ID of type *Web application* with the authorized redirect
+  URI `<publicUrl>/auth/oidc/google/callback`, and give its id and secret as
+  `auth.google`. It is OpenID Connect against `https://accounts.google.com`,
+  as below, under the provider name `google`, so a first sign-in gets a login
+  like `sam.google`, and a Google account's email counts only when Google says
+  it is verified.
 - **OpenID Connect** works with any provider that publishes a discovery
   document, such as Okta, Entra ID, Google, Keycloak, Authentik or Dex. Register a confidential web client with the callback
   `<publicUrl>/auth/oidc/<name>/callback`, and give its issuer exactly as the
@@ -487,13 +511,42 @@ guess.
   email, with a number added if that is taken. Only an email the provider
   says is verified is kept. List an email under `admins` only for a provider
   you trust to verify emails.
-- **Passwords** are for the people you list. Each password is a secret
-  reference, and the server stores only a salted scrypt hash. The list is
-  the config's: the server makes each listed user on first start, sets a new
-  hash when you change their secret and restart, and stops the password of
-  anyone you take off the list. A password login has a `.` or `_` in it, like
-  `jo.bloggs` or `ops_admin`, so no GitHub account can ever have it. Attempts
-  are limited per address and per login. There is no self-service sign-up.
+- **Passwords you give** are for the people you list. Each password is a
+  secret reference, and the server stores only a salted scrypt hash. The list
+  is the config's: the server makes each listed user on first start, sets a
+  new hash when you change their secret and restart, and stops the password
+  of anyone you take off the list. A password login has a `.` or `_` in it,
+  like `jo.bloggs` or `ops_admin`, so no GitHub account can ever have it.
+  Attempts are limited per address and per login.
+- **Email sign-up** (`selfService: true`) lets anyone make their own password
+  sign-in: they give an email, a password of at least 10 characters and
+  optionally a name, and the server emails them a link that confirms the
+  address. Their account exists only once that link is followed, with the
+  password chosen at that sign-up, so signing up with someone else's email
+  first plants nothing. They then sign in with the email and password on the
+  same form, and a forgotten password is reset by an emailed link, which also
+  ends every session they had. Passwords are kept only as salted scrypt
+  hashes and each link only as a SHA-256 hash; a link works once, a
+  confirmation for 24 hours and a reset for one hour. The pages and the API
+  answer a sign-up or a reset alike whether or not the email has an account,
+  and an email that has one gets a note saying so instead of a link. Sign-up
+  and reset requests are limited per address and per email (three emails to
+  one address, then one every 20 minutes), and password attempts per email
+  and per address. Signing in this way gives a login like `ada.email`.
+  Turning `selfService` off turns email sign-in off too. Its emails go
+  through `mail` (or `DOCKET_MAIL`), below: set it to an SMTP server, or
+  nobody outside a local preview receives them. Anyone may sign up with any
+  email, so the login it gives (`ada.email`) cannot be listed under
+  `auth.access.allow` or `admins`; list the person's email instead, which
+  counts once they confirm it. The same holds for Google's logins
+  (`ada.google`), since anyone may make a Google account. Logins from an OIDC
+  provider you run, from a password user you list and from GitHub may be
+  listed as before.
+
+A person who signs in in two ways, say with Google and with an email sign-up
+for the same address, is two users, even though both emails are verified:
+Docket never merges them by email. Invite and add each one you mean to, or
+ask people to keep to one way in.
 
 Who may sign in: with sign-up invite-only (`auth.access.signup:
 invite-only`, the default): members of an account, anyone with an open
@@ -501,12 +554,15 @@ invite (by GitHub login, or by an email a provider has verified), anyone
 holding an open invite's link (an invite by email; one to a GitHub login only
 for that login), and whoever `auth.access.allow` names; only those on `allow`
 may create accounts. Anyone else who signs in is told the server is
-invite-only. With `signup: open`, anyone a sign-in provider you configured
-vouches for may sign in and create accounts. Someone signing in for the first
-time, with no account or invite, starts the quick start (`/quickstart`): a
-personal account of their own with a docket called Me, made at once, then
-connecting their assistant; `/start` still walks them through setting up a
-team account's first space, docket, AI client and invites. A GitHub OAuth App
+invite-only. An email confirmed by email sign-up counts as verified here, as
+a provider's does: someone may sign up on an invite-only server, and once
+their email is confirmed they get in if it is invited or allowed. With
+`signup: open`, anyone a sign-in provider you configured vouches for may sign
+in and create accounts. Someone signing in for the first time, with no
+account or invite, starts the quick start (`/quickstart`): a personal account
+of their own with a docket called Me, made at once, then connecting their
+assistant; `/start` still walks them through setting up a team account's
+first space, docket, AI client and invites. A GitHub OAuth App
 lets any GitHub account in, so open sign-up with GitHub is open to everyone
 on GitHub, each spending your AI key.
 
@@ -543,10 +599,41 @@ its own gets the old default of $20 written down, and every one keeps the
 whole model list, its model choices and the background AI. Only accounts
 made after it take the server's AI allowance.
 
-Invites go by link and by email. The server has no mail transport of its own
-yet: `DOCKET_MAIL=log` (the default) writes each invite email's address and
+Invites go by link and by email. `mail` in `docket-server.yaml` (above)
+names the SMTP server they are sent through. A server started without one
+reads the same from its environment, where `DOCKET_MAIL` picks how emails
+are sent:
+
+```sh
+DOCKET_MAIL=smtp://smtp.example.com:587   # STARTTLS; smtps://host:465 for TLS from the start
+DOCKET_MAIL_FROM='Docket <docket@example.com>'
+DOCKET_SMTP_USER=docket
+DOCKET_SMTP_PASSWORD_FILE=/run/secrets/smtp-password   # or DOCKET_SMTP_PASSWORD
+```
+
+With `smtp://` the server upgrades to TLS by STARTTLS, and refuses to send to
+one that does not offer it, unless it runs on the same machine
+(`localhost`); the user and password are only ever sent over TLS. Neither the
+password nor an email's body is logged. Without an SMTP server,
+`DOCKET_MAIL=log` (the default) writes each invite email's address and
 subject to the log, never its link, and `DOCKET_MAIL=none` sends nothing.
-Either way, whoever invites sees the link once and passes it on.
+Either way, whoever invites sees the link once and passes it on. Outside
+production, `log` writes the whole of an email sign-up's emails too (the
+link that confirms an email, and the one that resets a password), so a local
+preview can follow them, and `DOCKET_MAIL=dir:<path>` writes every email
+whole to a JSON file in that directory, for a test or a preview to read.
+
+A container started without a `docket-server.yaml` reads the same sign-in
+settings from its environment:
+
+| Variable | Setting |
+| --- | --- |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `auth.github` |
+| `DOCKET_GOOGLE_CLIENT_ID`, `DOCKET_GOOGLE_CLIENT_SECRET` (or `DOCKET_GOOGLE_CLIENT_SECRET_FILE`, a mounted file) | `auth.google` |
+| `DOCKET_OIDC_PROVIDERS` | `auth.oidc`: a JSON list, `[{ name, label, issuer, clientId, clientSecret \| clientSecretFile, scopes }]` |
+| `DOCKET_PASSWORD_USERS` | `auth.password.users`: a JSON list, `[{ login, name, email, password \| passwordFile }]` |
+| `DOCKET_PASSWORD_SELF_SERVICE` | `auth.password.selfService`: `true` or `false` |
+| `DOCKET_SIGNUP` | `auth.access.signup` |
 
 ```yaml
 # Single sign-on only, for a company's own install.

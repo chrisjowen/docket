@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Runs Docket Cloud locally against a Postgres container and the fake GitHub:
-// what the Playwright suite starts, and a local preview.
+// Runs Docket Cloud locally against a Postgres container, the fake GitHub and a fake
+// Google (tests/fake-oidc), with email sign-up on: what the Playwright suite starts, and a
+// local preview.
 //
 //   DOCKET_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres node tests/e2e/serve.mjs
 //
 // Environment:
 //   DOCKET_TEST_PG_URL   a superuser URL; the script makes its own database and roles
 //   E2E_DB               database name (default docket_e2e); E2E_FRESH=0 keeps an existing one, and its KEK
-//   E2E_PORT             the app's port (default 4470); E2E_GITHUB_PORT the fake GitHub's (default 4471)
+//   E2E_PORT             the app's port (default 4470); E2E_GITHUB_PORT the fake GitHub's (default 4471);
+//                        E2E_GOOGLE_PORT the fake Google's (default 4472)
+//   E2E_ORIGIN           the app's public origin, when a proxy in front serves it (default http://<E2E_HOST>:<E2E_PORT>)
+//   E2E_GITHUB_PUBLIC_URL where the browser and the app reach the fake GitHub's OAuth, when that proxy serves
+//                        it too (default: its own address). The fake Google is always reached on this machine,
+//                        at http://127.0.0.1:<E2E_GOOGLE_PORT>: the app takes no other issuer for Google
+//   E2E_EMAIL_SIGNUP     true (default) or false: self-service email and password sign-up
+//   E2E_MAIL_DIR         where the app writes each email it sends, a JSON file each (DOCKET_MAIL=dir:);
+//                        default <tmpdir>/docket-<E2E_DB>-mail, emptied at start
 //   E2E_ALLOWLIST        beta allowlist (default alice,carol): who may create accounts when E2E_SIGNUP is invite-only
 //   E2E_SIGNUP           open (default: anyone who signs in may create an account) or invite-only
 //   E2E_ACCOUNTS_PER_PERSON, E2E_ACCOUNT_SEATS, E2E_ACCOUNT_DOCKETS, E2E_DOCUMENTS_PER_DOCKET, E2E_AI_TIER,
@@ -40,7 +49,7 @@
 // the worker syncs them.
 import { spawn } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -49,6 +58,7 @@ import pg from 'pg'
 
 import { startFakeEmbedder } from '../fake-embedder/server.mjs'
 import { startFakeGitHub } from '../fake-github/server.mjs'
+import { startFakeOidc } from '../fake-oidc/server.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const superuserUrl = process.env.DOCKET_TEST_PG_URL
@@ -63,6 +73,7 @@ const app = `${db}_app`
 const fresh = process.env.E2E_FRESH !== '0'
 const port = Number(process.env.E2E_PORT ?? 4470)
 const githubPort = Number(process.env.E2E_GITHUB_PORT ?? 4471)
+const googlePort = Number(process.env.E2E_GOOGLE_PORT ?? 4472)
 const password = `${db}-local-only`
 
 async function prepareDatabase() {
@@ -105,7 +116,7 @@ function withDatabase(url, name) {
 
 await prepareDatabase()
 const demoLogin = process.env.E2E_DEMO_LOGIN ?? ''
-const origin = `http://${process.env.E2E_HOST ?? '127.0.0.1'}:${port}`
+const origin = process.env.E2E_ORIGIN || `http://${process.env.E2E_HOST ?? '127.0.0.1'}:${port}`
 // A throwaway key pair for the fake GitHub App, and a webhook secret: local only, never a real app's.
 const appKeys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -113,6 +124,12 @@ const appKeys = generateKeyPairSync('rsa', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 })
 const webhookSecret = randomBytes(16).toString('hex')
+// The fake Google: any email signs in, verified unless the picker says otherwise. Local only, never a real client.
+const google = await startFakeOidc({ port: googlePort, clientId: 'e2e-google-client', clientSecret: 'e2e-google-secret' })
+// Every email the app sends, a file each, for the suite (and a preview) to read its links.
+const mailDir = process.env.E2E_MAIL_DIR || join(tmpdir(), `docket-${db}-mail`)
+rmSync(mailDir, { recursive: true, force: true })
+mkdirSync(mailDir, { recursive: true })
 const github = await startFakeGitHub({
   port: githubPort,
   clientId: 'e2e-client',
@@ -143,7 +160,7 @@ const shared = {
   GITHUB_APP_SLUG: 'docket-cloud-e2e',
   GITHUB_APP_PRIVATE_KEY: appKeys.privateKey,
   GITHUB_API_URL: github.url,
-  GITHUB_OAUTH_URL: github.url,
+  GITHUB_OAUTH_URL: process.env.E2E_GITHUB_PUBLIC_URL || github.url,
   // The accounts' limits, the same for the app and the worker (which writes repos' documents).
   DOCKET_ACCOUNT_SEATS: process.env.E2E_ACCOUNT_SEATS ?? '25',
   DOCKET_ACCOUNT_DOCKETS: process.env.E2E_ACCOUNT_DOCKETS ?? '5',
@@ -177,6 +194,11 @@ const child = spawn(process.execPath, [join(root, 'apps/server/server.js')], {
     DOCKET_OAUTH_REGISTER_PER_MINUTE: process.env.E2E_OAUTH_PER_MINUTE ?? '1000',
     GITHUB_CLIENT_ID: 'e2e-client',
     GITHUB_CLIENT_SECRET: 'e2e-secret',
+    DOCKET_GOOGLE_CLIENT_ID: 'e2e-google-client',
+    DOCKET_GOOGLE_CLIENT_SECRET: 'e2e-google-secret',
+    DOCKET_GOOGLE_ISSUER: google.issuer,
+    DOCKET_PASSWORD_SELF_SERVICE: process.env.E2E_EMAIL_SIGNUP ?? 'true',
+    DOCKET_MAIL: `dir:${mailDir}`,
     GITHUB_WEBHOOK_SECRET: webhookSecret,
     // Pushes wait a second for more to join them, not ten, so a test sees its push quickly.
     DOCKET_PUSH_DEBOUNCE_MS: process.env.DOCKET_PUSH_DEBOUNCE_MS ?? '1000',
@@ -184,7 +206,7 @@ const child = spawn(process.execPath, [join(root, 'apps/server/server.js')], {
     ...(demoLogin ? { DOCKET_DEMO_LOGIN: demoLogin } : {}),
   },
 })
-console.log(`serve: Docket Cloud at ${origin}/ (fake GitHub at ${github.url}, database ${db})`)
+console.log(`serve: Docket Cloud at ${origin}/ (fake GitHub at ${github.url}, fake Google at ${google.issuer}, mail in ${mailDir}, database ${db})`)
 
 // The worker, when there are stores to project into: it projects them and syncs repos.
 let worker
@@ -223,6 +245,7 @@ const stop = () => {
   worker?.kill('SIGTERM')
   embedder?.server.close()
   github.server.close()
+  google.server.close()
 }
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
@@ -230,5 +253,6 @@ child.on('exit', (code) => {
   worker?.kill('SIGTERM')
   embedder?.server.close()
   github.server.close()
+  google.server.close()
   process.exit(code ?? 0)
 })

@@ -5,7 +5,7 @@
 // `pnpm build` first.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -136,6 +136,8 @@ describe.skipIf(!superuser)('docket serve --config, multi-tenant', () => {
     env = {
       SMOKE_PG_URL: withDatabase(superuser as string, db, `${db}_app`),
       SMOKE_PG_ADMIN_URL: withDatabase(superuser as string, db, `${db}_owner`),
+      // Email sign-up's links, written where the test reads them.
+      DOCKET_MAIL: `dir:${join(dir, 'mail')}`,
     }
     if (stores) {
       embedder = await startFakeEmbedder({ dimension: 32 })
@@ -165,11 +167,13 @@ sources:
     encryptionKey: { file: ./kek, create: true }
 ${workerSources}auth:
   local: { login: alice }
+  google: { clientId: docket, clientSecret: { file: ./oidc-secret }, issuer: ${idp.issuer} }
   oidc:
     dev: { issuer: ${idp.issuer}, clientId: docket, clientSecret: { file: ./oidc-secret }, label: Dev SSO }
   password:
     users:
       - { login: ops.admin, password: { file: ./ops-password }, email: ops@example.com }
+    selfService: true
   access: { signup: invite-only, allow: ['@example.com'] }
 `,
     )
@@ -218,7 +222,7 @@ ${workerSources}auth:
     const { child, url } = await serve(['serve', '--config', join(dir, 'docket-server.yaml'), '--no-ui', '--no-worker'], env)
     try {
       await ready(url)
-      for (const path of ['/', '/signin', '/oauth/consent/x', '/a/acme', '/o/acme', '/orgs/new', '/start', '/invite/dki_x']) {
+      for (const path of ['/', '/signin', '/signup', '/signin/verify', '/oauth/consent/x', '/a/acme', '/o/acme', '/orgs/new', '/start', '/invite/dki_x']) {
         const response = await fetch(`${url}${path}`, { redirect: 'manual' })
         expect(response.status, path).toBe(404)
         expect(await response.text()).toContain('headless')
@@ -230,13 +234,13 @@ ${workerSources}auth:
     }
   }, 120_000)
 
-  it('signs people in with a password and with OIDC, each a user of the same platform', async () => {
+  it('signs people in with a password, with OIDC, with Google and with an email they signed up with, each a user of the same platform', async () => {
     const { child, url } = await serve(['serve', '--config', join(dir, 'docket-server.yaml'), '--no-worker'], env)
     try {
       await ready(url)
       // The sign-in screen offers what the API says this server has.
       const methods = await (await fetch(`${url}/api/v1/auth/methods`)).json()
-      expect(methods).toMatchObject({ oidc: [{ name: 'dev', label: 'Dev SSO' }], password: true })
+      expect(methods).toMatchObject({ oidc: [{ name: 'google', label: 'Google' }, { name: 'dev', label: 'Dev SSO' }], password: true, email_signup: true })
 
       // As the web UI's sign-in screen sends it, from the server's own origin.
       const password = (login: string, secret: string) =>
@@ -257,13 +261,14 @@ ${workerSources}auth:
       expect(me.status).toBe(200)
 
       // OIDC: off to the provider with a state and nonce, and back with a code.
-      const oidc = async (claims: Record<string, unknown>) => {
-        const start = await fetch(`${url}/auth/oidc/dev?next=/`, { redirect: 'manual' })
+      const oidc = async (claims: Record<string, unknown>, provider = 'dev') => {
+        const start = await fetch(`${url}/auth/oidc/${provider}?next=/`, { redirect: 'manual' })
         expect(start.status).toBe(302)
         const authorize = new URL(start.headers.get('location') as string)
         expect(authorize.origin).toBe(idp.issuer)
+        expect(authorize.searchParams.get('redirect_uri')).toBe(`${url}/auth/oidc/${provider}/callback`)
         idp.next = { ...claims, nonce: authorize.searchParams.get('nonce') }
-        return fetch(`${url}/auth/oidc/dev/callback?code=smoke&state=${authorize.searchParams.get('state')}`, {
+        return fetch(`${url}/auth/oidc/${provider}/callback?code=smoke&state=${authorize.searchParams.get('state')}`, {
           redirect: 'manual',
           headers: { cookie: cookieOf(start, 'docket_oidc') as string },
         })
@@ -276,18 +281,37 @@ ${workerSources}auth:
       expect(refused.headers.get('location')).toBe('/signin?error=not-invited')
       expect(cookieOf(refused, 'docket_session')).toBeUndefined()
 
+      // Google: the preset, against the same fake issuer standing in for accounts.google.com.
+      const google = await oidc({ sub: 'g-sam', email: 'sam@example.com', email_verified: true, name: 'Sam' }, 'google')
+      expect(google.headers.get('location')).toBe('/')
+      expect(cookieOf(google, 'docket_session')).toBeDefined()
+
+      // An email and a password: signing up mails a link, which confirms the email and signs in.
+      const post = (path: string, body: unknown) =>
+        fetch(`${url}/api/v1/auth/${path}`, { method: 'POST', headers: { origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      expect((await post('email/signup', { email: 'kim@example.com', password: 'kim chose this password' })).status).toBe(204)
+      const mails = await Promise.all((await readdir(join(dir, 'mail'))).map(async (file) => JSON.parse(await readFile(join(dir, 'mail', file), 'utf8'))))
+      const token = /\/signin\/verify\?token=([A-Za-z0-9_-]+)/.exec(mails.find((mail) => mail.to === 'kim@example.com')?.text ?? '')?.[1]
+      expect(token).toBeDefined()
+      const verified = await post('email/verify', { token })
+      expect(verified.status).toBe(200)
+      expect(cookieOf(verified, 'docket_session')).toBeDefined()
+      expect(cookieOf(await post('password', { login: 'kim@example.com', password: 'kim chose this password' }), 'docket_session')).toBeDefined()
+
       const rows = await admin(async () => {
         const client = new pg.Client({ connectionString: withDatabase(superuser as string, db) })
         await client.connect()
         try {
-          return (await client.query<{ login: string; provider: string }>('SELECT u.login, i.provider FROM platform.users u JOIN platform.identities i ON i.user_id = u.id ORDER BY u.login')).rows
+          return (await client.query<{ login: string; provider: string; issuer: string }>('SELECT u.login, i.provider, i.issuer FROM platform.users u JOIN platform.identities i ON i.user_id = u.id ORDER BY u.login')).rows
         } finally {
           await client.end()
         }
       })
       expect(rows).toEqual([
-        { login: 'jo.dev', provider: 'oidc' },
-        { login: 'ops.admin', provider: 'password' },
+        { login: 'jo.dev', provider: 'oidc', issuer: idp.issuer },
+        { login: 'kim.email', provider: 'password', issuer: 'email' },
+        { login: 'ops.admin', provider: 'password', issuer: 'local' },
+        { login: 'sam.google', provider: 'oidc', issuer: idp.issuer },
       ])
     } finally {
       await stop(child)

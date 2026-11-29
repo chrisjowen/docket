@@ -24,14 +24,14 @@ const serving = existsSync(join(UI_DIR, 'serve.js')) ? await import(pathToFileUR
 
 /**
  * The pages, which a headless server (`--no-ui`) does not serve: the home page and everything
- * under an account (at its address, or an old one that redirects), signing up and invite
- * links, the quick start, the platform operator's pages, and the screens of signing in and of an MCP client's
+ * under an account (at its address, or an old one that redirects), signing up (an account, or
+ * with an email) and invite links, the quick start, the platform operator's pages, and the screens of signing in and of an MCP client's
  * consent - all the web UI's, which a standalone one serves in front of a headless server. The
  * API (signing in and consenting included), MCP, OAuth's endpoints, the GitHub and sign-in
  * redirects and health stay.
  */
 export function isProductPage(pathname) {
-  return pathname === '/' || /^\/(a|o|orgs|admin|start|quickstart|invite|signin|_ui)(\/|$)/.test(pathname) || /^\/oauth\/consent(\/|$)/.test(pathname) || pathname === '/github/setup'
+  return pathname === '/' || /^\/(a|o|orgs|admin|start|quickstart|invite|signin|signup|_ui)(\/|$)/.test(pathname) || /^\/oauth\/consent(\/|$)/.test(pathname) || pathname === '/github/setup'
 }
 
 /** The built web UI (`UI_DIR`), or null when there is none: then its pages are not found, and the server says so. */

@@ -132,6 +132,34 @@
     margin: 0.25rem 0 0;
     color: var(--muted-foreground);
   }
+  /* A form of the signed-out screens: signing in with a password, signing up, a new password. */
+  .panel-body :global(.fields) {
+    display: grid;
+    gap: 0.6rem;
+    margin-block: 1.25rem 1rem;
+  }
+  .panel-body :global(.fields .button) {
+    justify-content: center;
+  }
+  .panel-body :global(.fields label) {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+  }
+  .panel-body :global(.fields em) {
+    font-style: normal;
+    color: var(--muted-foreground);
+  }
+  .panel-body :global(.fields .hint) {
+    margin-top: -0.4rem;
+    font-size: 0.8125rem;
+  }
+  .panel-body :global(.switch) {
+    margin: 0.25rem 0 0;
+    text-align: center;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
   .panel-body :global(.fine) {
     font-size: 0.8125rem;
     color: var(--muted-foreground);
