@@ -3,11 +3,11 @@ import { createMcpServer, InvalidArgumentsError, type CanonicalSource, type Tool
 import { operation, type OperationId } from '@docket/api'
 import { docketCapScope } from '@docket/platform-ai'
 import { audit, type AuditEventInput } from '@docket/platform-audit'
-import { accountMcpUrl, actsFor, principalLabel, scopesOn, type AccountPrincipal, type Principal, type Scope } from '@docket/platform-auth'
+import { accountMcpUrl, actsFor, personalMcpUrl, principalLabel, scopesOn, type AccountPrincipal, type Principal, type Scope } from '@docket/platform-auth'
 import { listSpaces, listWorkspaces, type StoreContext, type Writer } from '@docket/platform-canonical-store'
 import { mcpRateLimit } from '@docket/platform-limits'
 import { SERVER_INSTRUCTIONS, cloudTools, type CloudTool } from '@docket/platform-mcp-tools'
-import { ACCOUNT, accessOf, mayCreateSpace, placeKey, userById, type Tx } from '@docket/platform-tenancy'
+import { ACCOUNT, accessOf, mayCreateSpace, personalAccountOf, placeKey, userById, type Tx } from '@docket/platform-tenancy'
 import type { RequestEvent } from '@sveltejs/kit'
 import { z } from 'zod'
 
@@ -224,10 +224,15 @@ function jsonSchemaOf(schema: z.ZodObject): Record<string, unknown> {
 
 const truthy = (value: string | null) => value === '1' || value === 'true'
 
-export async function handleAccountMcp(event: RequestEvent): Promise<Response> {
+/**
+ * `at` serves another address for the account: the bare `/mcp` (quick start),
+ * once `handlePersonalMcp` has found the caller's personal account. Its
+ * refusals then point at that address, where the client signs in again.
+ */
+export async function handleAccountMcp(event: RequestEvent, at?: { orgSlug: string; resourceUrl: string }): Promise<Response> {
   const runtime = getRuntime()
-  const orgSlug = event.params.acct ?? ''
-  const resourceUrl = accountMcpUrl(runtime.origin, orgSlug)
+  const orgSlug = at?.orgSlug ?? event.params.acct ?? ''
+  const resourceUrl = at?.resourceUrl ?? accountMcpUrl(runtime.origin, orgSlug)
   const base = { ip: clientAddress(event), userAgent: event.request.headers.get('user-agent'), requestId: event.locals.requestId }
   const latency = () => performance.now() - event.locals.startedAt
   const recordRefused = refusedCredentials(event, runtime, resourceUrl)
@@ -532,3 +537,35 @@ export async function handleAccountMcp(event: RequestEvent): Promise<Response> {
   return respond(200, response)
 }
 
+
+/**
+ * The bare MCP address (quick start): `POST /mcp`, one for everyone. A client
+ * signs in to it with OAuth and reaches the signed-in person's personal
+ * account, as its own address (`/mcp/{acct}`) would: every docket the
+ * connection reaches there, Me first among them. A credential for any other
+ * account is refused here, with the challenge that sends the client to sign
+ * in again.
+ */
+export async function handlePersonalMcp(event: RequestEvent): Promise<Response> {
+  const runtime = getRuntime()
+  const resourceUrl = personalMcpUrl(runtime.origin)
+  const address = clientAddress(event) ?? 'unknown'
+  const recordRefused = refusedCredentials(event, runtime, resourceUrl)
+  const blocked = runtime.refusedAuth.check(address)
+  if (!blocked.ok) {
+    return respond(429, { error: 'rate_limited', error_description: 'Too many refused credentials from this address; try again later.' }, { 'retry-after': String(blocked.retryAfterSeconds) })
+  }
+  if (credentialInUrl(event.url)) {
+    await recordRefused('mcp.auth', 'invalid')
+    return refusal(resourceUrl, { status: 400, error: 'invalid_request', description: 'Send the token in the Authorization header, never in the URL.' })
+  }
+  const bearer = bearerOf(event.request)
+  if (!bearer) return refusal(resourceUrl, null)
+  const credential = await runtime.tokens.resolveCredential(bearer)
+  const personal = credential ? await runtime.router.withPlatform((tx) => personalAccountOf(tx, credential.userId)) : null
+  if (!credential || !personal || personal.status !== 'active' || credential.orgId !== personal.id) {
+    await recordRefused('mcp.auth', 'denied')
+    return refusal(resourceUrl, { status: 401, error: 'invalid_token', description: 'This token is not for your personal Docket. Sign in again.' })
+  }
+  return handleAccountMcp(event, { orgSlug: personal.slug, resourceUrl })
+}

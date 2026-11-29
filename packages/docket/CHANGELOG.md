@@ -19,6 +19,10 @@ repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
   or answers the one they have. A personal account is not counted against
   the accounts one person may own, so setting up a team stays open. The API's
   version is now 1.6.
+- One MCP address for everyone, `https://<server>/mcp`: an assistant signs in
+  to it with OAuth in the browser, no keys pasted, and reaches the signed-in
+  person's personal account. Its metadata is at
+  `/.well-known/oauth-protected-resource/mcp`.
 
 ### The multi-tenant server from `docket serve` and `docket open`
 

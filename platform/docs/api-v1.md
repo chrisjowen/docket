@@ -168,3 +168,15 @@ and stores them on the connection; its tokens carry the account, not a
 docket. Writes are the caller's own evidence: a person's through their
 connection or token, a system account's as itself, with no person acting for
 it.
+
+## The bare MCP address
+
+`POST /mcp` is one address for everyone (the quick start's): a client signs in
+to it with OAuth, with `/mcp` as the resource indicator, and reaches the
+signed-in person's personal account (`GET /api/v1/me/personal`), as that
+account's own address would. Its Protected Resource Metadata is at
+`/.well-known/oauth-protected-resource/mcp`. Before anyone signs in the
+resource names no account; the token issued at consent carries the person's
+personal account, made then if they have none. A token or connection for any
+other account is refused at `/mcp` with the challenge that sends the client
+to sign in again.

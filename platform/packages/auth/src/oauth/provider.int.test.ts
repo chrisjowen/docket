@@ -102,7 +102,9 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
       platform,
       cookieKeys: keys,
       isHuman: async (id) => id === 'u-1',
-      resourceFor: async (url) => {
+      resourceFor: async (url, accountId) => {
+        // The bare address (quick start): alice's personal account is Acme; before anyone signs in it names no org yet.
+        if (url === `${origin}/mcp`) return { orgId: accountId === undefined ? null : accountId === 'u-1' ? 'orga' : null, workspaceId: null }
         const parsed = parseMcpResourceUrl(origin, url, { account: true })
         if (parsed?.orgSlug !== 'acme') return null
         // The account's own address (tenancy v2 §4): every docket, chosen at consent.
@@ -429,6 +431,29 @@ describe.skipIf(!TEST_PG_URL)('the OAuth authorization server', () => {
     // An account's resource is still one account's: another's is no resource here.
     const elsewhere = await fetch(`${origin}/oauth/token`, form({ grant_type: 'authorization_code', code: await authorize(clientId, resource, verifier), client_id: clientId, redirect_uri: 'http://127.0.0.1:9/callback', code_verifier: verifier, resource: `${origin}/mcp/other` }))
     expect(elsewhere.status).toBe(400)
+  })
+
+  it('accepts the bare MCP URL before anyone signs in, and binds its token to the personal account of whoever consents (quick start)', async () => {
+    const clientId = await register()
+    const resource = `${origin}/mcp`
+    const verifier = randomBytes(32).toString('base64url')
+    const code = await authorize(clientId, resource, verifier)
+    const exchanged = await fetch(`${origin}/oauth/token`, form({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: 'http://127.0.0.1:9/callback', code_verifier: verifier, resource }))
+    expect(exchanged.status).toBe(200)
+    const tokens = (await exchanged.json()) as { access_token: string; refresh_token: string }
+    const { rows } = await db.superuser.query<{ payload: { aud: string; extra: Record<string, unknown> } }>(
+      "SELECT payload FROM platform.oauth_store WHERE model = 'AccessToken' AND resource = $1",
+      [resource],
+    )
+    // Bound to alice's personal account, as an account's address is: by the connection, not one docket.
+    expect(rows[0]?.payload).toMatchObject({ aud: resource, extra: { org_id: 'orga' } })
+    expect(rows[0]?.payload.extra).not.toHaveProperty('workspace_id')
+    const resolver = tokenResolver({ platform })
+    expect(await resolver.resolveCredential(tokens.access_token)).toMatchObject({ userId: 'u-1', orgId: 'orga', dockets: ['ws1'], audience: null, via: 'oauth' })
+    // A refresh stays on the same account.
+    const refreshed = await fetch(`${origin}/oauth/token`, form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId, resource }))
+    expect(refreshed.status).toBe(200)
+    expect(await resolver.resolveCredential(((await refreshed.json()) as { access_token: string }).access_token)).toMatchObject({ orgId: 'orga' })
   })
 
   it('refuses a resource that is no workspace', async () => {

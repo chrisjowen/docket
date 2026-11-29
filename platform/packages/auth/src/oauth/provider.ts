@@ -73,8 +73,11 @@ export interface OAuthServerOptions {
   /**
    * The org and workspace a canonical MCP URL names, or null when it names
    * none: a docket's, or an account's (tenancy v2 §4), whose workspace is null.
+   * The bare address (`/mcp`, quick start) names the personal account of the
+   * user signing in, `accountId`: before anyone has (`accountId` undefined) it
+   * is still a resource, of no org yet.
    */
-  resourceFor(url: string): Promise<{ orgId: string; workspaceId: string | null } | null>
+  resourceFor(url: string, accountId?: string): Promise<{ orgId: string | null; workspaceId: string | null } | null>
   /** Whether a user id is a human who may hold OAuth grants. */
   isHuman(userId: string): Promise<boolean>
   /**
@@ -452,8 +455,9 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
       origin !== 'null' && (client.redirectUris ?? []).some((uri) => URL.parse(uri)?.origin === origin),
     extraTokenClaims: async (_ctx, token) => {
       if (token.kind !== 'AccessToken' || typeof token.aud !== 'string') return undefined
-      const bound = await options.resourceFor(token.aud)
-      if (!bound) return undefined
+      const bound = await options.resourceFor(token.aud, typeof token.accountId === 'string' ? token.accountId : undefined)
+      // No org (the bare address, for someone with no personal account): the token carries none, so reaches nothing.
+      if (!bound?.orgId) return undefined
       return bound.workspaceId === null ? { org_id: bound.orgId } : { org_id: bound.orgId, workspace_id: bound.workspaceId }
     },
     fetchResponseBodyLimits: { 'client_id metadata document': 64 * 1024 },
@@ -479,7 +483,7 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
         useGrantedResource: async () => true,
         getResourceServerInfo: async (_ctx, resourceIndicator) => {
           if (!(await options.resourceFor(resourceIndicator))) {
-            throw new errors.InvalidTarget('resource is not an account or workspace MCP endpoint on this server')
+            throw new errors.InvalidTarget('resource is not an MCP endpoint on this server')
           }
           return {
             scope: SCOPES.join(' '),
