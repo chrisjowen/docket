@@ -209,7 +209,7 @@ test('agent first, seen in the assistant: a click-through of Claude Code followi
   await chat.getByRole('button', { name: 'Yes' }).click()
   await expect(chat).toContainText('Turn it on?')
   await chat.getByRole('button', { name: 'Turn it on' }).click()
-  await expect(chat).toContainText('npx -y @chrisjowen/docket capture --event session-end --agent claude-code')
+  await expect(chat).toContainText('npx -y @chrisjowen/docket@0.17.0 capture --event session-end --agent claude-code')
   await expect(page.getByText('That’s the whole flow.')).toBeVisible({ timeout: 10_000 })
 })
 
