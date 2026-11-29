@@ -37,9 +37,26 @@ async function linkIn(to: string, subject: RegExp): Promise<string> {
   return `${url.pathname}${url.search}`
 }
 
+/** Signed out: the session cookie gone, whichever page a sign-in landed on (the home page, or a first sign-in's quick start). */
 async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page).toHaveURL(/\/signin$/)
+  await page.context().clearCookies()
+  await page.goto('/signin')
+}
+
+/** Whom the browser is signed in as now, once the sign-in has landed somewhere other than its own screens. */
+async function expectSignedInAs(page: Page, name: string): Promise<string> {
+  await expect(page).not.toHaveURL(/\/(signin|signup)(\/|\?|$)/)
+  let login = ''
+  await expect
+    .poll(async () => {
+      const response = await page.request.get('/api/v1/me')
+      if (!response.ok()) return null
+      const me = (await response.json()) as { user: { name: string | null; login: string } }
+      login = me.user.login
+      return me.user.name
+    })
+    .toBe(name)
+  return login
 }
 
 async function signInWithPassword(page: Page, login: string, password: string) {
@@ -78,12 +95,11 @@ test.describe('signing in other than with GitHub', () => {
 
     // The emailed link confirms the email and signs in; its secret leaves the address bar.
     await page.goto(await linkIn(email, /Confirm your email/))
-    await expect(page.getByRole('heading', { name: 'Welcome, Ada Lovelace' })).toBeVisible()
-    await expect(page.getByTestId('start-signup')).toBeVisible()
+    expect(await expectSignedInAs(page, 'Ada Lovelace')).toMatch(/\.email$/)
     await signOut(page)
 
     await signInWithPassword(page, email, 'analytical engine 1843')
-    await expect(page.getByRole('heading', { name: 'Welcome, Ada Lovelace' })).toBeVisible()
+    await expectSignedInAs(page, 'Ada Lovelace')
     await signOut(page)
 
     // Forgot it: a link by email sets a new one, and signs in.
@@ -97,13 +113,13 @@ test.describe('signing in other than with GitHub', () => {
     await page.getByLabel('New password', { exact: true }).fill('difference engine 1822')
     await page.getByLabel('New password, again').fill('difference engine 1822')
     await page.getByRole('button', { name: 'Set password and sign in' }).click()
-    await expect(page.getByRole('heading', { name: 'Welcome, Ada Lovelace' })).toBeVisible()
+    await expectSignedInAs(page, 'Ada Lovelace')
     await signOut(page)
 
     await signInWithPassword(page, email, 'analytical engine 1843')
     await expect(page.getByRole('alert')).toContainText('do not match')
     await signInWithPassword(page, email, 'difference engine 1822')
-    await expect(page.getByRole('heading', { name: 'Welcome, Ada Lovelace' })).toBeVisible()
+    await expectSignedInAs(page, 'Ada Lovelace')
   })
 
   test('answers alike for an email that has an account, and for one that has none', async ({ page }) => {
@@ -117,7 +133,8 @@ test.describe('signing in other than with GitHub', () => {
       await expect(page.getByTestId('signup-sent')).toContainText(`We sent a link to ${known}`)
     }
     await page.goto(await linkIn(known, /Confirm your email/))
-    await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible()
+    await expect(page).not.toHaveURL(/\/signin\/verify/)
+    await expect.poll(async () => (await page.request.get('/api/v1/me')).status()).toBe(200)
     await signOut(page)
     await page.goto('/signup')
     await page.getByLabel('Email').fill(known)
@@ -152,7 +169,8 @@ test.describe('signing in other than with GitHub', () => {
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Name').fill('Grace Hopper')
     await page.getByRole('button', { name: 'Continue' }).click()
-    await expect(page.getByRole('heading', { name: 'Welcome, Grace Hopper' })).toBeVisible()
+    const login = await expectSignedInAs(page, 'Grace Hopper')
+    expect(login).toMatch(/\.google$/)
     await signOut(page)
 
     // The same Google account again is the same person; an email sign-up with the same address is another, never joined.
@@ -160,9 +178,7 @@ test.describe('signing in other than with GitHub', () => {
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Name').fill('Grace B. Hopper')
     await page.getByRole('button', { name: 'Continue' }).click()
-    // Her name follows the provider, as it does at every sign-in.
-    await expect(page.getByRole('heading', { name: 'Welcome, Grace B. Hopper' })).toBeVisible()
-    const me = await (await page.request.get('/api/v1/me')).json()
-    expect(me.user.login).toMatch(/\.google$/)
+    // The same person, her name following the provider, as it does at every sign-in.
+    expect(await expectSignedInAs(page, 'Grace B. Hopper')).toBe(login)
   })
 })
