@@ -78,7 +78,7 @@ export interface ServeBackend {
    * docket open's page and its reads over the workspace, for a signed-in
    * browser, and its Schema page's changes as `ontology` lets each request.
    */
-  readViews(workspace: ServedWorkspace, options?: { ontology?: (request: IncomingMessage) => Promise<OntologyAccess | null> }): (request: IncomingMessage, response: ServerResponse) => Promise<void>
+  readViews(workspace: ServedWorkspace, options?: { ontology?: (request: IncomingMessage) => Promise<OntologyAccess | null>; mcpPath?: string }): (request: IncomingMessage, response: ServerResponse) => Promise<void>
   /** Resolves once the projections have caught up with every write so far. */
   indexed(workspace: ServedWorkspace): Promise<void>
   /** Resets the workspace's projections and projects every document again. */

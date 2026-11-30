@@ -158,7 +158,7 @@ export function serveHandler(options: ServeHandlerOptions): {
       writer: { actor: `token:${record.name}`, label: `${record.name} via docket serve`, ...(record.actsFor ? { principal: record.actsFor } : {}) }
     }
   }
-  const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace, { ontology: ontologyAccess })]))
+  const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace, { ontology: ontologyAccess, mcpPath: `/mcp/${workspace.slug}` })]))
 
   const workspaceOf = (slug: string | undefined): ServedWorkspace | null => backend.workspaces.find((each) => each.slug === slug) ?? null
   const resourceOf = (workspace: ServedWorkspace, url: string): ServeResource => ({ url, workspaceId: workspace.id, slug: workspace.slug })

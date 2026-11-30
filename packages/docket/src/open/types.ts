@@ -176,7 +176,7 @@ export interface UiHealth {
   /** Pages besides its own that may use the API (`docket open --allow-origin`). */
   allowOrigins: string[]
   /** Where its MCP server answers, over Streamable HTTP (docs/mcp.md). */
-  mcp: '/mcp'
+  mcp: string
 }
 
 /** `GET /api/session`: what the page must send to change anything. Served only to the machine itself. */
