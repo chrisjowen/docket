@@ -95,7 +95,7 @@ export async function activityApi(cwd, request, _access) {
         events.push({
             id: `proposal:${record.id}`,
             at: record.recordedAt,
-            channel: 'mcp',
+            channel: 'recorded',
             action: 'supersede',
             actor: record.recordedBy,
             summary: `${record.supersededBy} replaces ${record.resource}: ${record.reason}`,
@@ -108,7 +108,7 @@ export async function activityApi(cwd, request, _access) {
             events.push({
                 id: `decision:${record.id}`,
                 at: record.decidedAt,
-                channel: record.decidedBy === 'score' ? 'mcp' : 'ui',
+                channel: 'recorded',
                 action,
                 actor: record.decidedBy === 'score' ? 'its evidence' : record.decidedBy,
                 summary: record.rejection ?? record.override ?? `${record.supersededBy} replaces ${record.resource}`,
@@ -118,7 +118,7 @@ export async function activityApi(cwd, request, _access) {
             });
         }
     }
-    events.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     if (pending)
         events.unshift(pending);
     const actors = [...new Set(events.map((event) => event.actor))].sort((a, b) => a.localeCompare(b));

@@ -24,6 +24,7 @@ let server: UiServer | undefined
 let port = 0
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' })
+const gitAt = (at: string, ...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } })
 
 interface Feed {
   events: { id: string; channel: string; action: string; actor: string; summary: string | null; documents: { path: string; change: string }[]; resourceId: string | null; ontology: { number: number } | null }[]
@@ -86,7 +87,21 @@ describe("docket open's Activity API", () => {
     const [first] = body.events
     expect(first).toMatchObject({ id: 'uncommitted', actor: 'Not yet committed' })
     expect(first?.documents).toEqual(expect.arrayContaining([{ path: '.docket/teams/payments.md', change: 'changed' }, { path: '.docket/supersessions.yaml', change: 'added' }]))
-    expect(body.events.find((event) => event.action === 'supersede')).toMatchObject({ channel: 'mcp', resourceId: 'team.payments' })
+    expect(body.events.find((event) => event.action === 'supersede')).toMatchObject({ channel: 'recorded', resourceId: 'team.payments' })
+  })
+
+  it('orders events by the instant they happened, whatever time zone each was recorded in', async () => {
+    await writeFile(join(root, '.docket', 'teams', 'money.md'), doc('team.money', 'team', 'Money and treasury'))
+    git('add', '-A')
+    // 07:00 UTC, written in its author's +08:00.
+    gitAt('2026-11-30T15:00:00+08:00', 'commit', '-qm', 'Rename money')
+    await writeFile(
+      join(root, '.docket', 'ontology-history.yaml'),
+      'versions:\n  - version: 2\n    revision: r2\n    publishedAt: "2026-11-30T09:00:00.000Z"\n    publishedBy: Grace\n    message: Add teams\n    classification: additive\n'
+    )
+    const { body } = await feed()
+    const order = body.events.map((event) => event.summary).filter((summary) => summary === 'Rename money' || summary === 'Add teams')
+    expect(order).toEqual(['Add teams', 'Rename money'])
   })
 
   it('reads a project that is not a git repository, with no commits to show', async () => {

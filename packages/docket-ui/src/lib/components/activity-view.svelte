@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import Bot from '@lucide/svelte/icons/bot'
   import FileText from '@lucide/svelte/icons/file-text'
   import GitBranch from '@lucide/svelte/icons/git-branch'
-  import Globe from '@lucide/svelte/icons/globe'
+  import History from '@lucide/svelte/icons/history'
   import Network from '@lucide/svelte/icons/network'
   import { getNav } from '$lib/nav.svelte.js'
   import { pageSender } from '$lib/schema-client.js'
@@ -19,7 +18,7 @@
   interface Event {
     id: string
     at: string
-    channel: 'repo' | 'ontology' | 'mcp' | 'ui'
+    channel: 'repo' | 'ontology' | 'recorded'
     action: string
     actor: string
     summary: string | null
@@ -51,8 +50,8 @@
   })
 
   const shown = $derived((events ?? []).filter((event) => (!channel || event.channel === channel) && (!actor || event.actor === actor)))
-  const CHANNELS: Record<Event['channel'], string> = { repo: 'Git', ontology: 'Ontology', mcp: 'MCP', ui: 'This page' }
-  const ICONS = { repo: GitBranch, ontology: Network, mcp: Bot, ui: Globe }
+  const CHANNELS: Record<Event['channel'], string> = { repo: 'Git', ontology: 'Ontology', recorded: 'Recorded' }
+  const ICONS = { repo: GitBranch, ontology: Network, recorded: History }
   const ACTIONS: Record<string, string> = {
     commit: 'committed',
     uncommitted: '',

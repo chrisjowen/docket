@@ -38,8 +38,8 @@ const CHANGES: Record<string, string> = { A: 'added', M: 'changed', D: 'removed'
 export interface ActivityEvent {
   id: string
   at: string
-  /** `repo` for a commit or the uncommitted files, `ontology` for a publish, `mcp` for a proposal an agent made, `ui` for a decision. */
-  channel: 'repo' | 'ontology' | 'mcp' | 'ui'
+  /** `repo` for a commit or the uncommitted files, `ontology` for a publish, `recorded` for a proposal or decision, whose channel the project does not record. */
+  channel: 'repo' | 'ontology' | 'recorded'
   action: string
   actor: string
   /** One line saying what happened: a commit's subject, a publish's message, a proposal's reason. */
@@ -113,7 +113,7 @@ export async function activityApi(cwd: string, request: OntologyRequest, _access
     events.push({
       id: `proposal:${record.id}`,
       at: record.recordedAt,
-      channel: 'mcp',
+      channel: 'recorded',
       action: 'supersede',
       actor: record.recordedBy,
       summary: `${record.supersededBy} replaces ${record.resource}: ${record.reason}`,
@@ -126,7 +126,7 @@ export async function activityApi(cwd: string, request: OntologyRequest, _access
       events.push({
         id: `decision:${record.id}`,
         at: record.decidedAt,
-        channel: record.decidedBy === 'score' ? 'mcp' : 'ui',
+        channel: 'recorded',
         action,
         actor: record.decidedBy === 'score' ? 'its evidence' : record.decidedBy,
         summary: record.rejection ?? record.override ?? `${record.supersededBy} replaces ${record.resource}`,
@@ -136,7 +136,7 @@ export async function activityApi(cwd: string, request: OntologyRequest, _access
       })
     }
   }
-  events.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+  events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   if (pending) events.unshift(pending)
 
   const actors = [...new Set(events.map((event) => event.actor))].sort((a, b) => a.localeCompare(b))
