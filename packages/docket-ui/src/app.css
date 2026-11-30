@@ -5,6 +5,7 @@
 @import './lib/styles/fonts.css';
 @import './lib/styles/casebook.css';
 @import './lib/styles/tokens.css';
+@import './lib/schema/schema.css';
 
 /*
  * docket open's page, in Docket Cloud's "Case Record" look: ivory paper, ink

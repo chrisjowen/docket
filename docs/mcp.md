@@ -117,7 +117,10 @@ docket's root, committed with the rest, so git keeps their history:
   file (and, with a migration, the documents it names) and adds the version to
   the history; `expectedHead` is checked against it.
 - **Drafts** from `docket_propose_ontology_change` are saved as
-  `.docket/ontology-drafts/<id>.yaml`.
+  `.docket/ontology-drafts/<id>.yaml`, where `docket open`'s Schema page
+  lists, edits and publishes them too. Each publish also keeps the text it
+  published, and the one it replaced, as `.docket/ontology-versions/v<n>.yaml`,
+  so a version can be diffed and rolled back to.
 - **`docket_search`** looks in the facts the projections hold and the
   subgraphs they return; the project keeps no activity timeline, so
   `include: ["timeline"]` finds nothing and says so. Its `score` is a match's

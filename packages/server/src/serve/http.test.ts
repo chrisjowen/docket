@@ -139,6 +139,53 @@ describe("docket serve's page", () => {
     await fetch(`${serve.running.url}/logout`, { headers: { cookie: session }, redirect: 'manual' })
     expect((await fetch(`${serve.running.url}/api/graph`, { headers: { cookie: session } })).status).toBe(401)
   })
+
+  it("lets the Schema page draft as the token's scopes allow, and publish only for a role that publishes", async () => {
+    const signIn = async (token: string): Promise<string> => {
+      const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token }), redirect: 'manual' })
+      return (signed.headers.get('set-cookie') ?? '').split(';')[0] as string
+    }
+    const call = (session: string, method: string, path: string, body?: unknown, origin = serve.running.url) =>
+      fetch(`${serve.running.url}${path}`, {
+        method,
+        headers: { cookie: session, origin, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) })
+      })
+
+    const editor = await signIn(serve.tokens.editor)
+    const view = (await (await call(editor, 'GET', '/api/ontology')).json()) as { head: { number: number; yaml: string }; can: unknown }
+    expect(view.can).toEqual({ propose: true, publish: false })
+    expect((await call(editor, 'POST', '/api/ontology/drafts', {}, 'http://evil.example')).status).toBe(403)
+    const created = await call(editor, 'POST', '/api/ontology/drafts', {})
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+    const yaml = view.head.yaml.replace(/^resourceTypes:\n/m, 'resourceTypes:\n\n  widget:\n    description: A widget.\n')
+    expect((await call(editor, 'PUT', `/api/ontology/drafts/${id}`, { yaml })).status).toBe(200)
+    expect((await call(editor, 'POST', `/api/ontology/drafts/${id}/publish`, { expected_head: view.head.number })).status).toBe(403)
+
+    const owner = await signIn(serve.tokens.owner)
+    expect(((await (await call(owner, 'GET', '/api/ontology')).json()) as { can: unknown }).can).toEqual({ propose: true, publish: true })
+    const published = await call(owner, 'POST', `/api/ontology/drafts/${id}/publish`, { expected_head: view.head.number })
+    expect(published.status).toBe(200)
+    expect(await published.json()).toEqual({ number: view.head.number + 1 })
+    const { versions } = (await (await call(owner, 'GET', '/api/ontology/versions')).json()) as { versions: { published_by: string }[] }
+    expect(versions[0]?.published_by).toMatch(/^owner-\w+ via docket serve$/)
+
+    const audited = (await readFile(join(serve.config.dataDir, 'audit.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { actor: string; action: string; outcome: string })
+      .filter((line) => line.action.startsWith('ui.ontology'))
+    expect(audited.map(({ action, outcome }) => [action.replace(id, '<id>'), outcome])).toEqual([
+      ['ui.ontology POST /drafts', 'denied'],
+      ['ui.ontology POST /drafts', 'ok'],
+      ['ui.ontology PUT /drafts/<id>', 'ok'],
+      ['ui.ontology POST /drafts/<id>/publish', 'denied'],
+      ['ui.ontology POST /drafts/<id>/publish', 'ok']
+    ])
+    expect(audited.at(-1)?.actor).toMatch(/^token:owner-\w+$/)
+    expect(audited[1]?.actor).toMatch(/^token:editor-\w+$/)
+  })
 })
 
 describe('the docket CLI against docket serve', () => {

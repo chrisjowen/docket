@@ -493,6 +493,22 @@ with a bounded excerpt of each. The older `GET /api/ask?q=` and
 repository root it serves, the pages `--allow-origin` let in, and where its
 MCP server answers.
 
+`/api/ontology` is the Schema page's API, with Docket Cloud's operations and
+field names (`ontology.get`, `.export`, `.versions`, `.drafts.create`,
+`.drafts.update`, `.drafts.delete`, `.publish`, `.rollback`, `.check`,
+`.convert` and `.score` in `@docket/api`) at `/api/ontology[?draft=<id>]`,
+`/api/ontology/export[?v=<n>]`, `/api/ontology/versions`,
+`/api/ontology/drafts[/<id>]`, `/api/ontology/drafts/<id>/publish`,
+`/api/ontology/versions/<n>/rollback`, `/api/ontology/check`,
+`/api/ontology/convert` and `/api/ontology/score`. Drafts are files under
+`.docket/ontology-drafts/`, the text of each version published is kept under
+`.docket/ontology-versions/`, and a publish is checked, migrated and recorded
+in `.docket/ontology-history.yaml` as `docket_publish_ontology_change` does.
+Every change, the dry-run check included, is taken only from docket open's own
+page, with its session token, as a sync is; `docket serve` takes one from a
+signed-in token with `ontology:propose` (drafts) or `ontology:write`
+(publish and roll back).
+
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
 names, input schemas and results, that a self-hosted Docket server and Docket

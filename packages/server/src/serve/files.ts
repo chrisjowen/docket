@@ -129,14 +129,23 @@ export async function filesBackend(config: ServeConfig, options: { syncIntervalM
       if (result.ok && !dryRun) workspace.indexer.kick()
       return result
     },
-    readViews(served) {
+    readViews(served, options = {}) {
       const workspace = of(served)
-      return readViews({
+      const page = readViews({
         cwd: workspace.path,
         sync: workspace.indexer.runner,
         refusal: 'docket serve keeps this index in sync after every write.',
-        summarize: config.ai ?? false
+        summarize: config.ai ?? false,
+        ontology: options.ontology
       })
+      return async (request, response) => {
+        try {
+          await page(request, response)
+        } finally {
+          // A publish can rewrite documents: the projections catch up.
+          if (request.method !== 'GET' && request.method !== 'HEAD' && (request.url ?? '').startsWith('/api/ontology')) workspace.indexer.kick()
+        }
+      }
     },
     async indexed(served) {
       await of(served).indexer.idle()

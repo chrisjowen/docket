@@ -5,7 +5,7 @@ and d3. It is private - `pnpm build` at the workspace root builds it, and the
 `@chrisjowen/docket` build copies `build/` into its own `dist/ui`, which the
 npm package ships.
 
-It has three routes, with one inspector beside them all for an exhibit or a
+It has four routes, with one inspector beside them all for an exhibit or a
 piece of evidence (docs/adapter-spec.md §13):
 
 - **Browse** - the canonical graph with its type and relationship filters, a
@@ -16,6 +16,16 @@ piece of evidence (docs/adapter-spec.md §13):
   drawn by its own renderer (and unknown kinds as structured data), each
   adapter's interpretation, coverage, failures and evidence shown on its own,
   and an optional summary.
+- **Schema** - Docket Cloud's Schema tab over the project's ontology: the
+  published head and its open drafts, the schema editor (types and relations,
+  sources, policies and the YAML), every change checked against every document
+  as it is typed, publishing with a migration, and the history of versions to
+  diff, export and roll back to. It reads and writes `/api/ontology`
+  (`packages/docket/src/open/ontology.ts`). The editor itself is
+  `src/lib/schema/` (Apache-2.0), the same one Docket Cloud's web UI draws
+  (`cloud/`, as `$schema`): it fetches nothing, and calls the `SchemaClient`
+  its page hands it (`src/lib/schema/client.ts`); `src/lib/schema/schema.css`
+  gives it Docket Cloud's look inside the casebook.
 - **Adapters** - each instance's roles, health and freshness. Never its
   configuration.
 

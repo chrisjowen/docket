@@ -3,6 +3,8 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 
+import type { OntologyAccess } from '@chrisjowen/docket/host'
+
 import type { McpHandlerOptions } from '../mcp/handler.js'
 import type { AuditSink } from '../ports.js'
 import type { TokenPrincipal, ServeResource } from './tokens.js'
@@ -72,8 +74,11 @@ export interface ServeBackend {
   /** The documents API (`docket cloud push|pull|status`). */
   documents(workspace: ServedWorkspace, query: DocumentsQuery): Promise<{ documents: ListedDocument[]; next?: string }>
   push(workspace: ServedWorkspace, writer: PushWriter, request: PushRequest, dryRun: boolean): Promise<PushAnswer>
-  /** docket open's page and its reads over the workspace, for a signed-in browser. */
-  readViews(workspace: ServedWorkspace): (request: IncomingMessage, response: ServerResponse) => Promise<void>
+  /**
+   * docket open's page and its reads over the workspace, for a signed-in
+   * browser, and its Schema page's changes as `ontology` lets each request.
+   */
+  readViews(workspace: ServedWorkspace, options?: { ontology?: (request: IncomingMessage) => Promise<OntologyAccess | null> }): (request: IncomingMessage, response: ServerResponse) => Promise<void>
   /** Resolves once the projections have caught up with every write so far. */
   indexed(workspace: ServedWorkspace): Promise<void>
   /** Resets the workspace's projections and projects every document again. */

@@ -2978,7 +2978,9 @@ ServeBackend
           next?: string;
       }>;
       push(workspace: ServedWorkspace, writer: PushWriter, request: PushRequest, dryRun: boolean): Promise<PushAnswer>;
-      readViews(workspace: ServedWorkspace): (request: IncomingMessage, response: ServerResponse) => Promise<void>;
+      readViews(workspace: ServedWorkspace, options?: {
+          ontology?: (request: IncomingMessage) => Promise<OntologyAccess | null>;
+      }): (request: IncomingMessage, response: ServerResponse) => Promise<void>;
       indexed(workspace: ServedWorkspace): Promise<void>;
       rebuild(workspace: ServedWorkspace): Promise<void>;
       ready(): Promise<{

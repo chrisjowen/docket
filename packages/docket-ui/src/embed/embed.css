@@ -1,6 +1,7 @@
 @import 'tailwindcss' source(none);
 @import 'tw-animate-css';
 @import '../lib/styles/casebook.css';
+@import '../lib/schema/schema.css';
 
 /*
  * The casebook inside Wheelhouse: these styles go into the element's shadow

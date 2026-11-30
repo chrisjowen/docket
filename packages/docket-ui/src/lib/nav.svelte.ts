@@ -1,16 +1,17 @@
 import { getContext, setContext } from 'svelte'
 
 /*
- * Moving between the casebook's three views. Served by docket open, each is a
+ * Moving between the casebook's views. Served by docket open, each is a
  * route with its own address; drawn inside another page - Wheelhouse's - the
  * page's address is not the casebook's, so the view is kept in memory.
  */
 
-export type Route = 'browse' | 'ask' | 'adapters'
+export type Route = 'browse' | 'ask' | 'schema' | 'adapters'
 
 export const ROUTES: readonly { id: Route; label: string }[] = [
   { id: 'browse', label: 'Browse' },
   { id: 'ask', label: 'Ask' },
+  { id: 'schema', label: 'Schema' },
   { id: 'adapters', label: 'Adapters' }
 ]
 

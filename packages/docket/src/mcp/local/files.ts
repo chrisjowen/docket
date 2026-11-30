@@ -155,7 +155,7 @@ export async function writeText(path: string, text: string): Promise<void> {
 export const removeFile = (path: string): Promise<void> => rm(path, { force: true })
 
 /** The file a store record is kept in, under the docket's root. */
-const recordFile = (workspace: Store, name: string): string => (workspace.root === '.' ? name : `${workspace.root}/${name}`)
+export const recordFile = (workspace: Store, name: string): string => (workspace.root === '.' ? name : `${workspace.root}/${name}`)
 
 /** What reading and writing the store's own records needs: where the project and its docket are. */
 export type Store = Pick<LocalWorkspace, 'resolved' | 'root'>
@@ -298,6 +298,8 @@ export interface LocalVersion {
   publishedBy: string
   message: string | null
   classification: Classification
+  /** Where the published text started, as the Schema page's drafts say: `editor`, `template:<id>`, `import`, `rollback:v<n>`. */
+  source?: string
   migration?: Migration[]
   dispositions?: { resourceId: string; disposition: Disposition }[]
 }
@@ -305,8 +307,9 @@ export interface LocalVersion {
 export const HISTORY_FILE = 'ontology-history.yaml'
 const HISTORY_HEADER = `
 The ontology versions published through docket's MCP server
-(docket_publish_ontology_change). The text of each is in git's history of the
-ontology file; restore an earlier one from there.`
+(docket_publish_ontology_change) or its Schema page. The text each was
+published with is kept in ontology-versions/; those published before that are
+in git's history of the ontology file.`
 
 export const historyPath = (workspace: Store): string => recordFile(workspace, HISTORY_FILE)
 

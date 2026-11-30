@@ -3,14 +3,19 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { loadConfig } from '../config/loader.js';
+import { readWorkspace } from '../mcp/local/files.js';
+import { localPrincipal, localWriter } from '../mcp/local/tools.js';
 import { createMcpServer, INVALID_REQUEST, PARSE_ERROR } from '../mcp/server.js';
 import { AskCancelledError, AskRequestError, askProject } from '../query/ask.js';
 import { EvidenceRequestError, readEvidenceBody, resolveReferences } from '../query/evidence.js';
 import { takeSnapshot } from '../query/snapshot.js';
 import { adaptersStatus } from '../query/status.js';
+import { MAX_ONTOLOGY_BYTES } from '../workspace/ontology/yaml-io.js';
 import { ask } from './ask.js';
 import { chat } from './chat.js';
 import { readGraph } from './graph.js';
+import { OntologyApiError, ontologyApi } from './ontology.js';
 import { SyncBusyError, SyncRunner } from './sync-run.js';
 /** Tried first so the UI keeps one address between runs; any free port when it is taken. */
 export const DEFAULT_PORT = 4380;
@@ -74,9 +79,13 @@ export const allowedOrigin = (raw) => {
 };
 class HttpError extends Error {
     status;
-    constructor(status, message) {
+    detail;
+    constructor(status, message, 
+    /** More for the page to read beside the message, such as the check a publish was refused on. */
+    detail = {}) {
         super(message);
         this.status = status;
+        this.detail = detail;
     }
 }
 const sendJson = (response, status, body) => {
@@ -103,6 +112,8 @@ const question = (url) => {
 };
 /** A JSON body is a question or a handful of references: anything larger is refused. */
 const MAX_BODY_BYTES = 256 * 1024;
+/** An ontology request's body: the text, JSON-escaped, and the migration, message and dispositions beside it. */
+const MAX_ONTOLOGY_BODY_BYTES = 2 * MAX_ONTOLOGY_BYTES + 256 * 1024;
 /** A request id the client chose: short and printable, so it is safe to log and echo. */
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /**
@@ -156,15 +167,16 @@ const syncBody = (body) => {
     return [...new Set(adapters)];
 };
 const readJson = (request, response, options = {}) => new Promise((done, fail) => {
+    const limit = options.limit ?? MAX_BODY_BYTES;
     const chunks = [];
     let size = 0;
     request.on('data', (chunk) => {
         size += chunk.length;
-        if (size > MAX_BODY_BYTES) {
+        if (size > limit) {
             request.removeAllListeners('data');
             request.resume();
             response.setHeader('connection', 'close');
-            fail(new HttpError(413, `The request body is larger than ${MAX_BODY_BYTES} bytes.`));
+            fail(new HttpError(413, `The request body is larger than ${limit} bytes.`));
             return;
         }
         chunks.push(chunk);
@@ -251,6 +263,47 @@ const coordinatedAsk = async (request, response, cwd, inFlight, summarize) => {
         inFlight.delete(requestId);
     }
 };
+/** Reads only, for a caller the server lets change nothing. */
+const READ_ONLY_ONTOLOGY = { propose: false, publish: false, writer: { actor: 'anonymous', label: 'anonymous' } };
+/**
+ * What the request may do to the ontology: a server's own answer; else, on
+ * docket open, everything - a change only from its own page (`pageChange`),
+ * as the person at this machine.
+ */
+const ontologyAccess = async (request, context, change) => {
+    if (context.ontology)
+        return (await context.ontology(request)) ?? READ_ONLY_ONTOLOGY;
+    if (context.readOnly)
+        return READ_ONLY_ONTOLOGY;
+    if (change)
+        pageChange(request, context.port, context.token, context.allowOrigins);
+    const { actor } = localWriter();
+    const user = actor.replace(/^local:/, '');
+    const people = (await readWorkspace(await loadConfig(context.cwd))).people;
+    return { propose: true, publish: true, writer: { actor, label: `${user} via docket open`, principal: localPrincipal(people) } };
+};
+/** `/api/ontology/...`: the Schema page's API (`ontology.ts`). */
+const ontologyRoute = async (request, response, url, context) => {
+    const method = request.method ?? 'GET';
+    const change = method !== 'GET' && method !== 'HEAD';
+    const access = await ontologyAccess(request, context, change);
+    try {
+        const answer = await ontologyApi(context.cwd, { method, rest: url.pathname.slice('/api/ontology'.length), query: url.searchParams, body: () => readJson(request, response, { allowEmpty: true, limit: MAX_ONTOLOGY_BODY_BYTES }) }, access);
+        if (!answer)
+            throw new HttpError(404, `No API at ${url.pathname}`);
+        response.statusCode = answer.status;
+        return answer.body;
+    }
+    catch (cause) {
+        if (cause instanceof OntologyApiError) {
+            const { allow, ...detail } = cause.detail;
+            if (typeof allow === 'string')
+                response.setHeader('allow', allow);
+            throw new HttpError(cause.status, cause.message, detail);
+        }
+        throw cause;
+    }
+};
 const api = async (request, response, url, context) => {
     const { cwd, inFlight } = context;
     const method = request.method ?? 'GET';
@@ -260,6 +313,8 @@ const api = async (request, response, url, context) => {
             throw new HttpError(405, `${url.pathname} answers ${methods.join(' and ')}, not ${method}.`);
         }
     };
+    if (url.pathname === '/api/ontology' || url.pathname.startsWith('/api/ontology/'))
+        return ontologyRoute(request, response, url, context);
     const cancel = /^\/api\/ask\/([^/]+)$/.exec(url.pathname);
     if (cancel) {
         allow('DELETE');
@@ -371,7 +426,7 @@ const serveFile = (response, file, head) => {
         createReadStream(file).pipe(response);
 };
 /** The methods and request headers another allowed page may use. */
-const CORS_METHODS = 'GET, HEAD, POST, DELETE';
+const CORS_METHODS = 'GET, HEAD, POST, PUT, DELETE';
 const CORS_HEADERS = `content-type, ${SESSION_HEADER}`;
 /**
  * Lets a page `--allow-origin` named read the API's answers, and answers its
@@ -462,13 +517,19 @@ const handle = async (request, response, options) => {
             return;
         try {
             const body = await api(request, response, url, options);
-            if (!response.destroyed)
-                sendJson(response, response.statusCode === 202 ? 202 : 200, body);
+            if (response.destroyed)
+                return;
+            if (response.statusCode === 204) {
+                response.writeHead(204, { 'cache-control': 'no-store' });
+                response.end();
+            }
+            else
+                sendJson(response, response.statusCode === 201 || response.statusCode === 202 ? response.statusCode : 200, body);
         }
         catch (cause) {
             const status = cause instanceof HttpError ? cause.status : 500;
             if (!response.headersSent && !response.destroyed) {
-                sendJson(response, status, { error: cause instanceof Error ? cause.message : String(cause) });
+                sendJson(response, status, { ...(cause instanceof HttpError ? cause.detail : {}), error: cause instanceof Error ? cause.message : String(cause) });
             }
         }
         return;
@@ -597,9 +658,10 @@ export const startUiServer = async (options) => {
  * docket open's page and its API's reads over a project, as one request
  * handler, for a server that listens itself and decides who may reach them
  * (`docket serve`): the graph, questions, adapter status, evidence and how
- * the index stands. It never starts a sync, hands out a session or answers
- * MCP: the server keeps the index in sync and serves MCP with its own
- * credentials.
+ * the index stands, and the Schema page's API, changing the ontology only as
+ * `ontology` lets each request. It never starts a sync, hands out a session
+ * or answers MCP: the server keeps the index in sync and serves MCP with its
+ * own credentials.
  */
 export const readViews = (options) => {
     const context = {
@@ -613,7 +675,8 @@ export const readViews = (options) => {
         sync: options.sync ?? new SyncRunner(options.cwd),
         token: '',
         port: 0,
-        mcp: null
+        mcp: null,
+        ontology: options.ontology
     };
     return (request, response) => handle(request, response, context);
 };

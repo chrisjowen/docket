@@ -3525,6 +3525,17 @@ LOCK_WAIT_MS
 lockFile
   export declare const lockFile: (resolved: ResolvedConfig) => string;
 
+OntologyAccess
+  export interface OntologyAccess {
+      propose: boolean;
+      publish: boolean;
+      writer: {
+          actor: string;
+          label: string;
+          principal?: string | undefined;
+      };
+  }
+
 ProjectDocument
   export interface ProjectDocument {
       path: string;
@@ -3612,6 +3623,7 @@ ReadViewsOptions
       sync?: SyncRunner | undefined;
       refusal?: string | undefined;
       summarize?: SummarizeConfig | false | undefined;
+      ontology?: ((request: IncomingMessage) => Promise<OntologyAccess | null>) | undefined;
   }
 
 ResolvedConfig
