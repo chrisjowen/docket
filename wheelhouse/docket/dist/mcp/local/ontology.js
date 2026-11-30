@@ -6,6 +6,7 @@ import { proposedText } from '../../workspace/ontology/propose.js';
 import { importYaml } from '../../workspace/ontology/yaml-io.js';
 import { promoteProposals } from './write.js';
 import { absolute, draftPath, headOf, readHistory, snapshotOf, snapshotProposals, writeHistory, writeText } from './files.js';
+import { readVersionText, writeDraft, writeVersionText } from './drafts.js';
 /*
  * The ontology's lifecycle over a project's files, through the same change
  * check a server publishes through: a proposal is a draft file beside the
@@ -30,8 +31,7 @@ export async function proposeOntologyChange(workspace, writer, proposal) {
     const draftId = randomUUID();
     const path = draftPath(workspace, draftId);
     const message = proposal.message?.trim() || `Proposed by ${writer.label}`;
-    const header = [`Draft ${draftId}, against v${check.head}: ${check.classification}.`, ...message.split('\n')].map((line) => `# ${line}`).join('\n');
-    await writeText(absolute(workspace.resolved, path), `${header}\n${yaml.endsWith('\n') ? yaml : `${yaml}\n`}`);
+    await writeDraft(workspace, { id: draftId, parentNumber: check.head, author: writer.label, source: 'mcp', message, yaml, classification: check.classification });
     return { draftId, path, check };
 }
 /**
@@ -71,6 +71,11 @@ export async function publishOntologyChange(workspace, writer, change, options =
         throw new OntologyNarrowingChange(check);
     for (const rewrite of rewrites)
         await writeText(absolute(workspace.resolved, rewrite.path), rewrite.raw);
+    // The texts first, so a version the history names always has its text kept: the
+    // head being replaced too, when it is the file as it was and nothing kept it yet.
+    if (head && current > 0 && (await readVersionText(workspace, current)) === null)
+        await writeVersionText(workspace, current, head.text);
+    await writeVersionText(workspace, version, yaml);
     await writeText(workspace.resolved.ontologyPath, yaml);
     // A published policy can carry a pending supersede proposal over its bar: record it accepted.
     await promoteProposals({ ...workspace, ontology: { ...(workspace.ontology ?? { revision: '', changedAt: now }), text: yaml, ontology } }, { now: () => now });
@@ -84,6 +89,7 @@ export async function publishOntologyChange(workspace, writer, change, options =
             publishedBy: writer.label,
             message: change.message?.trim() || `Published by ${writer.label}`,
             classification: check.classification,
+            ...(options.source ? { source: options.source } : {}),
             ...(migration.length ? { migration } : {}),
             ...(dispositions.length ? { dispositions } : {})
         }

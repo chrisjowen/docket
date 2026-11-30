@@ -1,5 +1,4 @@
 <script lang="ts">
-  import '$lib/schema/schema.css'
   import { onMount } from 'svelte'
   import Download from '@lucide/svelte/icons/download'
   import FileUp from '@lucide/svelte/icons/file-up'

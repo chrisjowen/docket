@@ -102,7 +102,7 @@ export async function writeText(path, text) {
 }
 export const removeFile = (path) => rm(path, { force: true });
 /** The file a store record is kept in, under the docket's root. */
-const recordFile = (workspace, name) => (workspace.root === '.' ? name : `${workspace.root}/${name}`);
+export const recordFile = (workspace, name) => (workspace.root === '.' ? name : `${workspace.root}/${name}`);
 /** The store of a project, without reading its documents. */
 export const storeOf = (resolved) => ({ resolved, root: posix(relative(resolved.projectRoot, resolved.memoryRoot)) || '.' });
 export async function readRecords(workspace, name, key) {
@@ -186,8 +186,9 @@ export async function liveSupersessions(workspace, now = new Date()) {
 export const HISTORY_FILE = 'ontology-history.yaml';
 const HISTORY_HEADER = `
 The ontology versions published through docket's MCP server
-(docket_publish_ontology_change). The text of each is in git's history of the
-ontology file; restore an earlier one from there.`;
+(docket_publish_ontology_change) or its Schema page. The text each was
+published with is kept in ontology-versions/; those published before that are
+in git's history of the ontology file.`;
 export const historyPath = (workspace) => recordFile(workspace, HISTORY_FILE);
 export const readHistory = (workspace) => readRecords(workspace, HISTORY_FILE, 'versions');
 export const writeHistory = (workspace, versions) => writeRecords(workspace, HISTORY_FILE, HISTORY_HEADER, 'versions', versions);
