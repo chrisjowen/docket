@@ -16,6 +16,7 @@ import { ask } from './ask.js';
 import { chat } from './chat.js';
 import { readGraph } from './graph.js';
 import { OntologyApiError, ontologyApi } from './ontology.js';
+import { activityApi } from './activity.js';
 import { documentsApi } from './documents.js';
 import { proposalsApi } from './proposals.js';
 import { SyncBusyError, SyncRunner } from './sync-run.js';
@@ -288,10 +289,11 @@ const ontologyAccess = async (request, context, change) => {
 const PAGE_APIS = {
     '/api/ontology': ontologyApi,
     '/api/proposals': proposalsApi,
-    '/api/documents': documentsApi
+    '/api/documents': documentsApi,
+    '/api/activity': activityApi
 };
 const pageApiOf = (pathname) => Object.keys(PAGE_APIS).find((base) => pathname === base || pathname.startsWith(`${base}/`)) ?? null;
-/** `/api/ontology/...`, `/api/proposals/...` and `/api/documents/...`. */
+/** `/api/ontology/...`, `/api/proposals/...`, `/api/documents/...` and `/api/activity`. */
 const pageRoute = async (request, response, url, context, base) => {
     const method = request.method ?? 'GET';
     const change = method !== 'GET' && method !== 'HEAD';

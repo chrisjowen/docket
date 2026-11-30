@@ -5,7 +5,7 @@ and d3. It is private - `pnpm build` at the workspace root builds it, and the
 `@chrisjowen/docket` build copies `build/` into its own `dist/ui`, which the
 npm package ships.
 
-It has six routes, with one inspector beside them all for an exhibit or a
+It has seven routes, with one inspector beside them all for an exhibit or a
 piece of evidence (docs/adapter-spec.md §13):
 
 - **Browse** - the canonical graph with its type and relationship filters, a
@@ -22,6 +22,11 @@ piece of evidence (docs/adapter-spec.md §13):
   It reads and writes `/api/documents` (`packages/docket/src/open/documents.ts`).
   The list and the document view are `src/lib/documents/` (Apache-2.0), the
   same ones Docket Cloud draws (`$documents`).
+- **Activity** - Docket Cloud's Activity tab, read back from what the
+  project records: commits of its documents by their authors, the files not
+  yet committed, ontology publishes and supersede proposals, filtered by
+  channel and by who. It reads `/api/activity`
+  (`packages/docket/src/open/activity.ts`).
 - **Proposals** - Docket Cloud's Proposals tab over the project's supersede
   proposals: the queue by status, and one in full - the two records, its
   evidence explained (`src/lib/trust/why.svelte`), what would carry it, what
