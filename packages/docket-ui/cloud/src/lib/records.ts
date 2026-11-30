@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ResponseBody } from '@docket/api'
 
-import { attributesFromForm, evidenceFromForm, type CaptureProblem, type CaptureVocabulary } from '$platform/graph/capture'
+import { attributesFromForm, evidenceFromForm, type CaptureProblem, type CaptureVocabulary } from '$capture/capture'
 import type { GraphHistory } from '$platform/graph/browse'
 
 import { fail, text, type PageAction } from './actions'

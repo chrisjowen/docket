@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script lang="ts">
-  import { enhance } from '$app/forms'
+  import { applyAction, enhance } from '$app/forms'
   import { invalidateAll, replaceState } from '$app/navigation'
   import { page } from '$app/state'
   import { Hourglass, Maximize2, Minimize2, Network, PenLine, RefreshCw, Search, SlidersHorizontal, TriangleAlert, X } from '@lucide/svelte'
@@ -8,11 +8,11 @@
   import { SvelteSet } from 'svelte/reactivity'
 
 
-  import { useActions } from '$lib/actions'
+  import { runAction, useActions } from '$lib/actions'
   import { call } from '$lib/api'
   import { historyOf, recordActions } from '$lib/records'
   import Csrf from '$platform/components/csrf.svelte'
-  import CapturePanel from '$platform/components/graph/capture-panel.svelte'
+  import CapturePanel from '$capture/capture-panel.svelte'
   import CardGraph, { type CardNode } from '$platform/components/graph/card-graph.svelte'
   import CaseFile from '$platform/components/graph/case-file.svelte'
   import EvidenceView from '$platform/components/graph/evidence-view.svelte'
@@ -766,8 +766,14 @@
           entities={graph.entities.map(({ id, type, title }) => ({ id, type, title }))}
           edges={graph.edges.map(({ source, rel, target }) => ({ source, rel, target }))}
           {selected}
-          csrf={data.csrf}
           result={form?.capture ?? null}
+          oncapture={async (kind, fields) => {
+            // The page's own action, as the form posted to it; its result applied as `use:enhance` applied it.
+            const result = await runAction(new URL(`?/${kind}`, location.href), fields)
+            if (result.type === 'success') await invalidateAll()
+            await applyAction(result)
+            return { ok: result.type === 'success' }
+          }}
           onclose={() => (capturing = false)}
         />
       </div>

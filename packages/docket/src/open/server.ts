@@ -26,6 +26,7 @@ import { OntologyApiError, ontologyApi, type OntologyAccess, type OntologyAnswer
 import { activityApi } from './activity.js'
 import { documentsApi } from './documents.js'
 import { proposalsApi } from './proposals.js'
+import { recordsApi } from './records.js'
 import { SyncBusyError, SyncRunner } from './sync-run.js'
 import type { UiHealth, UiSession } from './types.js'
 
@@ -385,7 +386,8 @@ const PAGE_APIS: Record<string, (cwd: string, request: OntologyRequest, access: 
   '/api/ontology': ontologyApi,
   '/api/proposals': proposalsApi,
   '/api/documents': documentsApi,
-  '/api/activity': activityApi
+  '/api/activity': activityApi,
+  '/api/records': recordsApi
 }
 
 const pageApiOf = (pathname: string): string | null => Object.keys(PAGE_APIS).find((base) => pathname === base || pathname.startsWith(`${base}/`)) ?? null
@@ -624,7 +626,7 @@ const handle = async (
       if (response.statusCode === 204) {
         response.writeHead(204, { 'cache-control': 'no-store' })
         response.end()
-      } else sendJson(response, response.statusCode === 201 || response.statusCode === 202 ? response.statusCode : 200, body)
+      } else sendJson(response, response.statusCode === 201 || response.statusCode === 202 || response.statusCode >= 400 ? response.statusCode : 200, body)
     } catch (cause) {
       const status = cause instanceof HttpError ? cause.status : 500
       if (!response.headersSent && !response.destroyed) {

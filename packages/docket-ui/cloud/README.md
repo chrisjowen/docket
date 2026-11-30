@@ -89,8 +89,10 @@ draws too; it calls the page through a `SchemaClient` (`editorClient` in
 `src/lib/schema.ts` runs the page's own actions). So are the Proposals queue
 and its evidence view, `packages/docket-ui/src/lib/trust` (`$trust`), whose
 decisions `proposalsPage` in `src/lib/proposals.ts` makes through the page's
-actions; and the Documents list and document view,
-`packages/docket-ui/src/lib/documents` (`$documents`). The build
+actions; the Documents list and document view,
+`packages/docket-ui/src/lib/documents` (`$documents`); and the Record page's
+capture forms, `packages/docket-ui/src/lib/capture` (`$capture`), whose
+writes the page's own actions make. The build
 refuses anything that only runs on the server: the server's own code
 (`$lib/server`, its routes and hooks, any `*.server.*` module), Node's modules,
 SvelteKit's private environment and `$app/server`, the server's packages (bar

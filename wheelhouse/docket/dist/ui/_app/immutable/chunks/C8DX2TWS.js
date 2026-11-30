@@ -1,1 +1,0 @@
-import{d as e,g as t}from"./Bgi5wlUw.js";const l=[{id:"browse",label:"Browse"},{id:"ask",label:"Ask"},{id:"documents",label:"Documents"},{id:"proposals",label:"Proposals"},{id:"activity",label:"Activity"},{id:"schema",label:"Schema"},{id:"adapters",label:"Adapters"}],s=Symbol("nav"),i=a=>e(s,a),d=()=>t(s);export{l as R,d as g,i as s};

@@ -540,6 +540,18 @@ committed as one entry on top, the ontology versions in
 `.docket/ontology-history.yaml`, and the supersede proposals made and decided
 in `.docket/supersessions.yaml`, newest first.
 
+`/api/records` is the capture forms' API, Docket Cloud's
+`records.vocabulary`, `.write`, `.link` and `.evidence`:
+`GET /api/records/vocabulary` says what the forms offer (the ontology's
+types with their attributes, relationships and evidence sources), and
+`POST /api/records/resource` (`{ id, type, title, attributes?, body?, evidence }`),
+`POST /api/records/link` (`{ id, rel, target, evidence }`) and
+`POST /api/records/evidence` (`{ id, link?, evidence }`) write a new
+resource, a link or more evidence through the same layer `docket_remember`
+and `docket_add_evidence` write through, answering the validator's
+diagnostics (400 when it refuses). Writing takes the same page check as above;
+on `docket serve`, a token with `docket:write`.
+
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
 names, input schemas and results, that a self-hosted Docket server and Docket

@@ -303,10 +303,12 @@ also edits the ontology as the signed-in token's scopes allow:
 leaves it) publishes and rolls back. Each such change is recorded in the audit
 log. Its Proposals page decides supersede proposals, and its Documents page
 imports and retires documents, with `docket:write` (see the README's
-`/api/proposals` and `/api/documents`); these are audited too. Its Activity
+`/api/proposals` and `/api/documents`); these are audited too. Its Browse
+page's capture forms write a new resource, a link or more evidence, also
+with `docket:write` and audited (the README's `/api/records`). Its Activity
 page reads the docket's changes back (the README's `/api/activity`). Over
-Postgres the Schema, Proposals, Documents and Activity pages are not served
-yet. The rest of the page reads only. Its answers are summarised with the server's `ai` model, and
+Postgres the Schema, Proposals, Documents and Activity pages and Browse's
+capture forms are not served yet. The rest of the page reads only. Its answers are summarised with the server's `ai` model, and
 not at all without one.
 
 ## `docket_ask`

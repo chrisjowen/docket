@@ -21,6 +21,8 @@ export const SHARED_SCHEMA = join(here, '..', 'src', 'lib', 'schema')
 export const SHARED_TRUST = join(here, '..', 'src', 'lib', 'trust')
 /** The Documents list and document view both this UI and docket open's draw (Apache-2.0, packages/docket-ui/src/lib/documents): `$documents`. */
 export const SHARED_DOCUMENTS = join(here, '..', 'src', 'lib', 'documents')
+/** The Record page's capture forms both this UI and docket open's draw (Apache-2.0, packages/docket-ui/src/lib/capture): `$capture`. */
+export const SHARED_CAPTURE = join(here, '..', 'src', 'lib', 'capture')
 const OWN_LIB = join(SRC, 'lib')
 
 /** Packages the UI may import, by name or name prefix (`d3-` is every d3 module). */
@@ -50,7 +52,7 @@ export function judged(importer) {
   const path = file(importer)
   // Tests run in Node and are never part of the build.
   if (/\.test\.[jt]s$/.test(path)) return false
-  return !path.includes(`${sep}node_modules${sep}`) && (inside(path, SRC) || inside(path, PLATFORM_LIB) || inside(path, SHARED_SCHEMA) || inside(path, SHARED_TRUST) || inside(path, SHARED_DOCUMENTS))
+  return !path.includes(`${sep}node_modules${sep}`) && (inside(path, SRC) || inside(path, PLATFORM_LIB) || inside(path, SHARED_SCHEMA) || inside(path, SHARED_TRUST) || inside(path, SHARED_DOCUMENTS) || inside(path, SHARED_CAPTURE))
 }
 
 /**

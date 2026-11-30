@@ -12,6 +12,11 @@ piece of evidence (docs/adapter-spec.md §13):
   table of exhibits and observations filterable by type, source, date and
   assessment, and a history of dated observations (`eventAt` and `observedAt`
   labelled apart) and supersessions. All of it reads the files, never an index.
+  **Capture** opens Docket Cloud's capture forms over the board - a new
+  resource, a link, or more evidence, each with the evidence its source asks
+  for - writing through `/api/records` (`packages/docket/src/open/records.ts`);
+  the forms are `src/lib/capture/` (Apache-2.0), the same ones Docket Cloud's
+  Record page draws (`$capture`).
 - **Ask** - one question to the configured adapters, every `ResultBlock` kind
   drawn by its own renderer (and unknown kinds as structured data), each
   adapter's interpretation, coverage, failures and evidence shown on its own,
