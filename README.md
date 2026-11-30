@@ -532,6 +532,14 @@ writes docket Markdown files where their records live, and
 keeps its history). Writing and retiring take the same page check as above;
 on `docket serve`, a token with `docket:write`.
 
+`GET /api/activity` is the Activity page's feed, Docket Cloud's
+`activity.list` read back from what the project already records - nothing
+new is written to keep it: each commit git has of the docket's root (the
+documents it added, changed or removed, by its author), the files not yet
+committed as one entry on top, the ontology versions in
+`.docket/ontology-history.yaml`, and the supersede proposals made and decided
+in `.docket/supersessions.yaml`, newest first.
+
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
 names, input schemas and results, that a self-hosted Docket server and Docket

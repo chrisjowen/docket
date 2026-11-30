@@ -11,7 +11,7 @@ const SESSION = "session-1";
 
 const sandboxes = [];
 afterEach(() => {
-  for (const box of sandboxes.splice(0)) fs.rmSync(box.dir, { recursive: true, force: true });
+  for (const box of sandboxes.splice(0)) fs.rmSync(box.dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 function setup() {

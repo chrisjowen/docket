@@ -1,0 +1,1 @@
+import"./CCdntrkh.js";import{s,r as o}from"./TjeP1SOh.js";import{I as a}from"./VNCMfvHM.js";var n=new Set(["$$slots","$$events","$$legacy"]);function m(r,e){let t=o(e,n);const c={name:"git-branch",size:24,node:[["path",{d:"M15 6a9 9 0 0 0-9 9V3"}],["circle",{cx:"18",cy:"6",r:"3"}],["circle",{cx:"6",cy:"18",r:"3"}]]};a(r,s(()=>t,{get icon(){return c}}))}export{m as G};
