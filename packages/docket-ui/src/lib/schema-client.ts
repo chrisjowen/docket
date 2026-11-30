@@ -42,6 +42,8 @@ export interface OntologyVersion {
   migration: string[]
   dispositions: string[]
   changes: { op: string; text: string }[]
+  /** False when `changes` is empty only because its text or its predecessor's is not kept. */
+  diffable?: boolean
   yaml: string
   kept: boolean
 }

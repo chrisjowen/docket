@@ -63,7 +63,7 @@ interface View {
 }
 
 interface Versions {
-  versions: { number: number; message: string | null; source: string; published_by: string; classification: string; changes: { op: string }[]; yaml: string; kept: boolean }[]
+  versions: { number: number; message: string | null; source: string; published_by: string; classification: string; changes: { op: string; text?: string }[]; diffable: boolean; yaml: string; kept: boolean }[]
 }
 
 /** A new type, added to the head's text. */
@@ -275,6 +275,60 @@ describe("docket open's Schema API", () => {
     expect(parseYaml(first.yaml)).not.toHaveProperty('resourceTypes.widget')
     expect((await send('GET', '/api/ontology/export?v=7', own())).status).toBe(404)
     expect((await send('GET', '/api/ontology/export?v=zero', own())).status).toBe(400)
+  })
+
+  it('lists a hand edit between two publishes as its own version, and diffs the next publish from it', async () => {
+    const head = (await get<View>('/api/ontology')).head?.yaml as string
+    const first = await startDraft()
+    await change('PUT', `/api/ontology/drafts/${first}`, { yaml: withWidget(head) })
+    expect((await change('POST', `/api/ontology/drafts/${first}/publish`, { expected_head: 1 })).body).toEqual({ number: 2 })
+
+    const file = join(root, '.docket', 'entities.yaml')
+    const byHand = (await readFile(file, 'utf8')).replace(/^resourceTypes:\n/m, 'resourceTypes:\n\n  gadget:\n    description: A gadget.\n    icon: box\n')
+    await writeFile(file, byHand)
+    expect((await get<View>('/api/ontology')).head?.number).toBe(3)
+
+    const next = await startDraft()
+    await change('PUT', `/api/ontology/drafts/${next}`, { yaml: byHand.replace(/^resourceTypes:\n/m, 'resourceTypes:\n\n  gizmo:\n    description: A gizmo.\n    icon: box\n') })
+    expect((await change('POST', `/api/ontology/drafts/${next}/publish`, { expected_head: 3 })).body).toEqual({ number: 4 })
+
+    const { versions } = await get<Versions>('/api/ontology/versions')
+    expect(versions.map((version) => version.number)).toEqual([4, 3, 2, 1])
+    expect(versions[0]?.changes).toEqual([{ op: '+', text: 'type `gizmo`' }])
+    expect(versions[1]).toMatchObject({ source: 'file', kept: true, diffable: true, changes: [{ op: '+', text: 'type `gadget`' }] })
+  })
+
+  it('says a version has no diff, not no change, when the text before it is not kept', async () => {
+    const id = await startDraft()
+    const head = (await get<View>('/api/ontology')).head?.yaml as string
+    await change('PUT', `/api/ontology/drafts/${id}`, { yaml: withWidget(head) })
+    await change('POST', `/api/ontology/drafts/${id}/publish`, { expected_head: 1 })
+    await rm(join(root, '.docket', 'ontology-versions'), { recursive: true, force: true })
+
+    const { versions } = await get<Versions>('/api/ontology/versions')
+    expect(versions.map((version) => [version.number, version.kept, version.diffable])).toEqual([
+      [2, true, false],
+      [1, false, false]
+    ])
+  })
+
+  it("takes an ontology larger than the API's other bodies", async () => {
+    const head = (await get<View>('/api/ontology')).head?.yaml as string
+    const types = Array.from({ length: 3000 }, (_, i) => `  kind${i}:\n    description: "A kind of thing, number ${i}, described at length so the text is large."\n`).join('')
+    const yaml = head.replace(/^resourceTypes:\n/m, `resourceTypes:\n${types}`)
+    expect(JSON.stringify({ yaml }).length).toBeGreaterThan(256 * 1024)
+    const checked = await change('POST', '/api/ontology/check', { yaml })
+    expect(checked.status, JSON.stringify(checked.body).slice(0, 200)).toBe(200)
+  })
+
+  it("keeps a draft's own leading comments as its text, not its header", async () => {
+    const id = await startDraft()
+    const head = (await get<View>('/api/ontology')).head?.yaml as string
+    const yaml = `# source: exported from elsewhere\n# author: someone\n${head}`
+    expect((await change('PUT', `/api/ontology/drafts/${id}`, { yaml })).status).toBe(200)
+    const { draft } = await get<View>(`/api/ontology?draft=${id}`)
+    expect(draft).toMatchObject({ source: 'editor' })
+    expect(draft?.yaml.startsWith('# source: exported from elsewhere\n# author: someone\n')).toBe(true)
   })
 
   it('takes changes only from its own page, with its session token', async () => {

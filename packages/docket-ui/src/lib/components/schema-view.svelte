@@ -205,8 +205,10 @@
                     </li>
                   {/each}
                 </ul>
-              {:else if version.kept}
+              {:else if version.kept && version.diffable !== false}
                 <p class="muted small">No structural change.</p>
+              {:else if version.kept}
+                <p class="muted small">The version before it is in git's history of the ontology file, not kept here, so there is no diff to show.</p>
               {:else}
                 <p class="muted small">Its text is in git's history of the ontology file, not kept here.</p>
               {/if}

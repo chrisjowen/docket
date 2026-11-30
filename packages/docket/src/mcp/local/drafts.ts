@@ -37,6 +37,18 @@ export const isDraftId = (id: string): boolean => DRAFT_ID.test(id)
 
 const FIRST_LINE = /^# Draft ([A-Za-z0-9_-]+), against v(\d+)\b.*$/
 const FIELD = /^# (author|source|message): (.*)$/
+/** The keys `draftHeader` writes, in order, each at most once. */
+const HEADER_KEYS = ['author', 'source', 'message'] as const
+
+/** The string a header's JSON-quoted value holds, or null when it is not one. */
+const jsonString = (text: string): string | null => {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return typeof parsed === 'string' ? parsed : null
+  } catch {
+    return null
+  }
+}
 
 /** A draft file's header lines. */
 export function draftHeader(draft: { id: string; parentNumber: number; author: string; source: string; message: string | null; classification?: string | undefined }): string {
@@ -58,20 +70,15 @@ export function parseDraftFile(id: string, raw: string, updatedAt: string): Loca
   if (!first) return null
   const fields: Record<string, string> = {}
   let at = 1
-  for (; at < lines.length; at++) {
+  for (const key of HEADER_KEYS) {
     const field = FIELD.exec(lines[at] ?? '')
-    if (!field) break
-    fields[field[1] as string] = field[2] as string
+    if (!field || field[1] !== key) break
+    const value = key === 'message' ? jsonString(field[2] as string) : (field[2] as string)
+    if (value === null) break
+    fields[key] = value
+    at++
   }
-  let message: string | null = null
-  if (fields.message !== undefined) {
-    try {
-      const parsed: unknown = JSON.parse(fields.message)
-      message = typeof parsed === 'string' && parsed.trim() ? parsed : null
-    } catch {
-      message = fields.message.trim() || null
-    }
-  }
+  const message = fields.message?.trim() ? fields.message : null
   return {
     id,
     author: fields.author ?? 'unknown',

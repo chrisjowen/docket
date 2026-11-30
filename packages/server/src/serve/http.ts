@@ -473,7 +473,29 @@ export function serveHandler(options: ServeHandlerOptions): {
     }
     const page = views.get(session.slug)
     if (!page) return problem(response, 404, 'not_found', 'That workspace is no longer served here.')
-    await page(request, response)
+    const method = request.method ?? 'GET'
+    if (method === 'GET' || method === 'HEAD' || !(path === '/api/ontology' || path.startsWith('/api/ontology/'))) return page(request, response)
+    const started = performance.now()
+    let failed = true
+    try {
+      await page(request, response)
+      failed = false
+    } finally {
+      const status = response.statusCode
+      const outcome: AuditOutcome = failed || status >= 500 ? 'error' : status === 401 || status === 403 ? 'denied' : status >= 400 ? 'invalid' : 'ok'
+      const workspace = workspaceOf(session.slug)
+      await audit.record(null, {
+        workspaceId: workspace?.id ?? null,
+        actor: `token:${session.token}`,
+        action: `ui.ontology ${method} ${path.slice('/api/ontology'.length) || '/'}`,
+        outcome,
+        target: [],
+        latencyMs: Math.round(performance.now() - started),
+        requestId: randomUUID(),
+        ip: addressOf(request),
+        userAgent: request.headers['user-agent'] ?? null
+      })
+    }
   }
 
   return {

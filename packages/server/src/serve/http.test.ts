@@ -170,6 +170,21 @@ describe("docket serve's page", () => {
     expect(await published.json()).toEqual({ number: view.head.number + 1 })
     const { versions } = (await (await call(owner, 'GET', '/api/ontology/versions')).json()) as { versions: { published_by: string }[] }
     expect(versions[0]?.published_by).toMatch(/^owner-\w+ via docket serve$/)
+
+    const audited = (await readFile(join(serve.config.dataDir, 'audit.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { actor: string; action: string; outcome: string })
+      .filter((line) => line.action.startsWith('ui.ontology'))
+    expect(audited.map(({ action, outcome }) => [action.replace(id, '<id>'), outcome])).toEqual([
+      ['ui.ontology POST /drafts', 'denied'],
+      ['ui.ontology POST /drafts', 'ok'],
+      ['ui.ontology PUT /drafts/<id>', 'ok'],
+      ['ui.ontology POST /drafts/<id>/publish', 'denied'],
+      ['ui.ontology POST /drafts/<id>/publish', 'ok']
+    ])
+    expect(audited.at(-1)?.actor).toMatch(/^token:owner-\w+$/)
+    expect(audited[1]?.actor).toMatch(/^token:editor-\w+$/)
   })
 })
 

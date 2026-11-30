@@ -426,40 +426,64 @@ async function versionText(workspace: LocalWorkspace, number: number): Promise<s
 async function versionsOf(workspace: LocalWorkspace) {
   const history = await readHistory(workspace)
   const head = await headOf(workspace)
-  const entries: { number: number; message: string | null; source: string; publishedBy: string; publishedAt: string | null; classification: string; migration: string[]; dispositions: string[]; yaml: string | null }[] = history.map((version) => ({
-    number: version.version,
-    message: version.message,
-    source: version.source ?? 'editor',
-    publishedBy: version.publishedBy,
-    publishedAt: version.publishedAt,
-    classification: version.classification,
-    migration: (version.migration ?? []).map(describeMigration),
-    dispositions: (version.dispositions ?? []).map((d) => `${d.resourceId}: ${d.disposition.replace(/-/g, ' ')}`),
-    yaml: null
-  }))
-  // The versions before the first one recorded here: the file as it was, kept only in git's history.
-  for (let number = (history[0]?.version ?? (head?.version ?? 1)) - 1; number >= 1; number--) {
-    entries.unshift({ number, message: 'Before docket recorded publishes', source: 'file', publishedBy: 'the ontology file', publishedAt: null, classification: 'safe', migration: [], dispositions: [], yaml: null })
-  }
-  if (head && !history.some((version) => version.version === head.version)) {
-    entries.push({
-      number: head.version,
-      message: head.version === 1 ? 'The ontology file as the project has it' : 'The ontology file, changed by hand since the last publish',
-      source: 'file',
-      publishedBy: 'the ontology file',
-      publishedAt: new Date(head.publishedAt).toISOString(),
-      classification: 'safe',
-      migration: [],
-      dispositions: [],
-      yaml: head.text
-    })
+  type Entry = { number: number; message: string | null; source: string; publishedBy: string; publishedAt: string | null; classification: string; migration: string[]; dispositions: string[]; yaml: string | null }
+  const recorded = new Map<number, Entry>(
+    history.map((version) => [
+      version.version,
+      {
+        number: version.version,
+        message: version.message,
+        source: version.source ?? 'editor',
+        publishedBy: version.publishedBy,
+        publishedAt: version.publishedAt,
+        classification: version.classification,
+        migration: (version.migration ?? []).map(describeMigration),
+        dispositions: (version.dispositions ?? []).map((d) => `${d.resourceId}: ${d.disposition.replace(/-/g, ' ')}`),
+        yaml: null
+      }
+    ])
+  )
+  const first = history[0]?.version ?? head?.version ?? 1
+  const last = Math.max(history.at(-1)?.version ?? 0, head?.version ?? 0)
+  const entries: Entry[] = []
+  for (let number = 1; number <= last; number++) {
+    const known = recorded.get(number)
+    if (known) {
+      entries.push(known)
+    } else if (head && head.version === number) {
+      entries.push({
+        number,
+        message: number === 1 ? 'The ontology file as the project has it' : 'The ontology file, changed by hand since the last publish',
+        source: 'file',
+        publishedBy: 'the ontology file',
+        publishedAt: new Date(head.publishedAt).toISOString(),
+        classification: 'safe',
+        migration: [],
+        dispositions: [],
+        yaml: head.text
+      })
+    } else {
+      entries.push({
+        number,
+        // The versions before the first one recorded here, or the file changed by hand between two publishes.
+        message: number < first ? 'Before docket recorded publishes' : 'The ontology file, changed by hand between publishes',
+        source: 'file',
+        publishedBy: 'the ontology file',
+        publishedAt: null,
+        classification: 'safe',
+        migration: [],
+        dispositions: [],
+        yaml: null
+      })
+    }
   }
   for (const entry of entries) entry.yaml ??= await versionText(workspace, entry.number)
   const parsed = entries.map((entry) => (entry.yaml === null ? null : parseOntology(entry.yaml, 'ontology').ontology))
   return entries
     .map((entry, i) => {
-      const after = parsed[i]
+      const after = parsed[i] ?? null
       const before = i > 0 ? (parsed[i - 1] ?? null) : null
+      const diffable = after !== null && (i === 0 || before !== null)
       return {
         number: entry.number,
         message: entry.message,
@@ -472,7 +496,9 @@ async function versionsOf(workspace: LocalWorkspace) {
         migration: entry.migration,
         dispositions: entry.dispositions,
         // A version whose text or predecessor's is not kept here has no diff to show.
-        changes: after && (i === 0 || before) ? diffOntologies(before, after) : [],
+        changes: after !== null && diffable ? diffOntologies(before, after) : [],
+        /** Whether `changes` is its diff: false when its text or its predecessor's is not kept. */
+        diffable,
         yaml: entry.yaml ?? '',
         /** Whether its text is kept, so it can be rolled back to. */
         kept: entry.yaml !== null

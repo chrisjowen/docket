@@ -18,6 +18,7 @@ import { EvidenceRequestError, readEvidenceBody, resolveReferences } from '../qu
 import { takeSnapshot } from '../query/snapshot.js'
 import { adaptersStatus } from '../query/status.js'
 import type { AskBody, EvidenceResponse } from '../query/wire.js'
+import { MAX_ONTOLOGY_BYTES } from '../workspace/ontology/yaml-io.js'
 import { ask } from './ask.js'
 import { chat } from './chat.js'
 import { readGraph } from './graph.js'
@@ -164,6 +165,8 @@ const question = (url: URL): string => {
 
 /** A JSON body is a question or a handful of references: anything larger is refused. */
 const MAX_BODY_BYTES = 256 * 1024
+/** An ontology request's body: the text, JSON-escaped, and the migration, message and dispositions beside it. */
+const MAX_ONTOLOGY_BODY_BYTES = 2 * MAX_ONTOLOGY_BYTES + 256 * 1024
 
 /** A request id the client chose: short and printable, so it is safe to log and echo. */
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/
@@ -218,17 +221,18 @@ const syncBody = (body: unknown): string[] | null => {
   return [...new Set(adapters as string[])]
 }
 
-const readJson = (request: IncomingMessage, response: ServerResponse, options: { allowEmpty?: boolean } = {}): Promise<unknown> =>
+const readJson = (request: IncomingMessage, response: ServerResponse, options: { allowEmpty?: boolean; limit?: number } = {}): Promise<unknown> =>
   new Promise((done, fail) => {
+    const limit = options.limit ?? MAX_BODY_BYTES
     const chunks: Buffer[] = []
     let size = 0
     request.on('data', (chunk: Buffer) => {
       size += chunk.length
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         request.removeAllListeners('data')
         request.resume()
         response.setHeader('connection', 'close')
-        fail(new HttpError(413, `The request body is larger than ${MAX_BODY_BYTES} bytes.`))
+        fail(new HttpError(413, `The request body is larger than ${limit} bytes.`))
         return
       }
       chunks.push(chunk)
@@ -381,7 +385,7 @@ const ontologyRoute = async (request: IncomingMessage, response: ServerResponse,
   try {
     const answer = await ontologyApi(
       context.cwd,
-      { method, rest: url.pathname.slice('/api/ontology'.length), query: url.searchParams, body: () => readJson(request, response, { allowEmpty: true }) },
+      { method, rest: url.pathname.slice('/api/ontology'.length), query: url.searchParams, body: () => readJson(request, response, { allowEmpty: true, limit: MAX_ONTOLOGY_BODY_BYTES }) },
       access
     )
     if (!answer) throw new HttpError(404, `No API at ${url.pathname}`)
