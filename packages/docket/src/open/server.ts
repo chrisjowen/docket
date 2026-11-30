@@ -21,7 +21,7 @@ import type { AskBody, EvidenceResponse } from '../query/wire.js'
 import { MAX_ONTOLOGY_BYTES } from '../workspace/ontology/yaml-io.js'
 import { ask } from './ask.js'
 import { chat } from './chat.js'
-import { deleteChat, isChatId, listChats, newChat, readChat, writeChat } from './chats.js'
+import { appendTurn, deleteChat, isChatId, listChats, newChat, readChat } from './chats.js'
 import { readGraph } from './graph.js'
 import { OntologyApiError, ontologyApi, type OntologyAccess, type OntologyAnswer, type OntologyRequest } from './ontology.js'
 import { activityApi } from './activity.js'
@@ -476,11 +476,14 @@ const chatsRoute = async (request: IncomingMessage, response: ServerResponse, ur
       error = cause instanceof Error ? cause.message : String(cause)
       line({ type: 'problem', status: cause instanceof AskRequestError ? 400 : 500, problem: error })
     }
-    record.turns.push({ question, at: now.toISOString(), reply, error })
-    record.updatedAt = new Date().toISOString()
-    await writeChat(resolved, asker, record)
-    line({ type: 'done', chat: record.id })
-    response.end()
+    try {
+      await appendTurn(resolved, asker, record, { question, at: now.toISOString(), reply, error })
+      line({ type: 'done', chat: record.id })
+    } catch (cause) {
+      line({ type: 'problem', status: 500, problem: `The chat could not be saved: ${cause instanceof Error ? cause.message : String(cause)}` })
+    } finally {
+      response.end()
+    }
     return null
   }
 

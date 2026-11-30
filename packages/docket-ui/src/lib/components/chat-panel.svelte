@@ -33,12 +33,14 @@
     graph: UiGraph
     /** The conversation, kept by the page so switching tabs does not lose it. */
     turns: ChatTurn[]
+    /** The saved chat `turns` belong to, kept beside them. */
+    chatId: string | null
     onselect: (id: string) => void
     /** Put an answer's exhibits, and only those, on the board; `reveal` also goes to the board. */
     onshow: (answer: UiAnswer, options?: { reveal: boolean }) => void
   }
 
-  let { graph, turns = $bindable(), onselect, onshow }: Props = $props()
+  let { graph, turns = $bindable(), chatId = $bindable(), onselect, onshow }: Props = $props()
   const workspace = getWorkspace()
 
   let question = $state('')
@@ -47,7 +49,6 @@
 
   /** Saved chats (`/api/chats`): this asker's, in the docket's disposable cache. */
   let chats = $state<{ id: string; title: string; updatedAt: string; turns: number }[]>([])
-  let chatId = $state<string | null>(null)
   /** What the question being answered has heard so far: each adapter as it settles. */
   let progress = $state<string[]>([])
 
@@ -176,6 +177,7 @@
       id="saved-chat"
       class="bg-background min-w-0 flex-1 rounded-md border px-2 py-1 text-xs"
       value={chatId ?? ''}
+      disabled={pending}
       onchange={(event) => {
         const id = event.currentTarget.value
         if (id) void reopen(id)

@@ -67,9 +67,28 @@ export async function listChats(resolved: ResolvedConfig, asker: string): Promis
   return chats.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
 }
 
-export async function writeChat(resolved: ResolvedConfig, asker: string, chat: ChatRecord): Promise<void> {
-  await mkdir(dirOf(resolved, asker), { recursive: true })
-  await writeText(join(dirOf(resolved, asker), `${chat.id}.json`), `${JSON.stringify(chat)}\n`)
+/** Appends being written, per chat file: one at a time, each onto the chat as last saved. */
+const appending = new Map<string, Promise<unknown>>()
+
+/**
+ * Adds a turn to a chat as it is saved now, not as it was when the question
+ * was asked: a turn asked meanwhile into the same chat is kept too.
+ */
+export async function appendTurn(resolved: ResolvedConfig, asker: string, chat: ChatRecord, turn: ChatTurnRecord): Promise<ChatRecord> {
+  const file = join(dirOf(resolved, asker), `${chat.id}.json`)
+  const appended = (appending.get(file) ?? Promise.resolve()).then(async () => {
+    const saved = (await readChat(resolved, asker, chat.id)) ?? chat
+    const next: ChatRecord = { ...saved, turns: [...saved.turns, turn], updatedAt: new Date().toISOString() }
+    await mkdir(dirOf(resolved, asker), { recursive: true })
+    await writeText(file, `${JSON.stringify(next)}\n`)
+    return next
+  })
+  const settled = appended.catch(() => undefined)
+  appending.set(file, settled)
+  void settled.then(() => {
+    if (appending.get(file) === settled) appending.delete(file)
+  })
+  return appended
 }
 
 export async function deleteChat(resolved: ResolvedConfig, asker: string, id: string): Promise<boolean> {

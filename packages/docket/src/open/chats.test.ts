@@ -89,6 +89,28 @@ describe("docket open's saved chats", () => {
     expect((await send('GET', `/api/chats/${id}`, own())).status).toBe(404)
   })
 
+  it('keeps both follow-ups asked into one chat at the same time', async () => {
+    const first = lines((await send('POST', '/api/chats/ask', page(), { question: 'Who handles orders?' })).text)
+    const id = first[0]?.chat as string
+    await Promise.all([
+      send('POST', '/api/chats/ask', page(), { question: 'And who owns it?', chat: id }),
+      send('POST', '/api/chats/ask', page(), { question: 'And what calls it?', chat: id })
+    ])
+    const reopened = JSON.parse((await send('GET', `/api/chats/${id}`, own())).text) as { turns: { question: string }[] }
+    expect(reopened.turns.map((turn) => turn.question).sort()).toEqual(['And what calls it?', 'And who owns it?', 'Who handles orders?'])
+  })
+
+  it('still ends the stream, with the answer and a problem, when the chat cannot be saved', async () => {
+    await mkdir(join(root, '.docket', '.cache'), { recursive: true })
+    await writeFile(join(root, '.docket', '.cache', 'chats'), 'not a directory')
+    const asked = await send('POST', '/api/chats/ask', page(), { question: 'Who handles orders?' })
+    expect(asked.status).toBe(200)
+    const events = lines(asked.text)
+    expect(events.some((event) => event.type === 'answer')).toBe(true)
+    expect(events.at(-1)).toMatchObject({ type: 'problem' })
+    expect(events.some((event) => event.type === 'done')).toBe(false)
+  })
+
   it('takes a question or a deletion only from its own page', async () => {
     expect((await send('POST', '/api/chats/ask', own(), { question: 'Who?' })).status).toBe(403)
     expect((await send('POST', '/api/chats/ask', page(), { question: ' ' })).status).toBe(400)
