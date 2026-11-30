@@ -67,26 +67,37 @@ const readJson = async (response: Response): Promise<Record<string, unknown>> =>
   }
 }
 
-/** The ontology API on `api`: reads, and changes carrying the page's session token when the server hands one out. */
-export function ontologyApi(api: DocketApi) {
-  const session = async (): Promise<Record<string, string>> => {
-    // Asked each time, so a docket open restarted since the page loaded still accepts the change.
-    try {
-      const response = await api.fetch('/api/session')
-      if (!response.ok) return {}
-      const { token } = (await response.json()) as { token?: string }
-      return token ? { 'x-docket-session': token } : {}
-    } catch {
-      return {}
-    }
+/**
+ * The page's session token, as docket open hands it to its own page (and the
+ * pages `--allow-origin` named); nothing on a server that refuses it, such as
+ * docket serve, which takes its signed-in cookie instead. Asked each time, so
+ * a docket open restarted since the page loaded still accepts the change.
+ */
+export const sessionHeaders = async (api: DocketApi): Promise<Record<string, string>> => {
+  try {
+    const response = await api.fetch('/api/session')
+    if (!response.ok) return {}
+    const { token } = (await response.json()) as { token?: string }
+    return token ? { 'x-docket-session': token } : {}
+  } catch {
+    return {}
   }
-  const send = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
-    const headers: Record<string, string> = { ...(method === 'GET' ? {} : await session()), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }
-    const response = await api.fetch(`/api/ontology${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+}
+
+/** A call to one of the pages' APIs under `base` (`/api/ontology`, `/api/proposals`): a change carries the session token. */
+export const pageSender =
+  (api: DocketApi, base: string) =>
+  async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const headers: Record<string, string> = { ...(method === 'GET' ? {} : await sessionHeaders(api)), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }
+    const response = await api.fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     const answer = await readJson(response)
     if (!response.ok) throw new OntologyRequestError(response.status, typeof answer.error === 'string' ? answer.error : `The request failed (${response.status}).`, answer)
     return answer as T
   }
+
+/** The ontology API on `api`: reads, and changes carrying the page's session token when the server hands one out. */
+export function ontologyApi(api: DocketApi) {
+  const send = pageSender(api, '/api/ontology')
   return {
     view: (draft: string | null) => send<OntologyView>('GET', draft ? `?draft=${encodeURIComponent(draft)}` : ''),
     versions: () => send<{ versions: OntologyVersion[] }>('GET', '/versions'),

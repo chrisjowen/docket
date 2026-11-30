@@ -5,7 +5,8 @@
   import { AlertCircle, GitPullRequestArrow, X } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
 
-  import Why from '$lib/components/trust/why.svelte'
+  // The evidence view is docket-ui's own (Apache-2.0), drawn by docket open's Proposals page too.
+  import Why from '../../../../../../../packages/docket-ui/src/lib/trust/why.svelte'
   import { typeCode } from '$lib/docket'
   import type { Exhibit, SheetEntry } from '$lib/graph/browse'
   import { SHEET_KINDS } from '$lib/graph/browse'

@@ -10,6 +10,7 @@
   import Plug from '@lucide/svelte/icons/plug'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Shapes from '@lucide/svelte/icons/shapes'
+  import GitPullRequestArrow from '@lucide/svelte/icons/git-pull-request-arrow'
   import Sun from '@lucide/svelte/icons/sun'
   import X from '@lucide/svelte/icons/x'
   import ChatPanel from '$lib/components/chat-panel.svelte'
@@ -50,7 +51,7 @@
 
   let showProblems = $state(false)
 
-  const ROUTE_ICONS: Record<Route, typeof Network> = { browse: Network, ask: MessageSquareText, schema: Shapes, adapters: Plug }
+  const ROUTE_ICONS: Record<Route, typeof Network> = { browse: Network, ask: MessageSquareText, proposals: GitPullRequestArrow, schema: Shapes, adapters: Plug }
 
   const graph = $derived(workspace.graph)
 

@@ -186,6 +186,23 @@ describe("docket serve's page", () => {
     expect(audited.at(-1)?.actor).toMatch(/^token:owner-\w+$/)
     expect(audited[1]?.actor).toMatch(/^token:editor-\w+$/)
   })
+
+  it('lets the Proposals page decide as the token allows: a writer confirms and rejects, only an owner or admin accepts regardless', async () => {
+    const signIn = async (token: string): Promise<string> => {
+      const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token }), redirect: 'manual' })
+      return (signed.headers.get('set-cookie') ?? '').split(';')[0] as string
+    }
+    const queue = async (session: string) => (await (await fetch(`${serve.running.url}/api/proposals`, { headers: { cookie: session } })).json()) as { canDecide: boolean; canOverride: boolean }
+    expect(await queue(await signIn(serve.tokens.editor))).toMatchObject({ canDecide: true, canOverride: false })
+    expect(await queue(await signIn(serve.tokens.owner))).toMatchObject({ canDecide: true, canOverride: true })
+    const editor = await signIn(serve.tokens.editor)
+    const refused = await fetch(`${serve.running.url}/api/proposals/nope/decide`, {
+      method: 'POST',
+      headers: { cookie: editor, origin: serve.running.url, 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'accept', reason: 'Because.' })
+    })
+    expect(refused.status).toBe(403)
+  })
 })
 
 describe('the docket CLI against docket serve', () => {

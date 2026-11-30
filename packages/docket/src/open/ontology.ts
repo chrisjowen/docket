@@ -50,6 +50,10 @@ import { readGraph } from './graph.js'
 export interface OntologyAccess {
   propose: boolean
   publish: boolean
+  /** Confirm and reject proposals (the Proposals page). Omitted: no. */
+  write?: boolean
+  /** Accept a proposal regardless of its score: an owner's or admin's override. Omitted: no. */
+  decide?: boolean
   /** Who drafts and publishes, as drafts, evidence and the history name them. */
   writer: { actor: string; label: string; principal?: string | undefined }
 }

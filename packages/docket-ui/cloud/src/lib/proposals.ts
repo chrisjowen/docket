@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { goto, invalidateAll } from '$app/navigation'
 import type { ResponseBody } from '@docket/api'
 
-import type { ProposalsQueue } from '$platform/server/proposals'
+import { href } from '$platform/href'
+import type { ProposalsQueue, ProposalStatusFilter } from '$trust/queue'
 
 import { call } from './api'
-import { text, type PageAction } from './actions'
+import { runAction, text, type PageAction } from './actions'
 
 /**
  * A docket's Proposals tab, as the server's page drew it (`$platform`'s
@@ -72,4 +74,34 @@ export function decisionActions(target: () => { acct: string; docket: string; id
       return { decision, flash: flashOf(decision, done.proposal) }
     }
   return { confirm: decide('confirm'), reject: decide('reject'), accept: decide('accept') }
+}
+
+/**
+ * What the Proposals component asks of a Docket Cloud page: its links, as the
+ * tab's addresses, and its decisions made by the page's own actions
+ * (`?/confirm`, `?/reject`, `?/accept`), as its forms posted them.
+ */
+export function proposalsPage(ws: { acct: string; docket: string }, status: () => ProposalStatusFilter) {
+  return {
+    links: {
+      filter: (filter: ProposalStatusFilter) => `${href('/a/[acct]/d/[docket]/proposals', ws)}?status=${filter}`,
+      proposal: (id: string) => `${href('/a/[acct]/d/[docket]/proposals/[id]', { ...ws, id })}?status=${status()}`,
+      record: (id: string) => `${href('/a/[acct]/d/[docket]/graph', ws)}?focus=${encodeURIComponent(id)}`,
+    },
+    async ondecide(decision: 'confirm' | 'reject' | 'accept', words: string): Promise<{ flash?: string; problem?: string }> {
+      const data = new FormData()
+      data.set(decision === 'confirm' ? 'note' : 'reason', words)
+      const result = await runAction(new URL(`?/${decision}`, location.href), data)
+      if (result.type === 'redirect') {
+        await goto(result.location)
+        return {}
+      }
+      const answer = ('data' in result ? (result.data ?? {}) : {}) as { flash?: unknown; problem?: unknown }
+      if (result.type === 'success') {
+        await invalidateAll()
+        return typeof answer.flash === 'string' ? { flash: answer.flash } : {}
+      }
+      return { problem: typeof answer.problem === 'string' ? answer.problem : 'That could not be done. Try again.' }
+    },
+  }
 }

@@ -3529,6 +3529,8 @@ OntologyAccess
   export interface OntologyAccess {
       propose: boolean;
       publish: boolean;
+      write?: boolean;
+      decide?: boolean;
       writer: {
           actor: string;
           label: string;

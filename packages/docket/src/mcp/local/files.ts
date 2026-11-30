@@ -212,6 +212,8 @@ export interface LocalSupersession {
   decidedBy?: string
   /** Why it was rejected. */
   rejection?: string
+  /** Why it was accepted regardless of its score: an owner's or admin's override. */
+  override?: string
 }
 
 /** A pending proposal as it scores now. */

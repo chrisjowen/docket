@@ -152,6 +152,9 @@ export function serveHandler(options: ServeHandlerOptions): {
     return {
       propose: scopes.includes('ontology:propose'),
       publish: scopes.includes('ontology:write'),
+      write: scopes.includes('docket:write'),
+      // Accepting a proposal regardless is an owner's or admin's, as Docket Cloud's Decide proposals is.
+      decide: scopes.includes('docket:write') && (record.role === 'owner' || record.role === 'admin'),
       writer: { actor: `token:${record.name}`, label: `${record.name} via docket serve`, ...(record.actsFor ? { principal: record.actsFor } : {}) }
     }
   }
@@ -474,7 +477,8 @@ export function serveHandler(options: ServeHandlerOptions): {
     const page = views.get(session.slug)
     if (!page) return problem(response, 404, 'not_found', 'That workspace is no longer served here.')
     const method = request.method ?? 'GET'
-    if (method === 'GET' || method === 'HEAD' || !(path === '/api/ontology' || path.startsWith('/api/ontology/'))) return page(request, response)
+    const audited = ['/api/ontology', '/api/proposals'].find((base) => path === base || path.startsWith(`${base}/`))
+    if (method === 'GET' || method === 'HEAD' || !audited) return page(request, response)
     const started = performance.now()
     let failed = true
     try {
@@ -487,7 +491,7 @@ export function serveHandler(options: ServeHandlerOptions): {
       await audit.record(null, {
         workspaceId: workspace?.id ?? null,
         actor: `token:${session.token}`,
-        action: `ui.ontology ${method} ${path.slice('/api/ontology'.length) || '/'}`,
+        action: `ui.${audited.slice('/api/'.length)} ${method} ${path.slice(audited.length) || '/'}`,
         outcome,
         target: [],
         latencyMs: Math.round(performance.now() - started),
