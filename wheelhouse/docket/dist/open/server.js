@@ -359,7 +359,7 @@ const api = async (request, response, url, context) => {
             return adaptersStatus(cwd);
         case '/api/health': {
             allow('GET', 'HEAD');
-            const health = { service: HEALTH_SERVICE, root: cwd, allowOrigins: [...context.allowOrigins], mcp: MCP_PATH };
+            const health = { service: HEALTH_SERVICE, root: cwd, allowOrigins: [...context.allowOrigins], mcp: context.mcpPath ?? MCP_PATH };
             return health;
         }
         case '/api/session': {
@@ -690,6 +690,7 @@ export const readViews = (options) => {
         token: '',
         port: 0,
         mcp: null,
+        mcpPath: options.mcpPath,
         ontology: options.ontology
     };
     return (request, response) => handle(request, response, context);

@@ -220,6 +220,34 @@ describe("docket serve's page", () => {
   })
 })
 
+describe("docket serve's page over several workspaces", () => {
+  let serve: TestServe
+  beforeAll(async () => {
+    const acme = await makeProject()
+    const beta = await makeProject()
+    await writeFile(join(acme, 'docket-server.yaml'), `workspaces:\n  - slug: acme\n    path: ${acme}\n  - slug: beta\n    path: ${beta}\n`, 'utf8')
+    serve = await startTestServe('files', { project: acme })
+  })
+  afterAll(() => serve?.close())
+
+  it("gives each signed-in workspace its own MCP address, where its agent connects, never the bare /mcp the server refuses", async () => {
+    const list = (path: string) =>
+      fetch(`${serve.running.url}${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${serve.tokens.editor}`, 'content-type': 'application/json' },
+        body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+      })
+    expect((await list('/mcp')).status).toBe(404)
+    for (const slug of ['acme', 'beta']) {
+      const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token: serve.tokens.editor, workspace: slug }), redirect: 'manual' })
+      const session = (signed.headers.get('set-cookie') ?? '').split(';')[0] as string
+      const health = (await (await fetch(`${serve.running.url}/api/health`, { headers: { cookie: session } })).json()) as { mcp: string }
+      expect(health.mcp).toBe(`/mcp/${slug}`)
+      expect((await list(health.mcp)).status).toBe(200)
+    }
+  })
+})
+
 describe('the docket CLI against docket serve', () => {
   let serve: TestServe
   let checkout: string

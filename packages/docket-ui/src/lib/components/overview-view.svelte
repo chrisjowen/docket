@@ -24,13 +24,14 @@
 
   type Filing = { id: string; at: string; action: string; actor: string; summary: string | null; documents: { path: string }[]; resourceId: string | null }
   let filings = $state<Filing[] | null>(null)
+  let filingsProblem = $state<string | null>(null)
   let mcpPath = $state('/mcp')
   let copied = $state(false)
 
   onMount(() => {
     void activity<{ events: Filing[] }>('GET', '').then(
       (body) => (filings = body.events.slice(0, 6)),
-      () => (filings = [])
+      (cause: unknown) => (filingsProblem = cause instanceof Error ? cause.message : 'The activity could not be read.')
     )
     void workspace.api.fetch('/api/health').then(
       async (response) => {
@@ -116,7 +117,9 @@
             <h2 id="filings-title">Latest <em>filings</em></h2>
             <button type="button" class="more inline" onclick={() => open('activity')}>Activity <ArrowRight size={14} aria-hidden="true" /></button>
           </div>
-          {#if filings === null}
+          {#if filingsProblem}
+            <p class="muted">{filingsProblem}</p>
+          {:else if filings === null}
             <p class="muted">Reading the activity…</p>
           {:else if filings.length}
             <ul class="filings">
