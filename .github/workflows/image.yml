@@ -10,7 +10,7 @@ name: Image
 # tag must match packages/docket/package.json, which the chart and Compose name
 # too.
 #
-# Pull requests and main build the image in ci.yml's fast lane when its inputs
+# Pull requests, dev and main build the image in ci.yml's fast lane when its inputs
 # change; the Compose and Helm-on-kind gates run in heavy.yml, which never
 # blocks a release.
 

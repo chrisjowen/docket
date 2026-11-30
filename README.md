@@ -1455,6 +1455,23 @@ specification is [`docs/SPEC.md`](docs/SPEC.md).
 
 ## Releasing
 
+Work lands on `dev`, the default branch, by squash pull request; the fast lane
+(`ci.yml`) gates it. `main` moves only by promotion or by a hotfix, and
+releases are tagged on `main`. To promote, run `scripts/promote.sh <sha>`
+(`--dry-run` shows what would go): it fast-forwards `main` to that exact `dev`
+commit once both the fast lane and the heavy suites (`heavy.yml`) have passed on
+it, so `main` stays linear and shares `dev`'s history. Without a commit it takes
+dev's newest one that has passed both. The heavy suites run on dev's tip each
+night; to promote a newer commit, run them first with
+`gh workflow run heavy.yml --ref dev`. Promotion happens weekly, and whenever
+the captain says "ship it".
+
+A hotfix branches from `main` and goes into `main` by squash pull request, and
+is released from `main`. Afterwards merge `main` back into `dev` with a merge
+commit (a pull request from `main` into `dev`, merged with "Create a merge
+commit", never squashed), so `dev` contains `main` again and the next promotion
+is still a fast-forward. `promote.sh` refuses to promote until it has.
+
 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) publishes
 `@chrisjowen/docket` to npm, with provenance, when a `v<version>` tag is pushed
 (or a GitHub release creates one). It builds, typechecks and tests first, and
@@ -1463,9 +1480,9 @@ refuses a tag that does not match `packages/docket/package.json`.
 1. Bump `version` in `packages/docket/package.json`, `CLI_VERSION` in
    `packages/claude-plugin/scripts/cli.js` and `version` in
    `.wheelhouse-plugin/plugin.json` to match (the plugins' tests fail until
-   they agree), and merge it.
-2. Tag that commit `v<version>` and push the tag, or publish a GitHub release
-   for it.
+   they agree), merge it into `dev` and promote it to `main`.
+2. Tag that commit on `main` `v<version>` and push the tag, or publish a
+   GitHub release for it.
 
 The workflow authenticates with npm trusted publishing: on npmjs.com,
 `chrisjowen/docket` and `publish.yml` are `@chrisjowen/docket`'s trusted
@@ -1478,8 +1495,8 @@ Check what a release will contain with `npm pack --dry-run` in
 
 `@chrisjowen/docket-server` is released the same way on its own version line:
 bump `version` in `packages/server/package.json` and add its notes to
-[`packages/server/CHANGELOG.md`](packages/server/CHANGELOG.md), merge, then tag
-that commit `docket-server-v<version>`.
+[`packages/server/CHANGELOG.md`](packages/server/CHANGELOG.md), merge and
+promote it, then tag that commit on `main` `docket-server-v<version>`.
 [`.github/workflows/publish-server.yml`](.github/workflows/publish-server.yml)
 publishes it, with `publish-server.yml` as `@chrisjowen/docket-server`'s trusted
 publisher on npmjs.com.

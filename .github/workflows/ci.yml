@@ -1,6 +1,6 @@
 name: CI
 
-# The fast lane: what gates every pull request and every push to main. Lint
+# The fast lane: what gates every pull request and every push to dev and main. Lint
 # (the secret scan and the deploy-file check), typecheck and unit tests, as
 # parallel jobs over one shared build, aiming for about 3 minutes. The image
 # build runs only when the image's inputs change (deploy/, the lockfile, this
@@ -13,7 +13,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
   pull_request:
 
 concurrency:
