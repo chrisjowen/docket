@@ -4,6 +4,7 @@
   import GitPullRequestArrow from '@lucide/svelte/icons/git-pull-request-arrow'
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import X from '@lucide/svelte/icons/x'
+  import { tick } from 'svelte'
 
   import { typeCode } from '../schema/codes'
   import type { ProposalsQueue, ProposalStatusFilter } from './queue'
@@ -38,7 +39,9 @@
   async function decide(decision: 'confirm' | 'reject' | 'accept', words: string) {
     deciding = true
     try {
-      form = { decision, ...(await ondecide(decision, words)) }
+      const outcome = await ondecide(decision, words)
+      await tick()
+      form = { decision, ...outcome }
       if (!form.problem) {
         note = ''
         reason = ''
@@ -79,6 +82,16 @@
   const gaugeTone = $derived(detail?.status === 'accepted' ? 'ok' : detail?.status === 'rejected' ? 'red' : 'warn')
   let rejecting = $state(false)
   let overriding = $state(false)
+
+  const shown = $derived(detail?.id ?? null)
+  $effect(() => {
+    void shown
+    form = null
+    note = ''
+    reason = ''
+    rejecting = false
+    overriding = false
+  })
 
   /** What the queue's timeline says happened, oldest first. */
   const timeline = $derived.by(() => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { invalidateAll } from '$app/navigation'
+import { goto, invalidateAll } from '$app/navigation'
 import type { ResponseBody } from '@docket/api'
 
 import { href } from '$platform/href'
@@ -92,6 +92,10 @@ export function proposalsPage(ws: { acct: string; docket: string }, status: () =
       const data = new FormData()
       data.set(decision === 'confirm' ? 'note' : 'reason', words)
       const result = await runAction(new URL(`?/${decision}`, location.href), data)
+      if (result.type === 'redirect') {
+        await goto(result.location)
+        return {}
+      }
       const answer = ('data' in result ? (result.data ?? {}) : {}) as { flash?: unknown; problem?: unknown }
       if (result.type === 'success') {
         await invalidateAll()

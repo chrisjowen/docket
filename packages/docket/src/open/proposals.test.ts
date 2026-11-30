@@ -101,6 +101,7 @@ beforeEach(async () => {
   await writeFile(join(root, '.docket', 'teams', 'payments.md'), doc('team.payments', 'team', 'Payments'))
   await writeFile(join(root, '.docket', 'teams', 'money.md'), doc('team.money', 'team', 'Money'))
   await writeFile(join(root, '.docket', 'teams', 'cash.md'), doc('team.cash', 'team', 'Cash'))
+  await writeFile(join(root, '.docket', 'teams', 'coin.md'), doc('team.coin', 'team', 'Coin'))
   server = await startUiServer({ cwd: root, uiDir: root, port: 0, ui: false })
   port = server.port
   token = ((await send('GET', '/api/session', own())).body as UiSession).token
@@ -147,16 +148,16 @@ describe("docket open's Proposals API", () => {
     const afterConfirm = (await supersessions()).find((record) => record.id === first) as { evidence: { note?: string }[] }
     expect(afterConfirm.evidence.map((entry) => entry.note)).toContain('I was in the meeting.')
 
-    const status = (await queue(`?id=${first}`)).detail?.status
-    if (status === 'pending') {
-      expect((await send('POST', `/api/proposals/${first}/decide`, page(), { decision: 'reject' })).status).toBe(400)
-      const rejected = await send('POST', `/api/proposals/${first}/decide`, page(), { decision: 'reject', reason: 'They merged instead.' })
-      expect(rejected.body).toMatchObject({ decision: 'reject', proposal: { status: 'rejected' } })
-      expect((await queue('?status=rejected')).detail).toMatchObject({ id: first, rejection: 'They merged instead.' })
-      expect((await send('POST', `/api/proposals/${first}/decide`, page(), { decision: 'reject', reason: 'Again.' })).status).toBe(409)
-    }
+    const doomed = await propose('team.payments', 'team.coin')
+    expect((await queue(`?id=${doomed}`)).detail?.status).toBe('pending')
+    expect((await send('POST', `/api/proposals/${doomed}/decide`, page(), { decision: 'reject' })).status).toBe(400)
+    const rejected = await send('POST', `/api/proposals/${doomed}/decide`, page(), { decision: 'reject', reason: 'They merged instead.' })
+    expect(rejected.body).toMatchObject({ decision: 'reject', proposal: { status: 'rejected' } })
+    expect((await queue('?status=rejected')).detail).toMatchObject({ id: doomed, status: 'rejected', rejection: 'They merged instead.' })
+    expect((await send('POST', `/api/proposals/${doomed}/decide`, page(), { decision: 'reject', reason: 'Again.' })).status).toBe(409)
 
     const second = await propose('team.payments', 'team.cash')
+    expect((await queue(`?id=${second}`)).detail?.status).toBe('pending')
     const accepted = await send('POST', `/api/proposals/${second}/decide`, page(), { decision: 'accept', reason: 'The org chart says so.' })
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(200)
     expect(accepted.body).toMatchObject({ decision: 'accept', proposal: { status: 'accepted' } })
@@ -202,10 +203,18 @@ describe('a server deciding who may decide proposals (docket serve)', () => {
     const confirmed = await send('POST', `/api/proposals/${id}/decide`, own(), { decision: 'confirm' })
     expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200)
 
+    const doomed = await propose('team.payments', 'team.coin')
+    expect((await queue(`?id=${doomed}`)).detail?.status).toBe('pending')
+    const rejected = await send('POST', `/api/proposals/${doomed}/decide`, own(), { decision: 'reject', reason: 'They merged instead.' })
+    expect(rejected.status, JSON.stringify(rejected.body)).toBe(200)
+    expect((await queue(`?id=${doomed}`)).detail).toMatchObject({ status: 'rejected', decidedBy: 'ada', rejection: 'They merged instead.' })
+
+    const overridden = await propose('team.payments', 'team.cash')
+    expect((await queue(`?id=${overridden}`)).detail?.status).toBe('pending')
+    expect((await send('POST', `/api/proposals/${overridden}/decide`, own(), { decision: 'accept', reason: 'Sure.' })).status).toBe(403)
     access = { ...access, decide: true, writer: { actor: 'token:root', label: 'root via docket serve', principal: 'root' } }
-    if ((await queue(`?id=${id}`)).detail?.status === 'pending') {
-      expect((await send('POST', `/api/proposals/${id}/decide`, own(), { decision: 'accept', reason: 'Sure.' })).status).toBe(200)
-      expect((await queue(`?id=${id}`)).detail).toMatchObject({ status: 'accepted', decidedBy: 'root via docket serve' })
-    }
+    const accepted = await send('POST', `/api/proposals/${overridden}/decide`, own(), { decision: 'accept', reason: 'Sure.' })
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(200)
+    expect((await queue(`?id=${overridden}`)).detail).toMatchObject({ status: 'accepted', decidedBy: 'root', override: 'Sure.' })
   })
 })
