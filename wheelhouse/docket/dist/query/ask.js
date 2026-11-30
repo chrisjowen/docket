@@ -146,7 +146,10 @@ export const askWith = async (snapshot, docket, input) => {
             budget: { maxResults, maxEvidenceBytes, deadline }
         },
         maxConcurrent,
-        signal: input.signal
+        signal: input.signal,
+        ...(input.onAdapter
+            ? { onOutcome: (outcome) => input.onAdapter?.({ adapter: outcome.adapter, state: outcome.state, durationMs: outcome.durationMs ?? 0 }) }
+            : {})
     });
     const rejected = new Map();
     const checked = [];

@@ -21,6 +21,7 @@ import type { AskBody, EvidenceResponse } from '../query/wire.js'
 import { MAX_ONTOLOGY_BYTES } from '../workspace/ontology/yaml-io.js'
 import { ask } from './ask.js'
 import { chat } from './chat.js'
+import { deleteChat, isChatId, listChats, newChat, readChat, writeChat } from './chats.js'
 import { readGraph } from './graph.js'
 import { OntologyApiError, ontologyApi, type OntologyAccess, type OntologyAnswer, type OntologyRequest } from './ontology.js'
 import { activityApi } from './activity.js'
@@ -418,6 +419,87 @@ const pageRoute = async (request: IncomingMessage, response: ServerResponse, url
   }
 }
 
+/**
+ * `/api/chats/...`: the asker's saved chats (`chats.ts`), and a question asked
+ * into one, answered as a stream of JSON lines as it is made. The asker is
+ * the person at this machine on docket open, the signed-in token on docket
+ * serve; a change comes only from the page, as every other change does.
+ */
+const chatsRoute = async (request: IncomingMessage, response: ServerResponse, url: URL, context: Context): Promise<unknown> => {
+  const method = request.method ?? 'GET'
+  const change = method !== 'GET' && method !== 'HEAD'
+  const access = await ontologyAccess(request, context, change)
+  const asker = access.writer.actor
+  const resolved = await loadConfig(context.cwd)
+  const rest = url.pathname.slice('/api/chats'.length)
+
+  if (rest === '' || rest === '/') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      response.setHeader('allow', 'GET, HEAD')
+      throw new HttpError(405, '/api/chats answers GET.')
+    }
+    return { chats: await listChats(resolved, asker) }
+  }
+
+  if (rest === '/ask') {
+    if (method !== 'POST') {
+      response.setHeader('allow', 'POST')
+      throw new HttpError(405, '/api/chats/ask answers POST.')
+    }
+    if (context.summarize === false) throw new HttpError(403, 'Answers are not summarised here: this server has no model set up. Search still works.')
+    const body = await readJson(request, response)
+    if (!isObject(body) || typeof body.question !== 'string' || body.question.trim() === '') throw new HttpError(400, 'Ask something: { "question": "...", "chat"?: "<id>" }.')
+    const question = body.question.trim().slice(0, 8000)
+    const asked = typeof body.chat === 'string' && body.chat ? await readChat(resolved, asker, body.chat) : null
+    if (typeof body.chat === 'string' && body.chat && !asked) throw new HttpError(404, `No chat ${body.chat}.`)
+    const now = new Date()
+    const record = asked ?? newChat(question, now)
+
+    const controller = new AbortController()
+    response.once('close', () => {
+      if (!response.writableFinished) controller.abort()
+    })
+    response.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+    const line = (event: unknown): void => {
+      if (!response.destroyed) response.write(`${JSON.stringify(event)}\n`)
+    }
+    line({ type: 'chat', chat: record.id, title: record.title })
+    let reply: Awaited<ReturnType<typeof chat>> | null = null
+    let error: string | null = null
+    try {
+      reply = await chat(context.cwd, question, DEFAULT_ASK_LIMIT, context.summarize || undefined, {
+        onAdapter: (outcome) => line({ type: 'adapter', ...outcome }),
+        signal: controller.signal
+      })
+      line({ type: 'answer', reply })
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause)
+      line({ type: 'problem', status: cause instanceof AskRequestError ? 400 : 500, problem: error })
+    }
+    record.turns.push({ question, at: now.toISOString(), reply, error })
+    record.updatedAt = new Date().toISOString()
+    await writeChat(resolved, asker, record)
+    line({ type: 'done', chat: record.id })
+    response.end()
+    return null
+  }
+
+  const id = decodeURIComponent(rest.slice(1))
+  if (!isChatId(id)) throw new HttpError(404, `No chat ${id}.`)
+  if (method === 'DELETE') {
+    if (!(await deleteChat(resolved, asker, id))) throw new HttpError(404, `No chat ${id}.`)
+    response.statusCode = 204
+    return null
+  }
+  if (method !== 'GET' && method !== 'HEAD') {
+    response.setHeader('allow', 'GET, HEAD, DELETE')
+    throw new HttpError(405, `/api/chats/${id} answers GET and DELETE.`)
+  }
+  const found = await readChat(resolved, asker, id)
+  if (!found) throw new HttpError(404, `No chat ${id}.`)
+  return found
+}
+
 const api = async (request: IncomingMessage, response: ServerResponse, url: URL, context: Context): Promise<unknown> => {
   const { cwd, inFlight } = context
   const method = request.method ?? 'GET'
@@ -430,6 +512,7 @@ const api = async (request: IncomingMessage, response: ServerResponse, url: URL,
 
   const page = pageApiOf(url.pathname)
   if (page) return pageRoute(request, response, url, context, page)
+  if (url.pathname === '/api/chats' || url.pathname.startsWith('/api/chats/')) return chatsRoute(request, response, url, context)
 
   const cancel = /^\/api\/ask\/([^/]+)$/.exec(url.pathname)
   if (cancel) {
@@ -624,7 +707,8 @@ const handle = async (
     if (crossOrigin(request, response, options.allowOrigins)) return
     try {
       const body = await api(request, response, url, options)
-      if (response.destroyed) return
+      // A streamed answer wrote its own response.
+      if (response.destroyed || response.headersSent) return
       if (response.statusCode === 204) {
         response.writeHead(204, { 'cache-control': 'no-store' })
         response.end()

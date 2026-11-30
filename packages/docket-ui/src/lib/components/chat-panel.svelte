@@ -10,8 +10,10 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Archive from '@lucide/svelte/icons/archive'
+  import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import Eye from '@lucide/svelte/icons/eye'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
@@ -21,6 +23,7 @@
   import { Input } from '$lib/components/ui/input/index.js'
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js'
   import { boardAnswer, citationsAsMentions } from '$lib/model.js'
+  import { sessionHeaders } from '$lib/schema-client.js'
   import type { UiAnswer, UiGraph } from '$lib/types.js'
   import { getWorkspace } from '$lib/workspace.svelte.js'
   import Notes from './notes.svelte'
@@ -41,6 +44,80 @@
   let question = $state('')
   let end = $state<HTMLElement | null>(null)
   const pending = $derived(turns.some((turn) => turn.reply === null && turn.error === null))
+
+  /** Saved chats (`/api/chats`): this asker's, in the docket's disposable cache. */
+  let chats = $state<{ id: string; title: string; updatedAt: string; turns: number }[]>([])
+  let chatId = $state<string | null>(null)
+  /** What the question being answered has heard so far: each adapter as it settles. */
+  let progress = $state<string[]>([])
+
+  async function loadChats(): Promise<void> {
+    try {
+      const response = await workspace.api.fetch('/api/chats')
+      if (response.ok) chats = ((await response.json()) as { chats: typeof chats }).chats
+    } catch {
+      // No saved chats to show: asking still works.
+    }
+  }
+  onMount(() => {
+    void loadChats()
+  })
+
+  async function reopen(id: string): Promise<void> {
+    const response = await workspace.api.fetch(`/api/chats/${encodeURIComponent(id)}`)
+    if (!response.ok) return
+    const chat = (await response.json()) as { id: string; turns: { question: string; reply: UiChatAnswer | null; error: string | null }[] }
+    chatId = chat.id
+    turns = chat.turns.map(({ question, reply, error }) => ({ question, reply, error }))
+    await tick()
+    end?.scrollIntoView({ block: 'end' })
+  }
+
+  function startAfresh(): void {
+    chatId = null
+    turns = []
+  }
+
+  async function remove(id: string): Promise<void> {
+    const response = await workspace.api.fetch(`/api/chats/${encodeURIComponent(id)}`, { method: 'DELETE', headers: await sessionHeaders(workspace.api) })
+    if (response.ok && chatId === id) startAfresh()
+    await loadChats()
+  }
+
+  /** Asks into the open chat, reading the answer as it streams: the chat, each adapter, the answer. */
+  async function ask(query: string): Promise<UiChatAnswer> {
+    const response = await workspace.api.fetch('/api/chats/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(await sessionHeaders(workspace.api)) },
+      body: JSON.stringify({ question: query, ...(chatId ? { chat: chatId } : {}) })
+    })
+    if (!response.ok || !response.body) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null
+      throw new Error(body?.error ?? response.statusText)
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buffer = ''
+    let reply: UiChatAnswer | null = null
+    let problem: string | null = null
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += value
+      const parts = buffer.split('\n')
+      buffer = parts.pop() ?? ''
+      for (const part of parts) {
+        if (!part.trim()) continue
+        const event = JSON.parse(part) as { type: string; chat?: string; adapter?: string; state?: string; reply?: UiChatAnswer; problem?: string }
+        if (event.type === 'chat' && event.chat) chatId = event.chat
+        else if (event.type === 'adapter') progress = [...progress, `${event.adapter} ${event.state}`]
+        else if (event.type === 'answer' && event.reply) reply = event.reply
+        else if (event.type === 'problem') problem = event.problem ?? 'The question could not be answered.'
+      }
+    }
+    void loadChats()
+    if (reply) return reply
+    throw new Error(problem ?? 'The answer did not arrive.')
+  }
 
   const byId = $derived(new Map(graph.entities.map((entity) => [entity.id, entity])))
   const titleOf = (id: string): string | undefined => byId.get(id)?.title
@@ -79,9 +156,8 @@
 
     let settled: ChatTurn
     try {
-      const response = await workspace.api.fetch(`/api/chat?q=${encodeURIComponent(query)}`)
-      const body = (await response.json()) as UiChatAnswer | { error: string }
-      if (!response.ok || 'error' in body) throw new Error('error' in body ? body.error : response.statusText)
+      progress = []
+      const body = await ask(query)
       settled = { question: query, reply: body, error: null }
       onshow(boardAnswer(body))
     } catch (cause) {
@@ -94,6 +170,26 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
+  <div class="flex flex-wrap items-center gap-1.5 border-b px-3 py-2" aria-label="Saved chats">
+    <label for="saved-chat" class="sr-only">Saved chats</label>
+    <select
+      id="saved-chat"
+      class="bg-background min-w-0 flex-1 rounded-md border px-2 py-1 text-xs"
+      value={chatId ?? ''}
+      onchange={(event) => {
+        const id = event.currentTarget.value
+        if (id) void reopen(id)
+        else startAfresh()
+      }}
+    >
+      <option value="">{chats.length ? 'A new chat' : 'No saved chats yet'}</option>
+      {#each chats as saved (saved.id)}<option value={saved.id}>{saved.title} ({saved.turns})</option>{/each}
+    </select>
+    <Button variant="ghost" size="icon-sm" aria-label="Start a new chat" disabled={pending} onclick={startAfresh}><MessageSquarePlus /></Button>
+    {#if chatId}
+      <Button variant="ghost" size="icon-sm" aria-label="Delete this chat" disabled={pending} onclick={() => chatId && remove(chatId)}><Trash2 /></Button>
+    {/if}
+  </div>
   <ScrollArea class="min-h-0 flex-1">
     <div class="flex flex-col gap-5 p-4">
       {#if turns.length === 0}
@@ -104,8 +200,9 @@
             each one, and the board shows only the exhibits cited.
           </p>
           <p class="text-xs">
-            Answers are kept in <code class="font-mono">.docket/.cache/</code>: asking again returns the same answer until the
-            question, one of its exhibits or the relationship paths connecting them change.
+            Chats are saved in <code class="font-mono">.docket/.cache/chats/</code> to reopen from the list above, and answers
+            in <code class="font-mono">.docket/.cache/</code>: asking again returns the same answer until the question, one of
+            its exhibits or the relationship paths connecting them change.
           </p>
         </div>
       {/if}
@@ -128,6 +225,11 @@
                 <p class="text-muted-foreground flex items-center gap-2 font-serif text-sm italic">
                   <LoaderCircle class="size-4 animate-spin" /> Consulting the casebook…
                 </p>
+                {#if progress.length}
+                  <ul class="text-muted-foreground flex flex-wrap gap-1.5 text-xs" aria-label="Adapters so far">
+                    {#each progress as step, i (i)}<li><Badge variant="outline">{step}</Badge></li>{/each}
+                  </ul>
+                {/if}
               {:else}
                 {@const reply = turn.reply}
                 {@const exhibits = exhibitsOf(reply)}

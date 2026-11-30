@@ -241,6 +241,11 @@ AskInput
       timeoutMs?: number | undefined;
       maxConcurrentAdapters?: number | undefined;
       signal?: AbortSignal | undefined;
+      onAdapter?: ((outcome: {
+          adapter: string;
+          state: string;
+          durationMs: number;
+      }) => void) | undefined;
       supersessions?: ReadonlyMap<string, HeldSupersession> | undefined;
   }
 
@@ -5616,6 +5621,11 @@ AskInput
       timeoutMs?: number | undefined;
       maxConcurrentAdapters?: number | undefined;
       signal?: AbortSignal | undefined;
+      onAdapter?: ((outcome: {
+          adapter: string;
+          state: string;
+          durationMs: number;
+      }) => void) | undefined;
       supersessions?: ReadonlyMap<string, HeldSupersession> | undefined;
   }
 

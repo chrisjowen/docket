@@ -552,6 +552,16 @@ and `docket_add_evidence` write through, answering the validator's
 diagnostics (400 when it refuses). Writing takes the same page check as above;
 on `docket serve`, a token with `docket:write`.
 
+`/api/chats` keeps the casebook's chats, Docket Cloud's `chats.*`: each
+chat its asker's alone (the person at this machine on docket open, the
+signed-in token on docket serve), saved under the docket's disposable
+`.docket/.cache/chats/` and never committed. `GET /api/chats` lists them,
+`GET` and `DELETE /api/chats/<id>` reopen and delete one, and
+`POST /api/chats/ask` (`{ "question", "chat"? }`) answers as a stream of JSON
+lines (`application/x-ndjson`): `chat`, then `adapter` as each adapter
+settles, then `answer` (what `GET /api/chat` answers), then `done` - or
+`problem`. A question or a deletion takes the same page check as above.
+
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
 names, input schemas and results, that a self-hosted Docket server and Docket

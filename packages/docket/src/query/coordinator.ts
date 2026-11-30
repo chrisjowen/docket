@@ -31,6 +31,8 @@ export interface AskAdaptersOptions {
   maxConcurrent: number
   /** Cancels the whole question: adapters still answering are abandoned and closed. */
   signal?: AbortSignal | undefined
+  /** Told each adapter's outcome as it settles, before the others have. */
+  onOutcome?: ((outcome: AdapterOutcome) => void) | undefined
 }
 
 /** The shared deadline passed. */
@@ -190,7 +192,14 @@ export const askAdapters = async (options: AskAdaptersOptions): Promise<AdapterO
     while (next < slots.length) {
       const index = next
       next += 1
-      outcomes[index] = await askOne(slots[index] as QuerySlot)
+      const outcome = await askOne(slots[index] as QuerySlot)
+      outcomes[index] = outcome
+      // Told as each adapter settles, so a page can show the answer coming in.
+      try {
+        options.onOutcome?.(outcome)
+      } catch {
+        // A listener that throws never stops the question.
+      }
     }
   }
 
