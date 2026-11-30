@@ -1,0 +1,1 @@
+import{d as s,g as t}from"./DaDSjR03.js";const o=[{id:"overview",label:"Overview"},{id:"browse",label:"Browse"},{id:"ask",label:"Ask"},{id:"documents",label:"Documents"},{id:"proposals",label:"Proposals"},{id:"activity",label:"Activity"},{id:"schema",label:"Schema"},{id:"adapters",label:"Adapters"}],e=Symbol("nav"),i=a=>s(e,a),d=()=>t(e);export{o as R,d as g,i as s};
