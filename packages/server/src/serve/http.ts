@@ -477,7 +477,7 @@ export function serveHandler(options: ServeHandlerOptions): {
     const page = views.get(session.slug)
     if (!page) return problem(response, 404, 'not_found', 'That workspace is no longer served here.')
     const method = request.method ?? 'GET'
-    const audited = ['/api/ontology', '/api/proposals'].find((base) => path === base || path.startsWith(`${base}/`))
+    const audited = ['/api/ontology', '/api/proposals', '/api/documents'].find((base) => path === base || path.startsWith(`${base}/`))
     if (method === 'GET' || method === 'HEAD' || !audited) return page(request, response)
     const started = performance.now()
     let failed = true

@@ -23,6 +23,7 @@ import { ask } from './ask.js'
 import { chat } from './chat.js'
 import { readGraph } from './graph.js'
 import { OntologyApiError, ontologyApi, type OntologyAccess, type OntologyAnswer, type OntologyRequest } from './ontology.js'
+import { documentsApi } from './documents.js'
 import { proposalsApi } from './proposals.js'
 import { SyncBusyError, SyncRunner } from './sync-run.js'
 import type { UiHealth, UiSession } from './types.js'
@@ -381,12 +382,13 @@ const ontologyAccess = async (request: IncomingMessage, context: Context, change
 /** The pages' APIs that change the project as the caller may: the Schema page's (`ontology.ts`) and the Proposals page's (`proposals.ts`). */
 const PAGE_APIS: Record<string, (cwd: string, request: OntologyRequest, access: OntologyAccess) => Promise<OntologyAnswer | null>> = {
   '/api/ontology': ontologyApi,
-  '/api/proposals': proposalsApi
+  '/api/proposals': proposalsApi,
+  '/api/documents': documentsApi
 }
 
 const pageApiOf = (pathname: string): string | null => Object.keys(PAGE_APIS).find((base) => pathname === base || pathname.startsWith(`${base}/`)) ?? null
 
-/** `/api/ontology/...` and `/api/proposals/...`. */
+/** `/api/ontology/...`, `/api/proposals/...` and `/api/documents/...`. */
 const pageRoute = async (request: IncomingMessage, response: ServerResponse, url: URL, context: Context, base: string): Promise<unknown> => {
   const method = request.method ?? 'GET'
   const change = method !== 'GET' && method !== 'HEAD'

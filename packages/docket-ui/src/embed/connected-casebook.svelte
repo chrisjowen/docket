@@ -3,6 +3,7 @@
   import AskWorkspace from '$lib/components/ask/ask-workspace.svelte'
   import BrowseView from '$lib/components/browse/browse-view.svelte'
   import Casebook from '$lib/components/casebook.svelte'
+  import DocumentsView from '$lib/components/documents-view.svelte'
   import ProposalsView from '$lib/components/proposals-view.svelte'
   import SchemaView from '$lib/components/schema-view.svelte'
   import { apiAt } from '$lib/api.js'
@@ -28,6 +29,8 @@
 <Casebook {workspace} {nav} class="min-h-0 flex-1">
   {#if nav.route === 'ask'}
     <AskWorkspace {graph} />
+  {:else if nav.route === 'documents'}
+    <DocumentsView />
   {:else if nav.route === 'proposals'}
     <ProposalsView />
   {:else if nav.route === 'schema'}
