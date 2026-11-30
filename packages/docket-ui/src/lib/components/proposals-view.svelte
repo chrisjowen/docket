@@ -16,17 +16,17 @@
   const workspace = getWorkspace()
   const send = pageSender(workspace.api, '/api/proposals')
 
-  let status = $state<ProposalStatusFilter | null>(null)
+  let status = $state<ProposalStatusFilter>('pending')
   let chosen = $state<string | null>(null)
   let data = $state<ProposalsQueue | null>(null)
   let problem = $state<string | null>(null)
 
   async function load(): Promise<void> {
     const query = new URLSearchParams()
-    if (status) query.set('status', status)
+    query.set('status', status)
     if (chosen) query.set('id', chosen)
     try {
-      data = await send<ProposalsQueue>('GET', query.size ? `?${query}` : '')
+      data = await send<ProposalsQueue>('GET', `?${query}`)
       problem = null
     } catch (cause) {
       problem = cause instanceof Error ? cause.message : String(cause)
