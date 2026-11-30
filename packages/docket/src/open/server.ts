@@ -355,6 +355,8 @@ interface Context {
   port: number
   /** docket's MCP server, made once listening: it links to this page. */
   mcp: McpServer | null
+  /** Where an agent connects to this project's MCP, as `/api/health` reports it. Omitted: `MCP_PATH`. */
+  mcpPath?: string | undefined
   /**
    * What a request may do to the ontology, on a server that decides it per
    * caller (`docket serve`, by the signed-in token). Omitted: docket open's
@@ -457,7 +459,7 @@ const api = async (request: IncomingMessage, response: ServerResponse, url: URL,
       return adaptersStatus(cwd)
     case '/api/health': {
       allow('GET', 'HEAD')
-      const health: UiHealth = { service: HEALTH_SERVICE, root: cwd, allowOrigins: [...context.allowOrigins], mcp: MCP_PATH }
+      const health: UiHealth = { service: HEALTH_SERVICE, root: cwd, allowOrigins: [...context.allowOrigins], mcp: context.mcpPath ?? MCP_PATH }
       return health
     }
     case '/api/session': {
@@ -771,6 +773,8 @@ export interface ReadViewsOptions {
   summarize?: SummarizeConfig | false | undefined
   /** What each request may do to the ontology, as the server decides it. Omitted: read it only. */
   ontology?: ((request: IncomingMessage) => Promise<OntologyAccess | null>) | undefined
+  /** Where an agent connects to this project's MCP on the server, as `/api/health` reports it. Omitted: `/mcp`. */
+  mcpPath?: string | undefined
 }
 
 /**
@@ -795,6 +799,7 @@ export const readViews = (options: ReadViewsOptions): ((request: IncomingMessage
     token: '',
     port: 0,
     mcp: null,
+    mcpPath: options.mcpPath,
     ontology: options.ontology
   }
   return (request, response) => handle(request, response, context)

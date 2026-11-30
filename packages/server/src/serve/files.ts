@@ -136,7 +136,8 @@ export async function filesBackend(config: ServeConfig, options: { syncIntervalM
         sync: workspace.indexer.runner,
         refusal: 'docket serve keeps this index in sync after every write.',
         summarize: config.ai ?? false,
-        ontology: options.ontology
+        ontology: options.ontology,
+        mcpPath: options.mcpPath
       })
       return async (request, response) => {
         try {

@@ -5,9 +5,13 @@ and d3. It is private - `pnpm build` at the workspace root builds it, and the
 `@chrisjowen/docket` build copies `build/` into its own `dist/ui`, which the
 npm package ships.
 
-It has seven routes, with one inspector beside them all for an exhibit or a
+It has eight routes, with one inspector beside them all for an exhibit or a
 piece of evidence (docs/adapter-spec.md §13):
 
+- **Overview** - Docket Cloud's docket overview: the key figures, the record
+  index by type, the latest filings (from Activity), the records whose
+  evidence is thinnest, and the MCP address to connect an agent to. It reads
+  only what the other views read.
 - **Browse** - the canonical graph with its type and relationship filters, a
   table of exhibits and observations filterable by type, source, date and
   assessment, and a history of dated observations (`eventAt` and `observedAt`

@@ -3626,6 +3626,7 @@ ReadViewsOptions
       refusal?: string | undefined;
       summarize?: SummarizeConfig | false | undefined;
       ontology?: ((request: IncomingMessage) => Promise<OntologyAccess | null>) | undefined;
+      mcpPath?: string | undefined;
   }
 
 ResolvedConfig
@@ -5485,7 +5486,7 @@ UiHealth
       service: 'docket-open';
       root: string;
       allowOrigins: string[];
-      mcp: '/mcp';
+      mcp: string;
   }
 
 UiIndexStatus

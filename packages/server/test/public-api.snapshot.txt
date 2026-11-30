@@ -2980,6 +2980,7 @@ ServeBackend
       push(workspace: ServedWorkspace, writer: PushWriter, request: PushRequest, dryRun: boolean): Promise<PushAnswer>;
       readViews(workspace: ServedWorkspace, options?: {
           ontology?: (request: IncomingMessage) => Promise<OntologyAccess | null>;
+          mcpPath?: string;
       }): (request: IncomingMessage, response: ServerResponse) => Promise<void>;
       indexed(workspace: ServedWorkspace): Promise<void>;
       rebuild(workspace: ServedWorkspace): Promise<void>;

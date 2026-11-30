@@ -4,6 +4,7 @@
   import BrowseView from '$lib/components/browse/browse-view.svelte'
   import Casebook from '$lib/components/casebook.svelte'
   import ActivityView from '$lib/components/activity-view.svelte'
+  import OverviewView from '$lib/components/overview-view.svelte'
   import DocumentsView from '$lib/components/documents-view.svelte'
   import ProposalsView from '$lib/components/proposals-view.svelte'
   import SchemaView from '$lib/components/schema-view.svelte'
@@ -30,6 +31,8 @@
 <Casebook {workspace} {nav} class="min-h-0 flex-1">
   {#if nav.route === 'ask'}
     <AskWorkspace {graph} />
+  {:else if nav.route === 'overview'}
+    <OverviewView {graph} />
   {:else if nav.route === 'activity'}
     <ActivityView />
   {:else if nav.route === 'documents'}
