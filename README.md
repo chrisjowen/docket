@@ -521,6 +521,17 @@ takes a decision only from its own page, as above; `docket serve` lets a
 token with `docket:write` confirm and reject, and an owner's or admin's
 accept regardless.
 
+`/api/documents` is the Documents page's API, Docket Cloud's
+`documents.list`, `.get`, `.import` and `.retire`: `GET /api/documents`
+lists every canonical document with what the validator says of it,
+`GET /api/documents/one?path=<path>[&rev=<n>]` gives one document's text and
+its revisions (each commit git has of the file, then the file as it is now
+when it differs), `POST /api/documents` (`{ "files": [{ "name", "text" }] }`)
+writes docket Markdown files where their records live, and
+`DELETE /api/documents/one?path=<path>` retires one by removing its file (git
+keeps its history). Writing and retiring take the same page check as above;
+on `docket serve`, a token with `docket:write`.
+
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
 names, input schemas and results, that a self-hosted Docket server and Docket
