@@ -63,7 +63,7 @@ interface View {
 }
 
 interface Versions {
-  versions: { number: number; message: string | null; source: string; published_by: string; classification: string; changes: { op: string; text?: string }[]; diffable: boolean; yaml: string; kept: boolean }[]
+  versions: { number: number; message: string | null; source: string; published_by: string; classification: string; migration: string[]; changes: { op: string; text?: string }[]; diffable: boolean; yaml: string; kept: boolean }[]
 }
 
 /** A new type, added to the head's text. */

@@ -263,7 +263,7 @@ credentials are recorded too.
 | `GET /readyz` | it can answer: its projects can be read, or its database reached (503 otherwise) |
 | `/api/w/{workspace}/me`, `…/documents`, `…/documents/push` | the documents API `docket cloud` calls; also at `/api/o/{org}/w/{workspace}/…` |
 | `POST /api/w/{workspace}/rebuild` | an owner or admin resets the workspace's projections and projects everything again |
-| `/login`, `/logout`, `/` | `docket open`'s page, read-only, after signing in with a token |
+| `/login`, `/logout`, `/` | `docket open`'s page, after signing in with a token |
 
 ## `docket cloud` against `docket serve`
 
@@ -295,10 +295,14 @@ With `ui` on (the default), the server serves `docket open`'s page. The
 browser signs in at `/login` with a token, which is checked there and never
 kept: the browser gets an opaque, `HttpOnly`, `SameSite=Lax` session cookie
 for twelve hours, which ends early if the token is revoked or its scopes
-narrow below `docket:read`. The page reads
-only. It browses the graph, asks and searches, and shows evidence and how
-the index stands. It never starts a sync, since the server keeps the index
-in sync itself. Its answers are summarised with the server's `ai` model, and
+narrow below `docket:read`. It browses the graph, asks and searches, and
+shows evidence and how the index stands. It never starts a sync, since the
+server keeps the index in sync itself. On a files workspace its Schema page
+also edits the ontology as the signed-in token's scopes allow:
+`ontology:propose` saves drafts, and `ontology:write` (as `ontology.mcpWriters`
+leaves it) publishes and rolls back. Each such change is recorded in the audit
+log. Over Postgres the Schema page is not served yet. The rest of the page
+reads only. Its answers are summarised with the server's `ai` model, and
 not at all without one.
 
 ## `docket_ask`
