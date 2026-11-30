@@ -125,6 +125,64 @@ describe("docket open's Documents API", () => {
     expect(await readFile(join(root, '.docket', 'teams', 'money.md'), 'utf8')).toContain('id: team.money')
   })
 
+  it('counts an uncommitted edit as a revision in the list, as the document itself does', async () => {
+    await writeFile(join(root, '.docket', 'teams', 'payments.md'), doc('team.payments', 'team', 'Payments and refunds'))
+    const listed = (await send('GET', '/api/documents', own())).body as Listed
+    const one = (await send('GET', '/api/documents/one?path=.docket/teams/payments.md', own())).body as One
+    expect(one.document.revision).toBe(2)
+    expect(listed.documents.find((each) => each.resource_id === 'team.payments')?.revision).toBe(2)
+    expect(listed.documents.find((each) => each.resource_id === 'team.odd')?.revision).toBe(1)
+  })
+
+  it("never writes a new record over another record's file, nor twice for one id in a batch", async () => {
+    const imported = await send('POST', '/api/documents', page(), {
+      files: [
+        { name: 'shouty.md', text: doc('team.Payments', 'team', 'Shouty') },
+        { name: 'new-1.md', text: doc('team.fresh', 'team', 'Fresh one') },
+        { name: 'new-2.md', text: doc('team.fresh', 'team', 'Fresh two') }
+      ]
+    })
+    const outcome = imported.body as { written: string[]; problems: string[] }
+    expect(outcome.problems).toEqual([])
+    expect(outcome.written).toEqual(['team.Payments', 'team.fresh'])
+    expect(await readFile(join(root, '.docket', 'teams', 'payments.md'), 'utf8')).toContain('id: team.payments\n')
+    expect(await readFile(join(root, '.docket', 'teams', 'payments-2.md'), 'utf8')).toContain('id: team.Payments')
+    expect(await readFile(join(root, '.docket', 'teams', 'fresh.md'), 'utf8')).toContain('title: Fresh two')
+    expect(existsSync(join(root, '.docket', 'teams', 'fresh-2.md'))).toBe(false)
+  })
+
+  it('reads git history when the project is a folder inside its repository', async () => {
+    await server?.close()
+    const outer = await mkdtemp(join(tmpdir(), 'docket-documents-mono-'))
+    try {
+      const project = join(outer, 'packages', 'foo')
+      await mkdir(join(project, '.docket', 'teams'), { recursive: true })
+      const inOuter = (...args: string[]) => execFileSync('git', args, { cwd: outer, stdio: 'pipe' })
+      inOuter('init', '-q')
+      inOuter('config', 'user.email', 'ada@example.com')
+      inOuter('config', 'user.name', 'Ada')
+      await init({ cwd: project })
+      await writeFile(join(project, '.docket', 'teams', 'payments.md'), doc('team.payments', 'team', 'Payments'))
+      inOuter('add', '-A')
+      inOuter('commit', '-qm', 'first')
+      await writeFile(join(project, '.docket', 'teams', 'payments.md'), doc('team.payments', 'team', 'Payments', 'tags: [money]\n'))
+      inOuter('commit', '-qam', 'second')
+      server = await startUiServer({ cwd: project, uiDir: project, port: 0, ui: false })
+      port = server.port
+      const listed = (await send('GET', '/api/documents', own())).body as Listed
+      expect(listed.documents.find((each) => each.resource_id === 'team.payments')).toMatchObject({ revision: 2, created_by: 'Ada' })
+      const one = (await send('GET', '/api/documents/one?path=.docket/teams/payments.md', own())).body as One
+      expect(one.revisions.map((each) => each.revision)).toEqual([2, 1])
+      const first = (await send('GET', '/api/documents/one?path=.docket/teams/payments.md&rev=1', own())).body as One
+      expect(first.shown).toMatchObject({ revision: 1, current: false, error: null })
+      expect(first.shown.frontmatter).not.toContain('tags')
+    } finally {
+      await server?.close()
+      server = undefined
+      await rm(outer, { recursive: true, force: true })
+    }
+  })
+
   it('retires a document, and takes changes only from its own page', async () => {
     expect((await send('DELETE', '/api/documents/one?path=.docket/teams/payments.md', own())).status).toBe(403)
     expect((await send('POST', '/api/documents', { ...page(), origin: 'http://evil.example' }, { files: [{ name: 'a.md', text: 'x' }] })).status).toBe(403)

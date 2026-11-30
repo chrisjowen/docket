@@ -44,7 +44,6 @@
   <title>Documents · {data.workspace.name}</title>
 </svelte:head>
 
-<h1>Documents</h1>
 <DocumentsList
   data={{ documents: data.documents, limit: data.limit, head: data.workspace.head ? { number: data.workspace.head.number } : null, write: data.write }}
   lede="{data.workspace.name}'s canonical documents: docket Markdown, each encrypted with {data.org.name}'s data key, every revision kept."
@@ -53,10 +52,3 @@
   {onimport}
   {onretire}
 />
-
-<style>
-  h1 {
-    font-size: 2rem;
-    margin: 0 0 0.4rem;
-  }
-</style>

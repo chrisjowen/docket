@@ -133,7 +133,6 @@
         }}
       />
     {:else if listed}
-      <h1 class="title">Documents</h1>
       <DocumentsList
         data={listed}
         lede="The project's canonical documents: docket Markdown files in the repository, each revision kept by git."
@@ -148,10 +147,3 @@
     {/if}
   </div>
 </div>
-
-<style>
-  .title {
-    font-size: 2rem;
-    margin: 0 0 0.4rem;
-  }
-</style>

@@ -4,8 +4,9 @@ import { userInfo } from 'node:os';
 import { promisify } from 'node:util';
 import { validate } from '../commands/validate.js';
 import { loadConfig } from '../config/loader.js';
-import { absolute, documentPathOf, headOf, readWorkspace, removeFile, writeLock, writeText } from '../mcp/local/files.js';
+import { absolute, freeDocumentPath, headOf, readWorkspace, removeFile, writeLock, writeText } from '../mcp/local/files.js';
 import { parseMemoryFile } from '../source/parser.js';
+import { DocumentError, checkDocument } from '../workspace/documents.js';
 import { OntologyApiError } from './ontology.js';
 /*
  * The Documents page's API over a project's files: Docket Cloud's
@@ -43,7 +44,7 @@ const localUser = () => {
 /** How many commits git has of each path under `root`, and who made the first. */
 async function historyByPath(cwd, root) {
     const out = new Map();
-    const log = await git(cwd, ['log', '--format=%x00%an', '--name-only', '--', root]);
+    const log = await git(cwd, ['-c', 'core.quotePath=false', 'log', '--format=%x00%an', '--name-only', '--relative', '--', root]);
     if (log === null)
         return out;
     for (const block of log.split('\0').slice(1)) {
@@ -56,6 +57,14 @@ async function historyByPath(cwd, root) {
     }
     return out;
 }
+/** The paths under `root` whose file differs from its last commit: changed since HEAD, or not yet committed. */
+async function uncommitted(cwd, root) {
+    const [changed, untracked] = await Promise.all([
+        git(cwd, ['diff', '--name-only', '--relative', '-z', 'HEAD', '--', root]),
+        git(cwd, ['ls-files', '-z', '--others', '--exclude-standard', '--', root])
+    ]);
+    return new Set(`${changed ?? ''}\0${untracked ?? ''}`.split('\0').filter((path) => path !== ''));
+}
 /** A document's revisions, oldest first: each commit git has of it, then the file as it is now when it differs. */
 async function revisionsOf(cwd, path, now) {
     const log = await git(cwd, ['log', '--format=%H%x09%an%x09%aI', '--', path]);
@@ -66,7 +75,7 @@ async function revisionsOf(cwd, path, now) {
         .reverse();
     const revisions = commits.map(([sha, by, at], index) => ({ revision: index + 1, sha, by, at }));
     const last = revisions.at(-1);
-    const committed = last ? await git(cwd, ['show', `${last.sha}:${path}`]) : null;
+    const committed = last ? await git(cwd, ['show', `${last.sha}:./${path}`]) : null;
     if (now !== null && (committed === null || committed !== now)) {
         revisions.push({ revision: revisions.length + 1, sha: null, by: localUser(), at: new Date().toISOString() });
     }
@@ -112,6 +121,7 @@ export async function documentsApi(cwd, request, access) {
                 const workspace = await readWorkspace(resolved);
                 const written = [];
                 const problems = [];
+                const placed = new Map();
                 let unchanged = 0;
                 for (const file of files) {
                     const parsed = parseMemoryFile(file.text, file.name);
@@ -123,21 +133,36 @@ export async function documentsApi(cwd, request, access) {
                     }
                     // Where the record already lives, else where a new one of its type goes.
                     const existing = workspace.documents.find((entry) => entry.document?.id === document.id);
-                    const path = existing?.path ?? documentPathOf(workspace, { id: document.id, type: document.type });
+                    const path = existing?.path ?? placed.get(document.id) ?? (await freeDocumentPath(workspace, { id: document.id, type: document.type }));
+                    if (path === null) {
+                        problems.push(`${file.name}: no free path for a document of ${document.id}.`);
+                        continue;
+                    }
                     const text = file.text.endsWith('\n') ? file.text : `${file.text}\n`;
                     if (existing?.raw === text) {
                         unchanged += 1;
                         continue;
                     }
+                    try {
+                        checkDocument(path, text);
+                    }
+                    catch (caught) {
+                        if (!(caught instanceof DocumentError))
+                            throw caught;
+                        problems.push(`${file.name}: ${caught.message}`);
+                        continue;
+                    }
                     await writeText(absolute(resolved, path), text);
-                    written.push(document.id);
+                    placed.set(document.id, path);
+                    if (!written.includes(document.id))
+                        written.push(document.id);
                 }
                 return { written, unchanged, problems };
             });
             return { status: 200, body: outcome };
         }
         const [workspace, checked] = await Promise.all([readWorkspace(resolved), validate({ cwd })]);
-        const byPath = await historyByPath(root, workspace.root);
+        const [byPath, dirty] = await Promise.all([historyByPath(root, workspace.root), uncommitted(root, workspace.root)]);
         const findings = new Map();
         for (const diagnostic of checked.diagnostics) {
             if (!diagnostic.path)
@@ -154,7 +179,7 @@ export async function documentsApi(cwd, request, access) {
                 resource_type: entry.document?.type ?? 'unknown',
                 title: entry.document?.title ?? null,
                 origin: 'repo',
-                revision: Math.max(1, known?.commits ?? 1),
+                revision: Math.max(1, (known?.commits ?? 0) + (dirty.has(entry.path) ? 1 : 0)),
                 created_by: known?.firstAuthor ?? localUser(),
                 diagnostics: [...(entry.error ? [{ severity: 'error', code: 'unreadable', message: entry.error }] : []), ...(findings.get(entry.path) ?? [])]
             };
@@ -184,7 +209,7 @@ export async function documentsApi(cwd, request, access) {
         if (!Number.isInteger(wanted) || wanted < 1 || wanted > Math.max(latest, 1))
             throw new OntologyApiError(404, `No revision ${asked} of ${path}.`);
         const chosen = revisions.find((revision) => revision.revision === wanted);
-        const text = chosen?.sha ? await git(root, ['show', `${chosen.sha}:${path}`]) : current;
+        const text = chosen?.sha ? await git(root, ['show', `${chosen.sha}:./${path}`]) : current;
         const parts = text === null ? null : partsOf(text);
         return {
             status: 200,
