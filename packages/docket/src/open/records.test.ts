@@ -60,13 +60,17 @@ describe("docket open's capture API", () => {
     const vocabulary = (await send('GET', '/api/records/vocabulary', own())).body as {
       types: { name: string; attributes: { name: string }[] }[]
       relationships: { name: string }[]
-      sources: { name: string }[]
+      sources: { name: string; requires: string[]; requires_any: string[] }[]
       location_fields: string[]
       can_write: boolean
     }
+    const source = (name: string) => vocabulary.sources.find((candidate) => candidate.name === name)
     expect(vocabulary.types.map((type) => type.name)).toEqual(expect.arrayContaining(['service', 'team']))
     expect(vocabulary.relationships.map((relationship) => relationship.name)).toContain('owned_by')
     expect(vocabulary.sources.map((source) => source.name)).toContain('human')
+    expect(source('code')).toMatchObject({ requires: ['path'], requires_any: [] })
+    expect(source('api')).toMatchObject({ requires: ['endpoint'] })
+    expect(source('runtime')).toMatchObject({ requires: [], requires_any: ['urls', 'endpoint', 'symbol'] })
     expect(vocabulary.location_fields).toContain('path')
     expect(vocabulary.can_write).toBe(true)
   })

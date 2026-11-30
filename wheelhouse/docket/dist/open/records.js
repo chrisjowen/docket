@@ -71,7 +71,9 @@ export async function recordsApi(cwd, request, access) {
                 sources: Object.entries(model.sources).map(([name, definition]) => ({
                     name,
                     description: definition.description?.trim() ?? null,
-                    requires: [],
+                    requires: Object.entries(definition.locator ?? {})
+                        .filter(([, field]) => field.required)
+                        .map(([field]) => field),
                     requires_any: definition.requiresAny ?? []
                 })),
                 location_fields: [...EVIDENCE_LOCATION_FIELDS],
