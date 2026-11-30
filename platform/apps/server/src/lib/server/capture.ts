@@ -2,7 +2,7 @@
 import { EVIDENCE_LOCATION_FIELDS, confidenceModel, type Diagnostic, type Ontology, type Writer } from '@docket/platform-canonical-store'
 import { error, type RequestEvent } from '@sveltejs/kit'
 
-import type { CaptureAttribute, CaptureVocabulary } from '$lib/graph/capture'
+import type { CaptureAttribute, CaptureVocabulary } from '../../../../../../packages/docket-ui/src/lib/capture/capture'
 
 /**
  * The graph browser's capture forms (§14.2): new resource, add link, add

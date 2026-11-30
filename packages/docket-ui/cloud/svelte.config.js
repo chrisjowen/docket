@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import adapter from '@sveltejs/adapter-static'
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'
 
-import { PLATFORM_LIB, PLATFORM_STATIC, SHARED_DOCUMENTS, SHARED_SCHEMA, SHARED_TRUST } from './boundary.js'
+import { PLATFORM_LIB, PLATFORM_STATIC, SHARED_CAPTURE, SHARED_DOCUMENTS, SHARED_SCHEMA, SHARED_TRUST } from './boundary.js'
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
@@ -25,7 +25,7 @@ const config = {
     // The components and client modules the server's pages still use: one copy, drawn by both apps while
     // the pages move here. vite.config.ts keeps their server-only modules out of this build (boundary.js).
     // The schema editor is docket-ui's own (Apache-2.0), drawn by docket open's page too.
-    alias: { $platform: PLATFORM_LIB, $schema: SHARED_SCHEMA, $trust: SHARED_TRUST, $documents: SHARED_DOCUMENTS },
+    alias: { $platform: PLATFORM_LIB, $schema: SHARED_SCHEMA, $trust: SHARED_TRUST, $documents: SHARED_DOCUMENTS, $capture: SHARED_CAPTURE },
     version: { name: version },
     csp: {
       mode: 'hash',

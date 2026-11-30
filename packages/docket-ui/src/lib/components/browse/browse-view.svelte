@@ -1,7 +1,9 @@
 <script lang="ts">
   import Hourglass from '@lucide/svelte/icons/hourglass'
+  import PenLine from '@lucide/svelte/icons/pen-line'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import X from '@lucide/svelte/icons/x'
+  import CaptureDrawer from '$lib/components/capture-drawer.svelte'
   import CardGraph, { type CardLink, type CardNode } from '$lib/components/card-graph.svelte'
   import Filters from '$lib/components/filters.svelte'
   import HistoryView from '$lib/components/browse/history-view.svelte'
@@ -18,6 +20,8 @@
   // The layout renders routes only once the graph has loaded.
   const graph = $derived(workspace.graph as UiGraph)
   const selected = $derived(workspace.selected)
+  /** The capture forms, open over the board. */
+  let capturing = $state(false)
 
   type View = { id: BrowseView; label: string; title: [string, string] }
   const NETWORK: View = { id: 'graph', label: 'Network', title: ['Evidence', 'network'] }
@@ -181,7 +185,7 @@
   {/if}
 {/snippet}
 
-<div class="browse flex h-full min-h-0 min-w-0 flex-col px-4 pt-5 pb-4 sm:px-7">
+<div class="browse relative flex h-full min-h-0 min-w-0 flex-col px-4 pt-5 pb-4 sm:px-7">
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
     <div class="min-w-0">
       <h1 class="serif-title text-4xl sm:text-[2.6rem]">
@@ -207,8 +211,16 @@
         <span class="live-dot" aria-hidden="true"></span>
         <span class="text-ok">Index up to date</span>
       {/if}
+      <Button variant="outline" size="xs" aria-expanded={capturing} data-testid="capture-toggle" onclick={() => (capturing = !capturing)}>
+        <PenLine aria-hidden="true" /> Capture
+      </Button>
     </p>
   </div>
+  {#if capturing}
+    <div class="capture-overlay" aria-label="Capture">
+      <CaptureDrawer onclose={() => (capturing = false)} />
+    </div>
+  {/if}
 
   <div class="views" role="tablist" aria-label="Browse view" bind:this={tabs}>
     {#each VIEWS as each (each.id)}
@@ -364,5 +376,16 @@
     .type-chips {
       display: none;
     }
+  }
+  .capture-overlay {
+    position: absolute;
+    top: 4.5rem;
+    right: 1rem;
+    z-index: 30;
+    width: min(30rem, calc(100% - 2rem));
+    max-height: calc(100% - 6rem);
+    overflow-y: auto;
+    border-radius: 12px;
+    box-shadow: var(--shadow-2);
   }
 </style>

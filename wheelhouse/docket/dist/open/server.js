@@ -19,6 +19,7 @@ import { OntologyApiError, ontologyApi } from './ontology.js';
 import { activityApi } from './activity.js';
 import { documentsApi } from './documents.js';
 import { proposalsApi } from './proposals.js';
+import { recordsApi } from './records.js';
 import { SyncBusyError, SyncRunner } from './sync-run.js';
 /** Tried first so the UI keeps one address between runs; any free port when it is taken. */
 export const DEFAULT_PORT = 4380;
@@ -290,7 +291,8 @@ const PAGE_APIS = {
     '/api/ontology': ontologyApi,
     '/api/proposals': proposalsApi,
     '/api/documents': documentsApi,
-    '/api/activity': activityApi
+    '/api/activity': activityApi,
+    '/api/records': recordsApi
 };
 const pageApiOf = (pathname) => Object.keys(PAGE_APIS).find((base) => pathname === base || pathname.startsWith(`${base}/`)) ?? null;
 /** `/api/ontology/...`, `/api/proposals/...`, `/api/documents/...` and `/api/activity`. */
@@ -536,7 +538,7 @@ const handle = async (request, response, options) => {
                 response.end();
             }
             else
-                sendJson(response, response.statusCode === 201 || response.statusCode === 202 ? response.statusCode : 200, body);
+                sendJson(response, response.statusCode === 201 || response.statusCode === 202 || response.statusCode >= 400 ? response.statusCode : 200, body);
         }
         catch (cause) {
             const status = cause instanceof HttpError ? cause.status : 500;
