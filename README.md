@@ -495,11 +495,12 @@ MCP server answers.
 
 `/api/ontology` is the Schema page's API, with Docket Cloud's operations and
 field names (`ontology.get`, `.export`, `.versions`, `.drafts.create`,
-`.drafts.update`, `.drafts.delete`, `.publish`, `.rollback`, `.check` and
-`.convert` in `@docket/api`) at `/api/ontology[?draft=<id>]`,
-`/api/ontology/export`, `/api/ontology/versions`, `/api/ontology/drafts[/<id>]`,
-`/api/ontology/drafts/<id>/publish`, `/api/ontology/versions/<n>/rollback`,
-`/api/ontology/check` and `/api/ontology/convert`. Drafts are files under
+`.drafts.update`, `.drafts.delete`, `.publish`, `.rollback`, `.check`,
+`.convert` and `.score` in `@docket/api`) at `/api/ontology[?draft=<id>]`,
+`/api/ontology/export[?v=<n>]`, `/api/ontology/versions`,
+`/api/ontology/drafts[/<id>]`, `/api/ontology/drafts/<id>/publish`,
+`/api/ontology/versions/<n>/rollback`, `/api/ontology/check`,
+`/api/ontology/convert` and `/api/ontology/score`. Drafts are files under
 `.docket/ontology-drafts/`, the text of each version published is kept under
 `.docket/ontology-versions/`, and a publish is checked, migrated and recorded
 in `.docket/ontology-history.yaml` as `docket_publish_ontology_change` does.

@@ -1,15 +1,15 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { enhance } from '$app/forms'
-  import { afterNavigate, replaceState } from '$app/navigation'
-  import { page } from '$app/state'
-  import type { Disposition, Migration, Unresolved } from '@docket/platform-ontology-service'
-  import { GitPullRequestArrow, Save, Send, Shuffle } from '@lucide/svelte'
+  import GitPullRequestArrow from '@lucide/svelte/icons/git-pull-request-arrow'
+  import Save from '@lucide/svelte/icons/save'
+  import Send from '@lucide/svelte/icons/send'
+  import Shuffle from '@lucide/svelte/icons/shuffle'
   import { onDestroy, tick, untrack } from 'svelte'
   import type { Document } from 'yaml'
 
-  import Csrf from '$lib/components/csrf.svelte'
-  import CheckPanel from '$lib/components/ontology/check-panel.svelte'
+  import type { Disposition, Migration, Unresolved } from './check'
+  import CheckPanel from './check-panel.svelte'
+  import type { Place, SchemaClient } from './client'
   import {
     addType,
     edit,
@@ -23,9 +23,9 @@
     setPolicies,
     usesTrust,
     type OntologyModel,
-  } from '$lib/ontology/editor'
-  import type { TrustData } from '$lib/ontology/schema'
-  import type { CheckState } from '$lib/ontology/types'
+  } from './editor'
+  import type { TrustData } from './schema'
+  import type { CheckState } from './types'
 
   import PoliciesPane from './policies-pane.svelte'
   import SourcesPane from './sources-pane.svelte'
@@ -46,9 +46,12 @@
     draft: { id: string; parentNumber: number; message: string | null; author: string; source: string } | null
     head: { number: number; yaml: string } | null
     canPublish: boolean
-    csrf: string | null
-    urls: { check: string; score: string; convert: string }
-    org: string
+    /** The page's calls: the dry run, saving, publishing and the rest. */
+    client: SchemaClient
+    /** Where to open: the tab and what is selected, as a link gave them. */
+    place?: Place
+    /** Told where the editor is whenever that changes, so the page can keep it in its address. */
+    onplace?: (place: Place) => void
     usage: { types: Record<string, number>; relationships: Record<string, number> }
     vocabulary: { icons: string[]; attributeTypes: string[]; locationFields: string[] }
     trust: TrustData & { records: { id: string; title: string; type: string; confidence: number }[] }
@@ -57,13 +60,17 @@
     /** What the publish button says: "Publish v<n>" unless publishing makes something else, such as a new docket. */
     publishLabel?: string | null
   }
-  let { initial, draft, head, canPublish, csrf, urls, org, usage, vocabulary, trust, problem = null, diagnostics = null, publishLabel = null }: Props = $props()
+  let { initial, draft, head, canPublish, client, place = {}, onplace, usage, vocabulary, trust, problem: given = null, diagnostics: givenDiagnostics = null, publishLabel = null }: Props = $props()
+  // Why the last save or publish was refused, as the page or the client said.
+  let problem = $state<string | null>(untrack(() => given))
+  let diagnostics = $state<string[] | null>(untrack(() => givenDiagnostics))
+  let busy = $state(false)
 
   const readonly = untrack(() => !draft)
   let text = $state(untrack(() => initial))
   let saved = $state(untrack(() => initial))
   let attested = $state(untrack(() => ({ people: trust.people, registered: trust.registered, repositories: trust.repositories, manage: trust.manage })))
-  const search = untrack(() => page.url.searchParams)
+  const search = { get: (key: keyof Place) => untrack(() => place[key]) ?? null }
   let tab = $state<Tab>(TABS.includes(search.get('tab') as Tab) ? (search.get('tab') as Tab) : 'types')
   let selectedType = $state<string | null>(search.get('type'))
   let selectedSource = $state<string | null>(search.get('source'))
@@ -128,28 +135,16 @@
     notes = [...notes.slice(-19), note]
   }
 
-  // Where the editor is lives in the address, so a link opens the same tab and selection:
-  // written only once the router is up, which `replaceState` needs.
-  let routed = $state(false)
-  afterNavigate(() => (routed = true))
+  // Where the editor is: told to the page, which keeps it in its address so a link opens the same tab and selection.
   $effect(() => {
-    if (!routed) return
-    const url = new URL(page.url)
-    // The first tab is where the editor opens: the address names only another.
-    if (tab === 'types') url.searchParams.delete('tab')
-    else url.searchParams.set('tab', tab)
-    for (const [key, value] of [
-      ['type', tab === 'types' ? selectedType : null],
-      ['source', tab === 'sources' ? selectedSource : null],
-      ['policy', tab === 'policies' && selectedPolicy !== null ? String(selectedPolicy) : null],
-    ] as const) {
-      if (value) url.searchParams.set(key, value)
-      else url.searchParams.delete(key)
+    const now: Place = {
+      // The first tab is where the editor opens: the address names only another.
+      tab: tab === 'types' ? null : tab,
+      type: tab === 'types' ? selectedType : null,
+      source: tab === 'sources' ? selectedSource : null,
+      policy: tab === 'policies' && selectedPolicy !== null ? String(selectedPolicy) : null,
     }
-    url.searchParams.delete('try')
-    url.searchParams.delete('rule')
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own path, with the editor's place as the query
-    if (url.search !== page.url.search) untrack(() => replaceState(`${page.url.pathname}${url.search}`, page.state))
+    untrack(() => onplace?.(now))
   })
 
   // The live dry run: every edit is checked against every document, 500 ms after the last one.
@@ -159,23 +154,13 @@
     const mine = ++sequence
     result = { status: 'checking' }
     try {
-      const response = await fetch(urls.check, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf ?? '' },
-        body: JSON.stringify({ yaml, migration: steps.filter((step) => step.from && (step.to || step.type)) }),
-      })
-      if (mine !== sequence) return
-      if (!response.ok) {
-        result = { status: 'error', message: `The check failed (${response.status}). Try again in a moment.` }
-        return
-      }
-      const body = await response.json()
+      const body = await client.check(yaml, steps.filter((step) => step.from && (step.to || step.type)))
       if (mine !== sequence) return
       if (body.ok) result = { status: 'ok', check: body.check }
       else if (body.invalid) result = { status: 'invalid', diagnostics: body.invalid }
-      else result = { status: 'migration', problems: body.migration }
-    } catch {
-      if (mine === sequence) result = { status: 'error', message: 'The check could not reach the server.' }
+      else result = { status: 'migration', problems: body.migration ?? [] }
+    } catch (cause) {
+      if (mine === sequence) result = { status: 'error', message: cause instanceof Error && cause.message ? cause.message : 'The check could not reach the server.' }
     }
   }
   $effect(() => {
@@ -231,8 +216,7 @@
   async function convert() {
     converting = true
     try {
-      const response = await fetch(urls.convert, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf ?? '' }, body: JSON.stringify({ yaml: text }) })
-      const body = (await response.json().catch(() => null)) as { ok: boolean; yaml?: string; problem?: string } | null
+      const body = await client.convert(text).catch(() => null)
       if (!body?.ok || !body.yaml) return say(body?.problem ?? 'The schema could not be converted.')
       text = body.yaml
       notes = [...notes, 'converted the evidence settings to sources and policies']
@@ -240,6 +224,47 @@
     } finally {
       converting = false
     }
+  }
+
+  /** Runs one of the page's changes, showing why it was refused when it is. */
+  async function run(change: () => Promise<import('./client').Outcome>, onok?: () => void) {
+    busy = true
+    try {
+      const outcome = await change()
+      if (outcome.ok) {
+        problem = null
+        diagnostics = null
+        onok?.()
+        if (outcome.message) say(outcome.message)
+      } else {
+        problem = outcome.problem
+        diagnostics = outcome.diagnostics ?? null
+      }
+    } catch (cause) {
+      problem = cause instanceof Error && cause.message ? cause.message : 'That could not be done. Try again.'
+      diagnostics = null
+    } finally {
+      busy = false
+    }
+  }
+
+  function save(rebase = false) {
+    const sent = text
+    return run(() => client.save({ yaml: sent, message: message.trim() || null, rebase }), () => (saved = sent))
+  }
+
+  function publish() {
+    if (!draft) return
+    return run(() =>
+      client.publish({
+        yaml: text,
+        message: message.trim() || null,
+        expectedHead: draft.parentNumber,
+        migration: migration.filter((step) => step.from && (step.to || step.type)),
+        acceptNarrowing,
+        dispositions,
+      }),
+    )
   }
 
   async function showRuling() {
@@ -256,21 +281,11 @@
 {/if}
 
 {#if stale && draft}
-  <form method="POST" action="?/save" class="stale" use:enhance={() => {
-    const sent = text
-    return async ({ result, update }) => {
-      await update({ reset: false })
-      if (result.type === 'success') saved = sent
-    }
-  }}>
-    <Csrf token={csrf} />
-    <input type="hidden" name="draft" value={draft.id} />
-    <input type="hidden" name="yaml" value={text} />
-    <input type="hidden" name="rebase" value="on" />
+  <div class="stale">
     <GitPullRequestArrow size={16} aria-hidden="true" />
     <span>This draft was made against v{draft.parentNumber}; the head is now v{head?.number}. Its check already runs against v{head?.number}. Rebase to publish it.</span>
-    <button class="button small" type="submit">Rebase onto v{head?.number}</button>
-  </form>
+    <button class="button small" type="button" disabled={busy} onclick={() => save(true)}>Rebase onto v{head?.number}</button>
+  </div>
 {/if}
 
 <p class="lede">{LEDE[tab]}</p>
@@ -332,8 +347,8 @@
       {apply}
       onrename={renameSource}
       bind:trust={attested}
-      {org}
-      {csrf}
+      writes={client.trust ?? null}
+      membersHref={client.membersHref ?? null}
       ontry={(source) => {
         trySource = source
         tab = 'policies'
@@ -355,8 +370,7 @@
       {trySource}
       {check}
       trust={{ ...attested, records: trust.records }}
-      scoreUrl={urls.score}
-      {csrf}
+      score={client.score}
       head={head?.number ?? 0}
     />
   {/if}
@@ -380,36 +394,16 @@
         {relationships}
       />
       <div class="publish">
-        <form id="save-form" method="POST" action="?/save" use:enhance={() => {
-          const sent = text
-          return async ({ result, update }) => {
-            await update({ reset: false })
-            if (result.type === 'success') saved = sent
-          }
-        }}>
-          <Csrf token={csrf} />
-          <input type="hidden" name="draft" value={draft.id} />
-          <input type="hidden" name="yaml" value={text} />
-          <label>
-            Message
-            <input name="message" bind:value={message} placeholder="What this changes, and why" maxlength="200" />
+        <label>
+          Message
+          <input name="message" bind:value={message} placeholder="What this changes, and why" maxlength="200" />
+        </label>
+        {#if check && needsAcceptance && canPublish && check.unresolved.every(settled)}
+          <label class="check">
+            <input type="checkbox" name="acceptNarrowing" bind:checked={acceptNarrowing} />
+            Publish anyway: accept the new diagnostics
           </label>
-        </form>
-        <form id="publish-form" method="POST" action="?/publish">
-          <Csrf token={csrf} />
-          <input type="hidden" name="draft" value={draft.id} />
-          <input type="hidden" name="yaml" value={text} />
-          <input type="hidden" name="message" value={message} />
-          <input type="hidden" name="expectedHead" value={draft.parentNumber} />
-          <input type="hidden" name="migration" value={JSON.stringify(migration.filter((step) => step.from && (step.to || step.type)))} />
-          <input type="hidden" name="dispositions" value={JSON.stringify(dispositions)} />
-          {#if check && needsAcceptance && canPublish && check.unresolved.every(settled)}
-            <label class="check">
-              <input type="checkbox" name="acceptNarrowing" bind:checked={acceptNarrowing} />
-              Publish anyway: accept the new diagnostics
-            </label>
-          {/if}
-        </form>
+        {/if}
         {#if blockedReason}<p class="muted small" data-testid="publish-blocked">{blockedReason}</p>{/if}
       </div>
     </div>
@@ -421,12 +415,12 @@
       {#if notes.length}<span class="last"> · {notes.at(-1)}</span>{/if}
     </p>
     <div class="bar-buttons">
-      <button class="ghost" type="submit" form="save-form" formaction="?/discard">Discard</button>
-      <button class="ghost" type="submit" form="save-form" disabled={!unsaved}>
+      <button class="ghost" type="button" disabled={busy} onclick={() => run(() => client.discard())}>Discard</button>
+      <button class="ghost" type="button" disabled={!unsaved || busy} onclick={() => save()}>
         <Save size={14} aria-hidden="true" /> {unsaved ? 'Save draft' : 'Saved'}
       </button>
       <button class="ghost" type="button" onclick={showRuling}>Check against record</button>
-      <button class="solid" type="submit" form="publish-form" disabled={blockedReason !== null}>
+      <button class="solid" type="button" disabled={blockedReason !== null || busy} onclick={publish}>
         <Send size={14} aria-hidden="true" /> {publishLabel ?? `Publish v${(head?.number ?? 0) + 1}`}
       </button>
     </div>

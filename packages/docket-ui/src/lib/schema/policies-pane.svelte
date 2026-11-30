@@ -1,11 +1,16 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import type { DraftCheck } from '@docket/platform-ontology-service'
-  import { Info, Lock, Plus, Trash2, TriangleAlert, X } from '@lucide/svelte'
+  import type { DraftCheck } from './check'
+  import Info from '@lucide/svelte/icons/info'
+  import Lock from '@lucide/svelte/icons/lock'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert'
+  import X from '@lucide/svelte/icons/x'
   import { onDestroy, untrack } from 'svelte'
   import { stringify, type Document } from 'yaml'
 
-  import { typeCode } from '$lib/docket'
+  import { typeCode } from './codes'
   import {
     OPERATORS,
     OPERATOR_LABELS,
@@ -25,9 +30,9 @@
     type OntologyModel,
     type Operator,
     type PolicyModel,
-  } from '$lib/ontology/editor'
-  import { BAND_LABELS, BAND_STAMP, SETTER_LABELS, conditionFields, typeColor, unknownConditions } from '$lib/ontology/schema'
-  import type { TrustData } from '$lib/ontology/schema'
+  } from './editor'
+  import { BAND_LABELS, BAND_STAMP, SETTER_LABELS, conditionFields, typeColor, unknownConditions } from './schema'
+  import type { TrustData } from './schema'
 
   interface Props {
     model: OntologyModel
@@ -39,11 +44,11 @@
     trySource: string | null
     check: DraftCheck | null
     trust: TrustData & { records: { id: string; title: string; type: string; confidence: number }[] }
-    scoreUrl: string
-    csrf: string | null
+    /** The preview's call; null when this page cannot preview a score. */
+    score: ((body: Record<string, unknown>) => Promise<Record<string, unknown> & { ok: boolean }>) | null
     head: number
   }
-  let { model, text, readonly, apply, selected, onselect, trySource, check, trust, scoreUrl, csrf, head }: Props = $props()
+  let { model, text, readonly, apply, selected, onselect, trySource, check, trust, score, head }: Props = $props()
 
   const policies = $derived(policiesOf(model))
   const base = $derived(policies.map((policy, index) => ({ policy, index })).filter(({ policy }) => policy.adjust === undefined))
@@ -126,12 +131,16 @@
     clearTimeout(timer)
     timer = setTimeout(async () => {
       const mine = ++sequence
+      if (!score) {
+        verdict = { ok: false, problem: 'Previewing a score is not available here.' }
+        return
+      }
       try {
-        const response = await fetch(scoreUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf ?? '' }, body: JSON.stringify(body) })
+        const answer = await score(body)
         if (mine !== sequence) return
-        verdict = response.ok ? await response.json() : { ok: false, problem: `The preview failed (${response.status}).` }
-      } catch {
-        if (mine === sequence) verdict = { ok: false, problem: 'The preview could not reach the server.' }
+        verdict = answer as unknown as Verdict | { ok: false; problem: string }
+      } catch (cause) {
+        if (mine === sequence) verdict = { ok: false, problem: cause instanceof Error && cause.message ? cause.message : 'The preview could not reach the server.' }
       }
     }, 180)
   })

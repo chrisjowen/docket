@@ -251,6 +251,32 @@ describe("docket open's Schema API", () => {
     expect(parseYaml(exported.yaml)).toHaveProperty('resourceTypes.widget')
   })
 
+  it("previews a sample observation's score by the text's policies, and what it would do to a record", async () => {
+    const head = (await get<View>('/api/ontology')).head?.yaml as string
+    const scored = await change('POST', '/api/ontology/score', { yaml: head, source: 'code', about: 'service', record: 'service.orders' })
+    expect(scored.status, JSON.stringify(scored.body)).toBe(200)
+    const body = scored.body as { ok: boolean; score: number; band: string; record: { id: string; before: number; after: number } | null }
+    expect(body.ok).toBe(true)
+    expect(body.score).toBeGreaterThan(0)
+    expect(['established', 'probable', 'unverified']).toContain(body.band)
+    expect(body.record).toMatchObject({ id: 'service.orders' })
+    expect(body.record?.after).toBeGreaterThanOrEqual(body.record?.before ?? 1)
+    expect((await change('POST', '/api/ontology/score', { yaml: 'resourceTypes: [1]', source: 'code' })).body).toMatchObject({ ok: false })
+    expect((await change('POST', '/api/ontology/score', { yaml: head })).status).toBe(400)
+  })
+
+  it('exports a kept version by its number', async () => {
+    const id = await startDraft()
+    const head = (await get<View>('/api/ontology')).head?.yaml as string
+    await change('PUT', `/api/ontology/drafts/${id}`, { yaml: withWidget(head) })
+    await change('POST', `/api/ontology/drafts/${id}/publish`, { expected_head: 1 })
+    const first = await get<{ number: number; yaml: string }>('/api/ontology/export?v=1')
+    expect(first.number).toBe(1)
+    expect(parseYaml(first.yaml)).not.toHaveProperty('resourceTypes.widget')
+    expect((await send('GET', '/api/ontology/export?v=7', own())).status).toBe(404)
+    expect((await send('GET', '/api/ontology/export?v=zero', own())).status).toBe(400)
+  })
+
   it('takes changes only from its own page, with its session token', async () => {
     expect((await send('POST', '/api/ontology/drafts', own(), {})).status).toBe(403)
     expect((await send('POST', '/api/ontology/drafts', { ...page(), origin: 'http://evil.example' }, {})).status).toBe(403)

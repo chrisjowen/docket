@@ -1,10 +1,13 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { ArrowUpRight, Plus, Trash2, X } from '@lucide/svelte'
+  import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import X from '@lucide/svelte/icons/x'
   import type { Document } from 'yaml'
 
-  import Attributes from '$lib/components/ontology/attributes.svelte'
-  import { typeCode } from '$lib/docket'
+  import Attributes from './attributes.svelte'
+  import { typeCode } from './codes'
   import {
     addRelation,
     detachRelation,
@@ -17,8 +20,8 @@
     fmt,
     signed,
     type OntologyModel,
-  } from '$lib/ontology/editor'
-  import { policiesAbout, policiesForAnything, typeColor } from '$lib/ontology/schema'
+  } from './editor'
+  import { policiesAbout, policiesForAnything, typeColor } from './schema'
 
   import Neighbourhood from './neighbourhood.svelte'
 

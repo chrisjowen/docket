@@ -4,9 +4,9 @@
 
   import { useActions } from '$lib/actions'
   import { call } from '$lib/api'
-  import { editorUrls, schemaActions } from '$lib/schema'
+  import { editorClient, editorUrls, schemaActions, usePlace } from '$lib/schema'
   import Csrf from '$platform/components/csrf.svelte'
-  import SchemaEditor from '$platform/components/schema/schema-editor.svelte'
+  import SchemaEditor from '$schema/schema-editor.svelte'
   import { href } from '$platform/href'
 
   let { data, form } = $props()
@@ -14,6 +14,8 @@
   const docket = () => ({ acct: data.org.slug, docket: data.workspace.slug })
   // Start, import, save, rebase, discard and publish a draft, as the server's page posted them.
   useActions(schemaActions(docket))
+  const { place, onplace } = usePlace()
+  const client = $derived(editorClient({ draft: data.draft?.id ?? '', csrf: data.csrf, urls: editorUrls(docket()), org: data.org.slug }))
 
   /** The published head as entities.yaml (`ontology.export`), saved as a file. */
   async function download(event: MouseEvent) {
@@ -118,9 +120,9 @@
       draft={data.draft}
       head={data.head}
       canPublish={data.publish}
-      csrf={data.csrf}
-      urls={editorUrls(docket())}
-      org={data.org.slug}
+      {client}
+      {place}
+      {onplace}
       usage={data.usage}
       vocabulary={data.vocabulary}
       trust={data.trust}

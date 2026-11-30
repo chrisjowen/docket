@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /**
  * The ontology editor's edits, made on the draft's YAML document rather than
  * on a plain object, so comments, order and layout outside what changed stay

@@ -4,9 +4,9 @@
 
   import { fail, redirectTo, text, useActions } from '$lib/actions'
   import { ApiError, call } from '$lib/api'
-  import { refusal } from '$lib/schema'
+  import { editorClient, refusal, usePlace, type SchemaTrust } from '$lib/schema'
   import Steps from '$platform/components/onboarding/steps.svelte'
-  import SchemaEditor from '$platform/components/schema/schema-editor.svelte'
+  import SchemaEditor from '$schema/schema-editor.svelte'
   import { href } from '$platform/href'
   import { afterFirstDocket, stepNumber } from '$platform/onboarding'
   import { ONBOARDING_DRAFT_COOKIE } from '$lib/onboarding'
@@ -52,6 +52,8 @@
       return redirectTo(href('/a/[acct]/d/[docket]/ontology', { acct: data.org.slug, docket: made.docket }))
     }),
   })
+  const { place, onplace } = usePlace()
+  const client = $derived(editorClient({ draft: data.pending.id, csrf: data.csrf, urls: { check: `${base}/check`, score: `${base}/score`, convert: `${base}/convert` }, org: data.org.slug }))
   const template = $derived(data.pending.message?.replace(/^Drafted by AI from /, '') ?? null)
 </script>
 
@@ -87,12 +89,12 @@
   draft={{ id: data.pending.id, parentNumber: 0, message: data.pending.message, author: data.pending.author, source: data.pending.source }}
   head={null}
   canPublish={true}
-  csrf={data.csrf}
-  urls={{ check: `${base}/check`, score: `${base}/score`, convert: `${base}/convert` }}
-  org={data.org.slug}
+  {client}
+  {place}
+  {onplace}
   usage={data.usage}
   vocabulary={data.vocabulary}
-  trust={data.trust}
+  trust={data.trust as unknown as SchemaTrust}
   problem={form && 'problem' in form ? (form.problem ?? null) : null}
   diagnostics={form && 'diagnostics' in form && Array.isArray(form.diagnostics) ? (form.diagnostics as string[]) : null}
   publishLabel="Create docket"

@@ -1,9 +1,10 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Plus, Trash2 } from '@lucide/svelte'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import type { Document } from 'yaml'
 
-  import { items, nameProblem, renameKey, setValue, type AttributeModel, type Path } from '$lib/ontology/editor'
+  import { items, nameProblem, renameKey, setValue, type AttributeModel, type Path } from './editor'
 
   let {
     attributes = {},

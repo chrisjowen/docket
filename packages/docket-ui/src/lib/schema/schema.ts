@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /**
  * How the schema editor names and colours what it shows, and what it reads
  * from the policies for one type or one source. No server imports: the
@@ -54,7 +54,7 @@ export const SETTER_LABELS = {
 export const KIND_LABELS = { identity: 'Identity', system: 'System', content: 'Content' } as const
 
 /** The confidence bands, as every page names them: the one definition in `$lib/trust/bands`. */
-export { BAND_LABELS, BAND_STAMP } from '$lib/trust/bands'
+export { BAND_LABELS, BAND_STAMP } from './bands'
 
 type Attested = Record<string, unknown>
 

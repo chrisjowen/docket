@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-import type { DraftCheck } from '@docket/platform-ontology-service'
+// SPDX-License-Identifier: Apache-2.0
+import type { DraftCheck } from './check'
 
 /** What the editor's change-check panel shows: the last dry run's answer. */
 export type CheckState =

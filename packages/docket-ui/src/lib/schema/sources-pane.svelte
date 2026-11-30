@@ -1,6 +1,14 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Bot, FileText, Info, Lock, Plus, Server, Trash2, TriangleAlert, UserRound } from '@lucide/svelte'
+  import Bot from '@lucide/svelte/icons/bot'
+  import FileText from '@lucide/svelte/icons/file-text'
+  import Info from '@lucide/svelte/icons/info'
+  import Lock from '@lucide/svelte/icons/lock'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Server from '@lucide/svelte/icons/server'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert'
+  import UserRound from '@lucide/svelte/icons/user-round'
   import type { Document } from 'yaml'
 
   import {
@@ -16,9 +24,9 @@
     type OntologyModel,
     type Setter,
     type SourceKind,
-  } from '$lib/ontology/editor'
-  import { href } from '$lib/href'
-  import { KIND_LABELS, SETTER_LABELS, policiesFor, type TrustData } from '$lib/ontology/schema'
+  } from './editor'
+  import type { Outcome, TrustWrites } from './client'
+  import { KIND_LABELS, SETTER_LABELS, policiesFor, type TrustData } from './schema'
 
 
   interface Props {
@@ -30,14 +38,15 @@
     apply: (change: (doc: Document) => void, note: string) => void
     onrename: (from: string, to: string) => boolean
     trust: TrustData
-    /** Where the org's people and registry APIs are, and the token their writes carry. */
-    org: string
-    csrf: string | null
+    /** What the account attests, when this page can change it; null to show it only. */
+    writes: TrustWrites | null
+    /** Where the account's users are listed; null when there is no such page. */
+    membersHref: string | null
     ontry: (source: string) => void
     onpolicy: (index: number) => void
     ontoast: (message: string) => void
   }
-  let { model, readonly, attributeTypes, selected, onselect, apply, onrename, trust = $bindable(), org, csrf, ontry, onpolicy, ontoast }: Props = $props()
+  let { model, readonly, attributeTypes, selected, onselect, apply, onrename, trust = $bindable(), writes, membersHref, ontry, onpolicy, ontoast }: Props = $props()
 
   const sources = $derived(Object.keys(model.sources ?? {}))
   const current = $derived(selected && model.sources?.[selected] ? selected : (sources[0] ?? null))
@@ -73,20 +82,19 @@
 
   const shown = (value: unknown) => (Array.isArray(value) ? value.join(', ') : value === undefined || value === null || value === '' ? '—' : String(value))
 
-  async function send(url: string, method: 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
+  async function send(change: ((writes: TrustWrites) => Promise<Outcome>) ): Promise<boolean> {
+    if (!writes) {
+      ontoast('What the account attests cannot be changed here.')
+      return false
+    }
     busy = true
     try {
-      const response = await fetch(url, {
-        method,
-        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf ?? '' },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      })
-      if (!response.ok) {
-        const problem = (await response.json().catch(() => null)) as { error_description?: string; message?: string } | null
-        ontoast(problem?.error_description ?? problem?.message ?? `That was refused (${response.status}).`)
-        return false
-      }
-      return true
+      const outcome = await change(writes)
+      if (!outcome.ok) ontoast(outcome.problem)
+      return outcome.ok
+    } catch {
+      ontoast('That was refused.')
+      return false
     } finally {
       busy = false
     }
@@ -98,7 +106,7 @@
     if (!person) return
     const value = list ? items(raw) : raw.trim()
     const attributes = { ...person.attributes, [attribute]: value }
-    if (!(await send(`/api/v1/accounts/${encodeURIComponent(org)}/people/${encodeURIComponent(login)}`, 'PUT', { attributes }))) return
+    if (!(await send((w) => w.setPerson(login, attributes)))) return
     trust.people = trust.people.map((each) => (each.login === login ? { ...each, attributes } : each))
     ontoast(`${person.name ?? login}'s ${attribute} is now ${shown(value)}. Everything they are the source of is scored again.`)
   }
@@ -107,14 +115,14 @@
     const instance = registering.instance.trim()
     if (!instance) return ontoast('Name the instance first: a document URL, say.')
     const values = Object.fromEntries(attributes.flatMap((name) => (registering.values[name]?.trim() ? [[name, registering.values[name]?.trim()]] : [])))
-    if (!(await send(`/api/v1/accounts/${encodeURIComponent(org)}/sources`, 'PUT', { source, instance, attributes: values }))) return
+    if (!(await send((w) => w.register(source, instance, values as Record<string, string>)))) return
     trust.registered = [...trust.registered.filter((entry) => !(entry.source === source && entry.instance === instance)), { source, instance, attributes: values }]
     registering = { instance: '', values: {} }
     ontoast(`Registered ${instance}. Evidence citing it is scored again.`)
   }
 
   async function unregister(source: string, instance: string) {
-    if (!(await send(`/api/v1/accounts/${encodeURIComponent(org)}/sources?source=${encodeURIComponent(source)}&instance=${encodeURIComponent(instance)}`, 'DELETE'))) return
+    if (!(await send((w) => w.unregister(source, instance)))) return
     trust.registered = trust.registered.filter((entry) => !(entry.source === source && entry.instance === instance))
     ontoast(`${instance} is no longer registered.`)
   }
@@ -320,7 +328,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="muted small foot">Set once per account, by whoever may change its settings, and attested to every docket's policies. Changing someone's role scores again everything they are the source of. System accounts are shown under their own names; their access is on <a href={href('/a/[acct]/members', { acct: org })}>Users</a>.</p>
+        <p class="muted small foot">Set once per account, by whoever may change its settings, and attested to every docket's policies. Changing someone's role scores again everything they are the source of. System accounts are shown under their own names; {#if membersHref}their access is on <a href={membersHref}>Users</a>.{:else}their access is set by the tokens that act for them.{/if}</p>
       {:else if connectionAttributes.length || registryAttributes.length}
         {#if connectionAttributes.length}
           <h3 class="sec">Connected repositories</h3>

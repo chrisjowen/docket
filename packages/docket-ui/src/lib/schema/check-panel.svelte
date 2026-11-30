@@ -1,9 +1,15 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import type { Disposition, Migration } from '@docket/platform-ontology-service'
-  import { CircleAlert, CircleCheck, LoaderCircle, Plus, ShieldAlert, Trash2, TriangleAlert } from '@lucide/svelte'
+  import type { Disposition, Migration } from './check'
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import CircleCheck from '@lucide/svelte/icons/circle-check'
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle'
+  import Plus from '@lucide/svelte/icons/plus'
+  import ShieldAlert from '@lucide/svelte/icons/shield-alert'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert'
 
-  import type { CheckState } from '$lib/ontology/types'
+  import type { CheckState } from './types'
 
   let {
     result,

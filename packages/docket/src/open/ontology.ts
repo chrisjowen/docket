@@ -3,10 +3,11 @@ import { readFile } from 'node:fs/promises'
 
 import { ONTOLOGY_TEMPLATES } from '../config/defaults.js'
 import { loadConfig } from '../config/loader.js'
+import { bandOf, confidenceModel, explain, scoreObservation, type Subject } from '../evidence/confidence.js'
 import { createDraft, discardDraft, isDraftId, listDrafts, readDraft, readVersionText, writeDraft, type LocalDraft } from '../mcp/local/drafts.js'
 import { headOf, readHistory, readWorkspace, snapshotOf, snapshotProposals, writeLock, type LocalWorkspace } from '../mcp/local/files.js'
 import { publishOntologyChange } from '../mcp/local/ontology.js'
-import { ATTRIBUTE_TYPES, EVIDENCE_LOCATION_FIELDS } from '../model/index.js'
+import { ATTRIBUTE_TYPES, EVIDENCE_LOCATION_FIELDS, type MemoryEvidence } from '../model/index.js'
 import { convertOntologyText } from '../ontology/convert.js'
 import { ICON_NAMES } from '../ontology/icons.js'
 import { parseOntology } from '../ontology/loader.js'
@@ -22,7 +23,7 @@ import { readGraph } from './graph.js'
 /*
  * The Schema page's API over a project's files: the ontology's head, its
  * drafts, the live check of a draft against every document, converting
- * legacy evidence settings, publishing, the
+ * legacy evidence settings, a sample observation's score, publishing, the
  * versions published and rolling back to one. The same operations, answers
  * and field names as Docket Cloud's (`@docket/api`'s `ontology.*`), at
  * `/api/ontology/...` rather than under an account and docket:
@@ -37,6 +38,7 @@ import { readGraph } from './graph.js'
  *   POST   /api/ontology/versions/<n>/rollback      ontology.rollback
  *   POST   /api/ontology/check                      ontology.check
  *   POST   /api/ontology/convert                    ontology.convert
+ *   POST   /api/ontology/score                      ontology.score
  *
  * Drafts are files under `<root>/ontology-drafts/`, each version's text is
  * kept under `<root>/ontology-versions/`, and a publish goes through the same
@@ -227,9 +229,13 @@ export async function ontologyApi(cwd: string, request: OntologyRequest, access:
     allow('GET', 'HEAD')
     const workspace = await read()
     const head = await headOf(workspace)
-    if (!head) throw new OntologyApiError(404, 'Nothing is published yet.')
+    const asked = request.query.get('v')
+    const number = asked === null ? (head?.version ?? 0) : Number(asked)
+    if (!Number.isInteger(number) || number < 1) throw new OntologyApiError(asked === null ? 404 : 400, asked === null ? 'Nothing is published yet.' : 'v is a version number.')
+    const yaml = await versionText(workspace, number)
+    if (yaml === null) throw new OntologyApiError(404, `The text of v${number} is not kept here: restore it from git's history of the ontology file.`)
     const project = resolved.projectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? 'docket'
-    return { status: 200, body: { number: head.version, filename: 'entities.yaml', yaml: exportYaml({ org: 'local', workspace: project, number: head.version, hash: head.revision, yaml: head.text }) } }
+    return { status: 200, body: { number, filename: 'entities.yaml', yaml: exportYaml({ org: 'local', workspace: project, number, hash: hashContent(yaml), yaml }) } }
   }
 
   if (rest === '/versions') {
@@ -269,6 +275,14 @@ export async function ontologyApi(cwd: string, request: OntologyRequest, access:
     } catch (caught) {
       return { status: 200, body: { ok: false, problem: caught instanceof Error ? caught.message : String(caught) } }
     }
+  }
+
+  if (rest === '/score') {
+    allow('POST')
+    need('propose')
+    const body = await request.body()
+    if (!isObject(body)) throw new OntologyApiError(400, 'Send a JSON object: { "yaml": "...", "source": "..." }.')
+    return { status: 200, body: await previewScore(cwd, await read(), body) }
   }
 
   if (rest === '/drafts') {
@@ -465,4 +479,90 @@ async function versionsOf(workspace: LocalWorkspace) {
       }
     })
     .reverse()
+}
+
+/** A short string from the body, trimmed and capped; undefined when absent or empty. */
+const field = (value: unknown, max: number): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed.slice(0, max)
+}
+
+/** The string values of a small map in the body, such as a sample's claims or its locator. */
+const fieldMap = (value: unknown): Record<string, string> => {
+  const out: Record<string, string> = {}
+  if (!isObject(value)) return out
+  for (const [key, item] of Object.entries(value).slice(0, 20)) {
+    const text = field(item, 500)
+    if (text !== undefined) out[key.slice(0, 64)] = text
+  }
+  return out
+}
+
+/** A claim as typed: true and false, and numbers, read as what they say. */
+const typed = (text: string): string | number | boolean => {
+  if (text === 'true') return true
+  if (text === 'false') return false
+  return /^-?\d+(?:\.\d+)?$/.test(text) ? Number(text) : text
+}
+
+/**
+ * The Policies tab's "what would this evidence score?": docket's own scoring
+ * of one sample observation by the text's policies, over the project's people
+ * directory, and - when the sample names a record - its confidence before and
+ * after the sample joined its evidence. Writes nothing.
+ */
+async function previewScore(cwd: string, workspace: LocalWorkspace, body: Record<string, unknown>) {
+  const source = field(body.source, 64)
+  if (source === undefined) throw new OntologyApiError(400, 'source names the kind of source the sample comes from.')
+  const parsed = parseOntology(yamlOf(body.yaml), 'ontology').ontology
+  if (!parsed) return { ok: false, problem: 'The draft is not a valid ontology yet.' }
+  const model = confidenceModel(parsed, { people: workspace.people })
+
+  const about = field(body.about, 100)
+  const subject: Subject = about !== undefined && about in parsed.relationships ? { kind: 'relationship', rel: about } : { kind: 'resource', type: about ?? '' }
+  const instance = field(body.instance, 500)
+  const claims = Object.entries(fieldMap(body.claims))
+  const locator = fieldMap(body.locator)
+  const sample: MemoryEvidence = { source }
+  if (instance !== undefined) {
+    sample.sourceRef = instance
+    // Evidence from a person names who gave it.
+    if (model.sources[source]?.kind === 'identity') sample.principal = instance
+  }
+  if (claims.length > 0) sample.attributes = Object.fromEntries(claims.map(([key, text]) => [key, typed(text)]))
+  if (Object.keys(locator).length > 0) sample.locator = locator
+
+  const scored = scoreObservation(model, subject, sample)
+  const unclamped = scored.adjustments.reduce((total, each) => total + (each.adjust ?? 0), scored.base?.score ?? model.fallback)
+
+  let record: { id: string; title: string; before: number; after: number; sameInstance: boolean } | null = null
+  const recordId = field(body.record, 200)
+  const entity = recordId === undefined ? undefined : (await readGraph(cwd)).entities.find((each) => each.id === recordId)
+  if (entity) {
+    const of: Subject = { kind: 'resource', type: entity.type }
+    const evidence = entity.evidence as unknown as MemoryEvidence[]
+    const before = explain(model, of, evidence)
+    const instanceOfSample = scoreObservation(model, of, sample).source.instance
+    record = {
+      id: entity.id,
+      title: entity.title,
+      before: before.confidence,
+      after: explain(model, of, [...evidence, sample]).confidence,
+      sameInstance: before.observations.some((each) => each.source.instance === instanceOfSample)
+    }
+  }
+  return {
+    ok: true,
+    score: scored.score,
+    band: bandOf(model, scored.score),
+    clamped: Math.round(unclamped * 100) / 100 !== scored.score,
+    fallback: model.fallback,
+    cap: model.cap,
+    source: scored.source,
+    base: scored.base ?? null,
+    beaten: scored.beaten,
+    adjustments: scored.adjustments,
+    record
+  }
 }
