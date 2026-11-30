@@ -44,7 +44,7 @@ const localUser = () => {
 /** How many commits git has of each path under `root`, and who made the first. */
 async function historyByPath(cwd, root) {
     const out = new Map();
-    const log = await git(cwd, ['-c', 'core.quotePath=false', 'log', '--format=%x00%an', '--name-only', '--relative', '--', root]);
+    const log = await git(cwd, ['-c', 'core.quotePath=false', 'log', '--format=%x00%an', '--name-only', '--relative', '--diff-filter=ACMRT', '--', root]);
     if (log === null)
         return out;
     for (const block of log.split('\0').slice(1)) {
@@ -65,18 +65,17 @@ async function uncommitted(cwd, root) {
     ]);
     return new Set(`${changed ?? ''}\0${untracked ?? ''}`.split('\0').filter((path) => path !== ''));
 }
-/** A document's revisions, oldest first: each commit git has of it, then the file as it is now when it differs. */
+/** A document's revisions, oldest first: each commit git has of it, then the file as it is now when it differs from HEAD. */
 async function revisionsOf(cwd, path, now) {
-    const log = await git(cwd, ['log', '--format=%H%x09%an%x09%aI', '--', path]);
+    const log = await git(cwd, ['log', '--format=%H%x09%an%x09%aI', '--diff-filter=ACMRT', '--', path]);
     const commits = (log ?? '')
         .split('\n')
         .filter((line) => line !== '')
         .map((line) => line.split('\t'))
         .reverse();
     const revisions = commits.map(([sha, by, at], index) => ({ revision: index + 1, sha, by, at }));
-    const last = revisions.at(-1);
-    const committed = last ? await git(cwd, ['show', `${last.sha}:./${path}`]) : null;
-    if (now !== null && (committed === null || committed !== now)) {
+    const committed = revisions.length ? await git(cwd, ['show', `HEAD:./${path}`]) : null;
+    if (now !== null && committed !== now) {
         revisions.push({ revision: revisions.length + 1, sha: null, by: localUser(), at: new Date().toISOString() });
     }
     return revisions;

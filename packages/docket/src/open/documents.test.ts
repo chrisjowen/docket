@@ -151,6 +151,31 @@ describe("docket open's Documents API", () => {
     expect(existsSync(join(root, '.docket', 'teams', 'fresh-2.md'))).toBe(false)
   })
 
+  it('does not count the commit that retired a document as one of its revisions', async () => {
+    expect((await send('DELETE', '/api/documents/one?path=.docket/teams/payments.md', page())).status).toBe(200)
+    git('commit', '-qam', 'retire')
+    await writeFile(join(root, '.docket', 'teams', 'payments.md'), doc('team.payments', 'team', 'Payments again'))
+    git('add', '-A')
+    git('commit', '-qm', 'back')
+    const listed = (await send('GET', '/api/documents', own())).body as Listed
+    expect(listed.documents.find((each) => each.resource_id === 'team.payments')).toMatchObject({ path: '.docket/teams/payments.md', revision: 2 })
+    const one = (await send('GET', '/api/documents/one?path=.docket/teams/payments.md', own())).body as One
+    expect(one.revisions.map((each) => each.revision)).toEqual([2, 1])
+    const first = (await send('GET', '/api/documents/one?path=.docket/teams/payments.md&rev=1', own())).body as One
+    expect(first.shown).toMatchObject({ revision: 1, error: null })
+    expect(first.shown.frontmatter).toMatch(/^title: Payments$/m)
+  })
+
+  it('counts a retired document brought back unchanged and uncommitted the same in list and view', async () => {
+    expect((await send('DELETE', '/api/documents/one?path=.docket/teams/payments.md', page())).status).toBe(200)
+    git('commit', '-qam', 'retire')
+    await writeFile(join(root, '.docket', 'teams', 'payments.md'), doc('team.payments', 'team', 'Payments'))
+    const listed = (await send('GET', '/api/documents', own())).body as Listed
+    const one = (await send('GET', '/api/documents/one?path=.docket/teams/payments.md', own())).body as One
+    expect(one.document.revision).toBe(2)
+    expect(listed.documents.find((each) => each.resource_id === 'team.payments')?.revision).toBe(2)
+  })
+
   it('reads git history when the project is a folder inside its repository', async () => {
     await server?.close()
     const outer = await mkdtemp(join(tmpdir(), 'docket-documents-mono-'))
