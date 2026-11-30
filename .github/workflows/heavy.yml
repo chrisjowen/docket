@@ -1,9 +1,10 @@
 name: Heavy
 
 # The slow suites, kept out of the pull-request loop (ci.yml is the fast lane
-# that gates pull requests and main). They run nightly and on manual dispatch,
-# and gate nothing: a failure here is a signal to fix forward, not a block on
-# merging or releasing.
+# that gates pull requests, dev and main). They run nightly on the default
+# branch (dev) and on manual dispatch, and never block a merge: a failure here
+# is a signal to fix forward. scripts/promote.sh moves a dev commit to main
+# only once they have passed on it.
 
 on:
   schedule:

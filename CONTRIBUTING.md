@@ -23,7 +23,7 @@ Signed-off-by: Ada Lovelace <ada@example.com>
 
 `git commit -s` adds it for you, using `user.name` and `user.email` from your
 git configuration. To sign off commits you have already made on a branch, run
-`git rebase --signoff main` and force-push the branch.
+`git rebase --signoff dev` and force-push the branch.
 
 Every commit in a pull request must be signed off.
 
