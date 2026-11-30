@@ -5,7 +5,7 @@ and d3. It is private - `pnpm build` at the workspace root builds it, and the
 `@chrisjowen/docket` build copies `build/` into its own `dist/ui`, which the
 npm package ships.
 
-It has four routes, with one inspector beside them all for an exhibit or a
+It has five routes, with one inspector beside them all for an exhibit or a
 piece of evidence (docs/adapter-spec.md §13):
 
 - **Browse** - the canonical graph with its type and relationship filters, a
@@ -16,6 +16,14 @@ piece of evidence (docs/adapter-spec.md §13):
   drawn by its own renderer (and unknown kinds as structured data), each
   adapter's interpretation, coverage, failures and evidence shown on its own,
   and an optional summary.
+- **Proposals** - Docket Cloud's Proposals tab over the project's supersede
+  proposals: the queue by status, and one in full - the two records, its
+  evidence explained (`src/lib/trust/why.svelte`), what would carry it, what
+  a confirmation would make it - with confirm, reject and accept regardless.
+  It reads and writes `/api/proposals` (`packages/docket/src/open/proposals.ts`).
+  The component is `src/lib/trust/proposals.svelte` (Apache-2.0), the same
+  one Docket Cloud draws (`$trust`); the page hands it its links and how a
+  decision is made.
 - **Schema** - Docket Cloud's Schema tab over the project's ontology: the
   published head and its open drafts, the schema editor (types and relations,
   sources, policies and the YAML), every change checked against every document

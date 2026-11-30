@@ -86,7 +86,10 @@ The UI draws the components and client modules the server's pages still use
 (`$platform`, the server's `src/lib`) rather than copies of them. The schema editor is not the server's: it is
 `packages/docket-ui/src/lib/schema` (`$schema`, Apache-2.0), which `docket open`
 draws too; it calls the page through a `SchemaClient` (`editorClient` in
-`src/lib/schema.ts` runs the page's own actions). The build
+`src/lib/schema.ts` runs the page's own actions). So are the Proposals queue
+and its evidence view, `packages/docket-ui/src/lib/trust` (`$trust`), whose
+decisions `proposalsPage` in `src/lib/proposals.ts` makes through the page's
+actions. The build
 refuses anything that only runs on the server: the server's own code
 (`$lib/server`, its routes and hooks, any `*.server.*` module), Node's modules,
 SvelteKit's private environment and `$app/server`, the server's packages (bar

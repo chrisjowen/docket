@@ -509,6 +509,18 @@ page, with its session token, as a sync is; `docket serve` takes one from a
 signed-in token with `ontology:propose` (drafts) or `ontology:write`
 (publish and roll back).
 
+`/api/proposals` is the Proposals page's API, Docket Cloud's
+`proposals.list` and `proposals.decide`: `GET /api/proposals[?status=pending|accepted|rejected|all][&id=<id>]`
+lists the supersede proposals in `.docket/supersessions.yaml` with one in
+full (its evidence explained, what would carry it, what a confirmation
+would make it and what `docket_supersede` told the agent), and
+`POST /api/proposals/<id>/decide` (`{ "decision": "confirm" | "reject" | "accept", "note" | "reason" }`)
+confirms it as the writer's own evidence, rejects it, or accepts it
+regardless as an override, recorded with who decided and why. docket open
+takes a decision only from its own page, as above; `docket serve` lets a
+token with `docket:write` confirm and reject, and an owner's or admin's
+accept regardless.
+
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
 names, input schemas and results, that a self-hosted Docket server and Docket

@@ -142,8 +142,9 @@ export async function filesBackend(config: ServeConfig, options: { syncIntervalM
         try {
           await page(request, response)
         } finally {
-          // A publish can rewrite documents: the projections catch up.
-          if (request.method !== 'GET' && request.method !== 'HEAD' && (request.url ?? '').startsWith('/api/ontology')) workspace.indexer.kick()
+          // A publish can rewrite documents, and a decided proposal changes what is current: the projections catch up.
+          const url = request.url ?? ''
+          if (request.method !== 'GET' && request.method !== 'HEAD' && (url.startsWith('/api/ontology') || url.startsWith('/api/proposals'))) workspace.indexer.kick()
         }
       }
     },

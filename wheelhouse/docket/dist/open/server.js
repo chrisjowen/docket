@@ -16,6 +16,7 @@ import { ask } from './ask.js';
 import { chat } from './chat.js';
 import { readGraph } from './graph.js';
 import { OntologyApiError, ontologyApi } from './ontology.js';
+import { proposalsApi } from './proposals.js';
 import { SyncBusyError, SyncRunner } from './sync-run.js';
 /** Tried first so the UI keeps one address between runs; any free port when it is taken. */
 export const DEFAULT_PORT = 4380;
@@ -280,15 +281,21 @@ const ontologyAccess = async (request, context, change) => {
     const { actor } = localWriter();
     const user = actor.replace(/^local:/, '');
     const people = (await readWorkspace(await loadConfig(context.cwd))).people;
-    return { propose: true, publish: true, writer: { actor, label: `${user} via docket open`, principal: localPrincipal(people) } };
+    return { propose: true, publish: true, write: true, decide: true, writer: { actor, label: `${user} via docket open`, principal: localPrincipal(people) } };
 };
-/** `/api/ontology/...`: the Schema page's API (`ontology.ts`). */
-const ontologyRoute = async (request, response, url, context) => {
+/** The pages' APIs that change the project as the caller may: the Schema page's (`ontology.ts`) and the Proposals page's (`proposals.ts`). */
+const PAGE_APIS = {
+    '/api/ontology': ontologyApi,
+    '/api/proposals': proposalsApi
+};
+const pageApiOf = (pathname) => Object.keys(PAGE_APIS).find((base) => pathname === base || pathname.startsWith(`${base}/`)) ?? null;
+/** `/api/ontology/...` and `/api/proposals/...`. */
+const pageRoute = async (request, response, url, context, base) => {
     const method = request.method ?? 'GET';
     const change = method !== 'GET' && method !== 'HEAD';
     const access = await ontologyAccess(request, context, change);
     try {
-        const answer = await ontologyApi(context.cwd, { method, rest: url.pathname.slice('/api/ontology'.length), query: url.searchParams, body: () => readJson(request, response, { allowEmpty: true, limit: MAX_ONTOLOGY_BODY_BYTES }) }, access);
+        const answer = await PAGE_APIS[base](context.cwd, { method, rest: url.pathname.slice(base.length), query: url.searchParams, body: () => readJson(request, response, { allowEmpty: true, limit: MAX_ONTOLOGY_BODY_BYTES }) }, access);
         if (!answer)
             throw new HttpError(404, `No API at ${url.pathname}`);
         response.statusCode = answer.status;
@@ -313,8 +320,9 @@ const api = async (request, response, url, context) => {
             throw new HttpError(405, `${url.pathname} answers ${methods.join(' and ')}, not ${method}.`);
         }
     };
-    if (url.pathname === '/api/ontology' || url.pathname.startsWith('/api/ontology/'))
-        return ontologyRoute(request, response, url, context);
+    const page = pageApiOf(url.pathname);
+    if (page)
+        return pageRoute(request, response, url, context, page);
     const cancel = /^\/api\/ask\/([^/]+)$/.exec(url.pathname);
     if (cancel) {
         allow('DELETE');

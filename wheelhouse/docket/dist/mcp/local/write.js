@@ -412,6 +412,62 @@ export async function rejectProposal(workspace, writer, input, options = {}) {
     };
 }
 /**
+ * Accepts a pending proposal regardless of its score, with why: recorded as an
+ * override with who decided, and the record it replaces goes out of date as
+ * when a proposal clears its bar.
+ */
+export async function overrideProposal(workspace, writer, input, options = {}) {
+    const now = (options.now ?? (() => new Date()))();
+    const records = await readSupersessions(workspace);
+    const record = findProposal(records, input.supersession);
+    const reason = input.reason.trim();
+    const where = { id: record?.resource ?? input.supersession };
+    const diagnostics = [];
+    if (!record || record.liftedAt !== undefined)
+        diagnostics.push(refuse('unknown-proposal', `There is no open supersede proposal ${input.supersession} in this docket.`, where));
+    else if (record.status !== 'pending')
+        diagnostics.push(refuse('decided-proposal', `Proposal ${record.id} is already ${record.status ?? 'accepted'}.`, where));
+    if (!reason)
+        diagnostics.push(refuse('missing-reason', 'Say why the proposal is accepted regardless.', where));
+    else if (reason.length > WRITE_LIMITS.reasonLength)
+        diagnostics.push(refuse('reason-too-long', `A reason is at most ${WRITE_LIMITS.reasonLength} characters.`, where));
+    if (hasErrors(diagnostics) || !record)
+        return { changed: false, evidenceAdded: 0, diagnostics };
+    const model = modelOf(workspace);
+    const score = scoreProposal(model, describeResource(workspace, record.resource)?.type, record.evidence);
+    record.status = 'accepted';
+    record.override = reason;
+    record.score = score.score;
+    record.threshold = score.threshold;
+    record.decidedAt = now.toISOString();
+    record.decidedBy = writer.principal ?? writer.label;
+    record.updatedAt = now.toISOString();
+    // As when a proposal clears its bar: an earlier accepted replacement of the same record is lifted.
+    for (const other of records) {
+        if (other !== record && other.resource === record.resource && other.liftedAt === undefined && isAccepted(other))
+            other.liftedAt = now.toISOString();
+    }
+    await writeSupersessions(workspace, records);
+    return {
+        proposal: { id: record.id, status: 'accepted', score: score.score, threshold: score.threshold, carry: [], resource: record.resource, supersededBy: record.supersededBy },
+        changed: true,
+        evidenceAdded: 0,
+        diagnostics
+    };
+}
+/**
+ * What a proposal would score with `evidence` added as `writer` gives it -
+ * stamped as a write would stamp it - without writing anything: the worth of a
+ * confirmation, before it is made. Null for no open proposal by that id.
+ */
+export function previewProposalEvidence(workspace, writer, record, evidence, options = {}) {
+    const now = (options.now ?? (() => new Date()))();
+    const { stamped, diagnostics } = stampAll(evidence, writer, now, stampContextOf(workspace), { where: { id: record.resource }, subject: `proposal ${record.id}` });
+    if (hasErrors(diagnostics))
+        return null;
+    return scoreProposal(modelOf(workspace), describeResource(workspace, record.resource)?.type, [...record.evidence, ...stamped]).score;
+}
+/**
  * Scores every pending proposal again and records those that now clear their
  * bar as accepted: after a policy is published, or a person's role changes.
  * Returns the proposals accepted.
