@@ -20,6 +20,7 @@ export {
   type PushedRecord
 } from './documents.js'
 export { defaultUiDir, readViews, type ReadViewsOptions } from '../open/server.js'
+export type { OntologyAccess } from '../open/ontology.js'
 export type { UiSyncRun, UiSyncStatus } from '../open/types.js'
 export type { SyncResult } from '../commands/sync.js'
 /** The model a `summarize` config names, as `docket ask` summarises with it. */

@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
+import type { OntologyAccess } from '@chrisjowen/docket/host'
+
 import { effectiveScopes, checkScope } from '../auth/effective.js'
 import { SCOPES, type Scope } from '../auth/scopes.js'
 import { checkoutProblem } from '../docket.js'
@@ -132,7 +134,28 @@ export function serveHandler(options: ServeHandlerOptions): {
   const audit = fileAuditLog(`${config.dataDir}/audit.jsonl`, (id) => backend.workspaces.find((each) => each.id === id)?.slug ?? id)
   const sessions = new Map<string, Session>()
   const refusals = new Map<string, { count: number; since: number }>()
-  const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace)]))
+  /**
+   * What the signed-in browser may do to the ontology on the Schema page: as
+   * its token's scopes say (`ontology:propose` drafts, `ontology:write`
+   * publishes), and nothing from a page on another origin.
+   */
+  const ontologyAccess = async (request: IncomingMessage): Promise<OntologyAccess | null> => {
+    const session = await sessionOf(request)
+    const workspace = session ? workspaceOf(session.slug) : undefined
+    const record = session ? await auth.byName(session.token) : null
+    if (!session || !workspace || !record) return null
+    const origin = request.headers.origin
+    const own = new URL(baseUrl).origin
+    if (origin !== undefined && origin !== own && origin !== `${secure(request) ? 'https' : 'http'}://${request.headers.host ?? ''}`) return null
+    const principal = { subject: `token:${record.name}`, workspaceId: workspace.id, scopes: record.scopes, actor: `token:${record.name}`, token: record.name, slug: session.slug }
+    const scopes = await effectiveScopes(principal, auth.authorizer)
+    return {
+      propose: scopes.includes('ontology:propose'),
+      publish: scopes.includes('ontology:write'),
+      writer: { actor: `token:${record.name}`, label: `${record.name} via docket serve`, ...(record.actsFor ? { principal: record.actsFor } : {}) }
+    }
+  }
+  const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace, { ontology: ontologyAccess })]))
 
   const workspaceOf = (slug: string | undefined): ServedWorkspace | null => backend.workspaces.find((each) => each.slug === slug) ?? null
   const resourceOf = (workspace: ServedWorkspace, url: string): ServeResource => ({ url, workspaceId: workspace.id, slug: workspace.slug })

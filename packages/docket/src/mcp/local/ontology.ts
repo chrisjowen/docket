@@ -10,6 +10,7 @@ import { promoteProposals } from './write.js'
 import type { DirectChange } from '../surface/arguments.js'
 import type { PublishedVersion } from '../surface/answers.js'
 import { absolute, draftPath, headOf, readHistory, snapshotOf, snapshotProposals, writeHistory, writeText, type LocalWorkspace } from './files.js'
+import { readVersionText, writeDraft, writeVersionText } from './drafts.js'
 
 /*
  * The ontology's lifecycle over a project's files, through the same change
@@ -37,8 +38,7 @@ export async function proposeOntologyChange(workspace: LocalWorkspace, writer: W
   const draftId = randomUUID()
   const path = draftPath(workspace, draftId)
   const message = proposal.message?.trim() || `Proposed by ${writer.label}`
-  const header = [`Draft ${draftId}, against v${check.head}: ${check.classification}.`, ...message.split('\n')].map((line) => `# ${line}`).join('\n')
-  await writeText(absolute(workspace.resolved, path), `${header}\n${yaml.endsWith('\n') ? yaml : `${yaml}\n`}`)
+  await writeDraft(workspace, { id: draftId, parentNumber: check.head, author: writer.label, source: 'mcp', message, yaml, classification: check.classification })
   return { draftId, path, check }
 }
 
@@ -50,7 +50,12 @@ export async function proposeOntologyChange(workspace: LocalWorkspace, writer: W
  * that gives resources new diagnostics needs `acceptNarrowing` - then writes
  * the migration's rewrites, the ontology file and the version's record.
  */
-export async function publishOntologyChange(workspace: LocalWorkspace, writer: Writer, change: DirectChange, options: { now?: () => Date } = {}): Promise<PublishedVersion> {
+export async function publishOntologyChange(
+  workspace: LocalWorkspace,
+  writer: Writer,
+  change: DirectChange,
+  options: { now?: () => Date; source?: string | undefined } = {}
+): Promise<PublishedVersion> {
   const now = (options.now ?? (() => new Date()))()
   const head = await headOf(workspace)
   const current = head?.version ?? 0
@@ -77,6 +82,10 @@ export async function publishOntologyChange(workspace: LocalWorkspace, writer: W
   if (needsAcceptance(check.classification) && !change.acceptNarrowing) throw new OntologyNarrowingChange(check)
 
   for (const rewrite of rewrites) await writeText(absolute(workspace.resolved, rewrite.path), rewrite.raw)
+  // The texts first, so a version the history names always has its text kept: the
+  // head being replaced too, when it is the file as it was and nothing kept it yet.
+  if (head && current > 0 && (await readVersionText(workspace, current)) === null) await writeVersionText(workspace, current, head.text)
+  await writeVersionText(workspace, version, yaml)
   await writeText(workspace.resolved.ontologyPath, yaml)
   // A published policy can carry a pending supersede proposal over its bar: record it accepted.
   await promoteProposals({ ...workspace, ontology: { ...(workspace.ontology ?? { revision: '', changedAt: now }), text: yaml, ontology } }, { now: () => now })
@@ -90,6 +99,7 @@ export async function publishOntologyChange(workspace: LocalWorkspace, writer: W
       publishedBy: writer.label,
       message: change.message?.trim() || `Published by ${writer.label}`,
       classification: check.classification,
+      ...(options.source ? { source: options.source } : {}),
       ...(migration.length ? { migration } : {}),
       ...(dispositions.length ? { dispositions } : {})
     }

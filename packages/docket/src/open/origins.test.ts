@@ -118,7 +118,7 @@ describe('a page docket open was started with --allow-origin for', () => {
     })
     expect(preflight.status).toBe(204)
     expect(preflight.headers['access-control-allow-origin']).toBe(WHEELHOUSE)
-    expect(preflight.headers['access-control-allow-methods']).toBe('GET, HEAD, POST, DELETE')
+    expect(preflight.headers['access-control-allow-methods']).toBe('GET, HEAD, POST, PUT, DELETE')
     expect(preflight.headers['access-control-allow-headers']).toBe(`content-type, ${SESSION_HEADER}`)
   })
 
