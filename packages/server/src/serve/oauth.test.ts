@@ -167,6 +167,20 @@ describe("docket serve's OAuth sign-in", () => {
     expect((await serve.rpc(writer.access_token, 'tools/list')).status).toBe(401)
   })
 
+  it('ends a browser session when its token is revoked, even once a new token takes the name', async () => {
+    const name = `session-${randomBytes(3).toString('hex')}`
+    const first = await createToken(serve.config, { name, role: 'editor' })
+    const signed = await fetch(`${base}/login`, { method: 'POST', body: new URLSearchParams({ token: first.token }), redirect: 'manual' })
+    const cookie = (signed.headers.get('set-cookie') ?? '').split(';')[0] as string
+    expect((await fetch(`${base}/api/mcp`, { headers: { cookie } })).status).toBe(200)
+    await revokeToken(serve.config, name)
+    await createToken(serve.config, { name, role: 'owner' })
+    expect((await fetch(`${base}/api/mcp`, { headers: { cookie } })).status).toBe(401)
+    const { challenge } = pkce()
+    const shown = await begin(await register(), challenge, cookie)
+    expect((await answer({ request: shown.request, decision: 'allow' }, { cookie })).status).toBe(401)
+  })
+
   it('does not hand a connection to a new token made under a revoked one\'s name', async () => {
     const name = `reused-${randomBytes(3).toString('hex')}`
     const first = await createToken(serve.config, { name, role: 'editor' })

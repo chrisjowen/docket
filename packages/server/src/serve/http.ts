@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
@@ -55,6 +55,7 @@ const REFUSALS_PER_MINUTE = 30
 
 interface Session {
   token: string
+  tokenSha256: string
   slug: string
   expires: number
 }
@@ -410,7 +411,8 @@ export function serveHandler(options: ServeHandlerOptions): {
     const session = id ? sessions.get(id) : undefined
     if (!id || !session) return null
     const workspace = workspaceOf(session.slug)
-    const record = await auth.byName(session.token)
+    const found = await auth.byName(session.token)
+    const record = found?.sha256 === session.tokenSha256 ? found : null
     const principal = workspace && record ? { subject: `token:${record.name}`, workspaceId: workspace.id, scopes: record.scopes, actor: `token:${record.name}`, token: record.name, slug: session.slug } : null
     const effective = principal ? await effectiveScopes(principal, auth.authorizer) : []
     if (session.expires < Date.now() || !effective.includes('docket:read')) {
@@ -449,7 +451,7 @@ export function serveHandler(options: ServeHandlerOptions): {
     }
     const id = randomBytes(24).toString('base64url')
     for (const [sessionId, entry] of sessions) if (entry.expires < Date.now()) sessions.delete(sessionId)
-    sessions.set(id, { token: principal.token, slug: workspace.slug, expires: Date.now() + SESSION_MS })
+    sessions.set(id, { token: principal.token, tokenSha256: createHash('sha256').update(token, 'utf8').digest('hex'), slug: workspace.slug, expires: Date.now() + SESSION_MS })
     await audit.record(null, { workspaceId: workspace.id, actor: principal.actor, action: 'ui.login', outcome: 'ok', target: [], latencyMs: 0, requestId: randomUUID(), ip: addressOf(request), userAgent: request.headers['user-agent'] ?? null })
     response.writeHead(303, {
       location: '/',
