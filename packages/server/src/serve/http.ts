@@ -613,13 +613,14 @@ export function serveHandler(options: ServeHandlerOptions): {
     const api = /^\/api\/(?:o\/[^/]+\/)?w\/([^/]+)\/(me|documents|documents\/push|rebuild)\/?$/.exec(path)
     if (api) return cli(request, response, url, workspaceOf(api[1]), api[2] as string)
 
-    if (!config.ui) return problem(response, 404, 'not_found', `No route at ${path}.`)
     if (path === '/.well-known/oauth-authorization-server') {
       if (request.method === 'OPTIONS') return void response.writeHead(204, CORS_HEADERS).end()
       return json(response, 200, oauth.metadata(), CORS_HEADERS)
     }
     if (path === '/oauth/register' || path === '/oauth/token') return oauthEndpoint(request, response, path)
     if (path === '/oauth/authorize') return authorize(request, response, url)
+
+    if (!config.ui) return problem(response, 404, 'not_found', `No route at ${path}.`)
     if (path === '/login') return login(request, response)
     if (path === '/logout') {
       const id = cookieOf(request, SESSION_COOKIE)

@@ -2726,10 +2726,10 @@ filesBackend
   }): Promise<ServeBackend>;
 
 listConnections
-  export declare function listConnections(config: Pick<ServeConfig, 'dataDir'>): Promise<ListedConnection[]>;
+  export declare function listConnections(config: Pick<ServeConfig, 'dataDir' | 'auth'>): Promise<ListedConnection[]>;
 
 ListedConnection
-  export type ListedConnection = Omit<OAuthConnection, 'access' | 'refresh'> & {
+  export type ListedConnection = Omit<OAuthConnection, 'access' | 'refresh' | 'tokenSha256'> & {
       expiresAt: string;
   };
 
@@ -2815,6 +2815,7 @@ OAuthConnection
       client: string;
       name: string;
       token: string;
+      tokenSha256: string;
       workspace: string;
       scopes: Scope[];
       access: {

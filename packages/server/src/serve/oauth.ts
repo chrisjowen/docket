@@ -7,7 +7,7 @@ import { parse, stringify } from 'yaml'
 
 import { SCOPES, isScope, type Scope } from '../auth/scopes.js'
 import type { ServeConfig, TokenRecord } from './config.js'
-import type { ServeResource, TokenPrincipal } from './tokens.js'
+import { readTokensFile, type ServeResource, type TokenPrincipal } from './tokens.js'
 
 /*
  * `docket serve`'s OAuth sign-in for MCP clients that connect only with
@@ -53,8 +53,9 @@ export interface OAuthConnection {
   /** The client's id, and its name as it registered. */
   client: string
   name: string
-  /** The token it acts as. */
+  /** The token it acts as: its name, and its record's SHA-256, so a token made again under that name is another. */
   token: string
+  tokenSha256: string
   /** The workspace it reaches, by slug. */
   workspace: string
   scopes: Scope[]
@@ -65,7 +66,7 @@ export interface OAuthConnection {
 }
 
 /** A connection as it is listed: never a hash. */
-export type ListedConnection = Omit<OAuthConnection, 'access' | 'refresh'> & { expiresAt: string }
+export type ListedConnection = Omit<OAuthConnection, 'access' | 'refresh' | 'tokenSha256'> & { expiresAt: string }
 
 interface OAuthFile {
   clients: OAuthClient[]
@@ -104,23 +105,30 @@ async function writeOAuthFile(file: string, data: OAuthFile): Promise<void> {
 }
 
 /** Reads, changes and writes the file under its lock; expired connections are dropped on the way. */
-async function change<T>(file: string, edit: (data: OAuthFile) => T): Promise<T> {
+async function change<T>(file: string, edit: (data: OAuthFile) => T | Promise<T>): Promise<T> {
   return withLockFile(`${file}.lock`, async () => {
     const data = await readOAuthFile(file)
     const now = Date.now()
     data.connections = data.connections.filter((connection) => Date.parse(connection.refresh.expiresAt) > now)
-    const result = edit(data)
+    const result = await edit(data)
     await writeOAuthFile(file, data)
     return result
   })
 }
 
-const listed = ({ access: _access, refresh, ...connection }: OAuthConnection): ListedConnection => ({ ...connection, expiresAt: refresh.expiresAt })
+const listed = ({ access: _access, refresh, tokenSha256: _tokenSha256, ...connection }: OAuthConnection): ListedConnection => ({ ...connection, expiresAt: refresh.expiresAt })
 
-/** Every connection still able to refresh. */
-export async function listConnections(config: Pick<ServeConfig, 'dataDir'>): Promise<ListedConnection[]> {
+/** Whether `record` is the very token a connection acts as, not only one by its name. */
+const actsAs = (connection: Pick<OAuthConnection, 'token' | 'tokenSha256'>, record: TokenRecord | null | undefined): record is TokenRecord =>
+  !!record && record.name === connection.token && record.sha256 === connection.tokenSha256
+
+/** Every connection still able to refresh, as a token that is still there. */
+export async function listConnections(config: Pick<ServeConfig, 'dataDir' | 'auth'>): Promise<ListedConnection[]> {
   const now = Date.now()
-  return (await readOAuthFile(oauthFileOf(config))).connections.filter((connection) => Date.parse(connection.refresh.expiresAt) > now).map(listed)
+  const records = [...config.auth.tokens, ...(await readTokensFile(config.auth.tokensFile))]
+  return (await readOAuthFile(oauthFileOf(config))).connections
+    .filter((connection) => Date.parse(connection.refresh.expiresAt) > now && actsAs(connection, records.find((record) => record.name === connection.token)))
+    .map(listed)
 }
 
 /** Ends a connection: its access and refresh tokens are refused from the next call. False when there is none by that id. */
@@ -216,7 +224,7 @@ export const workspaceOfResource = (baseUrl: string, slugs: readonly string[], r
 export function oauthServer(options: OAuthServerOptions) {
   const { baseUrl, slugs } = options
   const file = oauthFileOf(options.config)
-  const codes = new Map<string, { request: AuthorizeRequest; token: string; workspace: string; scopes: Scope[]; expires: number }>()
+  const codes = new Map<string, { request: AuthorizeRequest; token: string; tokenSha256: string; workspace: string; scopes: Scope[]; expires: number }>()
 
   let cached: { mtimeMs: number; data: OAuthFile } | null = null
   const current = async (): Promise<OAuthFile> => {
@@ -325,7 +333,7 @@ export function oauthServer(options: OAuthServerOptions) {
       const code = randomBytes(32).toString('base64url')
       const now = Date.now()
       for (const [key, entry] of codes) if (entry.expires < now) codes.delete(key)
-      codes.set(sha256(code), { request, token: token.name, workspace, scopes, expires: now + CODE_MS })
+      codes.set(sha256(code), { request, token: token.name, tokenSha256: token.sha256, workspace, scopes, expires: now + CODE_MS })
       const url = new URL(request.redirectUri)
       url.searchParams.set('code', code)
       if (request.state) url.searchParams.set('state', request.state)
@@ -361,10 +369,9 @@ export function oauthServer(options: OAuthServerOptions) {
         if (!pkceMatches(form.get('code_verifier') ?? '', entry.request.challenge)) throw new OAuthError('invalid_grant', 'code_verifier does not match the code_challenge.')
         const resource = form.get('resource')
         if (resource && workspaceOfResource(baseUrl, slugs, resource) !== entry.workspace) throw new OAuthError('invalid_target', 'The resource is not the one the code was issued for.')
-        const record = await options.byName(entry.token)
-        if (!record) throw new OAuthError('invalid_grant', 'The token the connection acts as has been revoked.')
+        if (!actsAs(entry, await options.byName(entry.token))) throw new OAuthError('invalid_grant', 'The token the connection acts as has been revoked.')
         const { stored, answer } = issue(
-          { id: `dkn_${randomBytes(12).toString('base64url')}`, client: clientId, name: entry.request.client.name, token: entry.token, workspace: entry.workspace, scopes: entry.scopes, createdAt: new Date(now).toISOString() },
+          { id: `dkn_${randomBytes(12).toString('base64url')}`, client: clientId, name: entry.request.client.name, token: entry.token, tokenSha256: entry.tokenSha256, workspace: entry.workspace, scopes: entry.scopes, createdAt: new Date(now).toISOString() },
           now
         )
         await change(file, (data) => void data.connections.push(stored))
@@ -372,10 +379,11 @@ export function oauthServer(options: OAuthServerOptions) {
       }
       if (grantType === 'refresh_token') {
         const hash = sha256(form.get('refresh_token') ?? '')
-        return change(file, (data) => {
+        return change(file, async (data) => {
           const index = data.connections.findIndex((connection) => sameHash(connection.refresh.sha256, hash))
           const connection = data.connections[index]
           if (!connection || connection.client !== clientId) throw new OAuthError('invalid_grant', 'The refresh token is unknown, used or expired.')
+          if (!actsAs(connection, await options.byName(connection.token))) throw new OAuthError('invalid_grant', 'The token the connection acts as has been revoked.')
           const { access: _access, refresh: _refresh, ...kept } = connection
           const { stored, answer } = issue({ ...kept, refreshedAt: new Date(now).toISOString() }, now)
           data.connections[index] = stored
@@ -396,7 +404,7 @@ export function oauthServer(options: OAuthServerOptions) {
       }
       if (!found || Date.parse(found.access.expiresAt) <= Date.now() || found.workspace !== resource.slug) return null
       const record = await options.byName(found.token)
-      if (!record || !(record.workspaces.includes('*') || record.workspaces.includes(resource.slug))) return null
+      if (!actsAs(found, record) || !(record.workspaces.includes('*') || record.workspaces.includes(resource.slug))) return null
       return {
         subject: `token:${record.name}`,
         workspaceId: resource.workspaceId,

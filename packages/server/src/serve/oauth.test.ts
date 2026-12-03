@@ -46,6 +46,25 @@ describe('OAuth rules', () => {
   })
 })
 
+describe("a headless docket serve's OAuth sign-in", () => {
+  it('serves the authorization server it advertises, with the page turned off', async () => {
+    const headless = await startTestServe('files', { env: { DOCKET_SERVE_UI: 'false' } })
+    try {
+      const base = headless.running.url
+      const resource = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp/${headless.config.workspaces[0]?.slug}`)).json()) as { authorization_servers: string[] }
+      const issuer = resource.authorization_servers[0] as string
+      const metadata = await fetch(`${issuer}/.well-known/oauth-authorization-server`)
+      expect(metadata.status).toBe(200)
+      expect(((await metadata.json()) as { issuer: string }).issuer).toBe(issuer)
+      const registered = await fetch(`${base}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [REDIRECT] }) })
+      expect(registered.status).toBe(201)
+      expect((await fetch(`${base}/login`)).status).toBe(404)
+    } finally {
+      await headless.close()
+    }
+  })
+})
+
 describe("docket serve's OAuth sign-in", () => {
   let serve: TestServe
   let base: string
@@ -146,6 +165,17 @@ describe("docket serve's OAuth sign-in", () => {
     expect((await serve.rpc(writer.access_token, 'tools/list')).status).toBe(200)
     await revokeToken(serve.config, record.name)
     expect((await serve.rpc(writer.access_token, 'tools/list')).status).toBe(401)
+  })
+
+  it('does not hand a connection to a new token made under a revoked one\'s name', async () => {
+    const name = `reused-${randomBytes(3).toString('hex')}`
+    const first = await createToken(serve.config, { name, role: 'editor' })
+    const connected = await connect(first.token)
+    await revokeToken(serve.config, name)
+    await createToken(serve.config, { name, role: 'owner' })
+    expect((await serve.rpc(connected.access_token, 'tools/list')).status).toBe(401)
+    expect((await exchange({ grant_type: 'refresh_token', refresh_token: connected.refresh_token, client_id: connected.clientId })).status).toBe(400)
+    expect((await listConnections(serve.config)).filter((each) => each.client === connected.clientId)).toEqual([])
   })
 
   it('refuses a code twice, the wrong verifier, another client, and an unregistered redirect', async () => {
