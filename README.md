@@ -559,8 +559,10 @@ signed-in token on docket serve), saved under the docket's disposable
 `GET` and `DELETE /api/chats/<id>` reopen and delete one, and
 `POST /api/chats/ask` (`{ "question", "chat"? }`) answers as a stream of JSON
 lines (`application/x-ndjson`): `chat`, then `adapter` as each adapter
-settles, then `answer` (what `GET /api/chat` answers), then `done` - or
-`problem`. A question or a deletion takes the same page check as above.
+settles, then `answer` (what `GET /api/chat` answers) or `problem`, then
+`done` once the turn is saved - or `problem` when it could not be. A
+question or a deletion takes the same page check as above; a request with no
+signed-in asker is refused (403).
 
 `POST /mcp` is docket's MCP server, for programs on this machine. It speaks
 Streamable HTTP and offers Docket's MCP surface: the same tools, with the same
