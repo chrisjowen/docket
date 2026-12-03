@@ -123,6 +123,8 @@ export interface TokenPrincipal extends Principal {
   token: string
   /** The workspace's slug, as its URL names it. */
   slug: string
+  /** The MCP client's name, when it signed in with OAuth as this token. */
+  connection?: string
 }
 
 /** A workspace a request is for: its MCP URL, its id and its slug. */

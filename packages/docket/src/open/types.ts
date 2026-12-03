@@ -197,12 +197,29 @@ export interface UiMcpToken {
   inConfig: boolean
 }
 
+/** An MCP client's OAuth sign-in, acting as one token: never its secrets. */
+export interface UiMcpConnection {
+  id: string
+  /** The client's name, as it registered. */
+  name: string
+  /** The token it acts as. */
+  token: string
+  scopes: string[]
+  createdAt: string
+  /** When it can no longer refresh, unless it is used before then. */
+  expiresAt: string
+}
+
 /** What a server that hands out credentials says about them to the signed-in page (`docket serve`). */
 export interface UiMcpCredentials {
   /** The token the page signed in with. */
   you: UiMcpToken | null
   /** Every token that reaches this project; null when the signed-in token may not list them (only an owner's or admin's may). */
   tokens: UiMcpToken[] | null
+  /** MCP clients signed in with OAuth: every one for an owner or admin, else the signed-in token's own; null where there is no OAuth. */
+  connections: UiMcpConnection[] | null
+  /** Whether a client may sign in with OAuth (`/.well-known/oauth-authorization-server`) instead of sending a token. */
+  signIn: boolean
 }
 
 /**

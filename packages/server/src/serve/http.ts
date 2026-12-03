@@ -12,6 +12,8 @@ import { WRITE_TOOL_NAMES } from '../mcp/tools/index.js'
 import type { AuditOutcome } from '../ports.js'
 import { fileAuditLog, type ServeBackend, type ServedWorkspace } from './backend.js'
 import type { ServeConfig, TokenRecord } from './config.js'
+import { consentPage, oauthProblemPage } from './oauth-page.js'
+import { OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, OAuthError, listConnections, oauthServer, type AuthorizeRequest } from './oauth.js'
 import { TOKEN_PREFIX, listTokens, tokenAuth, type ServeResource, type TokenPrincipal } from './tokens.js'
 
 /*
@@ -25,6 +27,8 @@ import { TOKEN_PREFIX, listTokens, tokenAuth, type ServeResource, type TokenPrin
  *   /api/o/{org}/w/{workspace}/...        the documents API `docket cloud link|push|pull|status` call
  *   POST /api/w/{workspace}/rebuild       an owner or admin rebuilds the workspace's projections
  *   /login, /logout, /, /api/...          docket open's page and reads, after signing in with a token
+ *   GET  /.well-known/oauth-authorization-server, /oauth/register, /oauth/authorize, /oauth/token
+ *                                         OAuth sign-in for MCP clients, each acting as one token (oauth.ts)
  *
  * Every credential is a bearer token in the Authorization header - never a
  * URL, which ends up in logs. The org in Docket Cloud's paths is ignored:
@@ -133,6 +137,14 @@ export function serveHandler(options: ServeHandlerOptions): {
   const auth = tokenAuth(config)
   const audit = fileAuditLog(`${config.dataDir}/audit.jsonl`, (id) => backend.workspaces.find((each) => each.id === id)?.slug ?? id)
   const sessions = new Map<string, Session>()
+  const oauth = oauthServer({ config, baseUrl, slugs: backend.workspaces.map((workspace) => workspace.slug), byName: auth.byName })
+  /** What MCP accepts: a server token, or an access token an OAuth sign-in issued as one. */
+  const mcpAuthenticator = {
+    resolve: (bearer: string, resource: ServeResource) => (bearer.startsWith(OAUTH_ACCESS_PREFIX) ? oauth.resolve(bearer, resource) : auth.authenticator.resolve(bearer, resource))
+  }
+  /** Authorization requests waiting for a person's answer: the browser session they were shown to, if any. */
+  const pending = new Map<string, { request: AuthorizeRequest; session: string | null; expires: number }>()
+  const CREDENTIAL_PREFIXES = [TOKEN_PREFIX, OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX]
   const refusals = new Map<string, { count: number; since: number }>()
   /**
    * What the signed-in browser may do to the ontology on the Schema page: as
@@ -179,7 +191,11 @@ export function serveHandler(options: ServeHandlerOptions): {
       inConfig: token.inConfig
     })
     const you = reaching.find((token) => token.name === record.name)
-    return { you: you ? listed(you) : null, tokens: record.role === 'owner' || record.role === 'admin' ? reaching.map(listed) : null }
+    const manages = record.role === 'owner' || record.role === 'admin'
+    const connections = (await listConnections(config))
+      .filter((connection) => connection.workspace === session.slug && (manages || connection.token === record.name))
+      .map(({ id, name, token, scopes, createdAt, expiresAt }) => ({ id, name, token, scopes: [...scopes], createdAt, expiresAt }))
+    return { you: you ? listed(you) : null, tokens: manages ? reaching.map(listed) : null, connections, signIn: true }
   }
   const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace, { ontology: ontologyAccess, mcpPath: `/mcp/${workspace.slug}`, credentials })]))
 
@@ -239,7 +255,7 @@ export function serveHandler(options: ServeHandlerOptions): {
     const answer = await handleMcp<TokenPrincipal, ServeResource>(fetchRequest, {
       resourceUrl,
       resource: workspace ? resourceOf(workspace, resourceUrl) : null,
-      authenticator: auth.authenticator,
+      authenticator: mcpAuthenticator,
       authorizer: auth.authorizer,
       audit: () => audit,
       store: (principal) => (parts as NonNullable<typeof parts>).store(principal),
@@ -248,12 +264,12 @@ export function serveHandler(options: ServeHandlerOptions): {
       ...(parts?.source ? { source: parts.source } : {}),
       ...(parts?.modelGate ? { modelGate: parts.modelGate } : {}),
       links: () => ({ viewer: `${baseUrl}/`, ontologyHistory: `${baseUrl}/` }),
-      writerLabel: async (principal) => `${principal.token} via docket serve`,
+      writerLabel: async (principal) => `${principal.connection ? `${principal.connection} as ${principal.token}` : principal.token} via docket serve`,
       refusedCredentials: {
         blocked: () => (refused(addressOf(request)) ? new Response(JSON.stringify({ error: 'rate_limited', error_description: 'Too many refused credentials from this address; try again in a minute.' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '60' } }) : null),
         record: (action, outcome) => refuse(request, action, outcome)
       },
-      tokenPrefixes: [TOKEN_PREFIX],
+      tokenPrefixes: CREDENTIAL_PREFIXES,
       requestId: randomUUID(),
       ip: addressOf(request),
       userAgent: request.headers['user-agent'] ?? null,
@@ -275,7 +291,7 @@ export function serveHandler(options: ServeHandlerOptions): {
     const resourceUrl = `${baseUrl}/mcp/${workspace?.slug ?? ''}`
     const challenge = (refusal?: Parameters<typeof bearerChallenge>[1]) => ({ 'www-authenticate': bearerChallenge(resourceUrl, refusal) })
     if (refused(addressOf(request))) return problem(response, 429, 'rate_limited', 'Too many refused credentials from this address; try again in a minute.', { 'retry-after': '60' })
-    if (credentialInUrl(url, [TOKEN_PREFIX])) {
+    if (credentialInUrl(url, CREDENTIAL_PREFIXES)) {
       await refuse(request, 'cli.auth', 'invalid')
       return problem(response, 400, 'invalid_request', 'Send the token in the Authorization header, never in the URL.')
     }
@@ -442,6 +458,124 @@ export function serveHandler(options: ServeHandlerOptions): {
     response.end()
   }
 
+  /** `/oauth/register` and `/oauth/token`: JSON answers, open to any origin (CORS), as OAuth clients call them. */
+  async function oauthEndpoint(request: IncomingMessage, response: ServerResponse, path: string): Promise<void> {
+    if (request.method === 'OPTIONS') return void response.writeHead(204, CORS_HEADERS).end()
+    if (request.method !== 'POST') return problem(response, 405, 'invalid_request', `${path} answers POST.`, { ...CORS_HEADERS, allow: 'POST, OPTIONS' })
+    if (refused(addressOf(request))) return problem(response, 429, 'rate_limited', 'Too many refused requests from this address; try again in a minute.', { ...CORS_HEADERS, 'retry-after': '60' })
+    const raw = (await bodyOf(request))?.toString('utf8')
+    if (raw === undefined) return problem(response, 413, 'invalid_request', 'The request is too large.', CORS_HEADERS)
+    const isJson = (request.headers['content-type'] ?? '').includes('application/json')
+    try {
+      if (path === '/oauth/register') {
+        let body: unknown = null
+        try {
+          body = JSON.parse(raw)
+        } catch {
+          throw new OAuthError('invalid_client_metadata', 'Send the client metadata as JSON.')
+        }
+        return json(response, 201, await oauth.register(body), CORS_HEADERS)
+      }
+      const form = isJson ? new URLSearchParams(Object.entries(JSON.parse(raw || '{}') as Record<string, string>)) : new URLSearchParams(raw)
+      const answer = await oauth.token(form)
+      return json(response, 200, answer, { ...CORS_HEADERS, pragma: 'no-cache' })
+    } catch (cause) {
+      if (!(cause instanceof OAuthError)) {
+        if (cause instanceof SyntaxError) return problem(response, 400, 'invalid_request', 'The body is not JSON.', CORS_HEADERS)
+        throw cause
+      }
+      if (cause.error === 'invalid_grant') await refuse(request, 'oauth.token', 'denied')
+      return problem(response, cause.status, cause.error, cause.message, CORS_HEADERS)
+    }
+  }
+
+  /**
+   * `/oauth/authorize`: the person allows or refuses an MCP client, signed in
+   * already or with a token pasted here. The answer counts only from this
+   * server's own page: a request shown to a signed-in browser is answered by
+   * that same session, and a page on another origin is refused.
+   */
+  async function authorize(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
+    const html = (status: number, body: string, headers: Record<string, string> = {}) => {
+      response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'", ...headers })
+      response.end(body)
+    }
+    const redirect = (location: string) => {
+      response.writeHead(303, { location, 'cache-control': 'no-store' })
+      response.end()
+    }
+    const now = Date.now()
+    for (const [id, entry] of pending) if (entry.expires < now) pending.delete(id)
+    const sessionId = cookieOf(request, SESSION_COOKIE)
+    const session = await sessionOf(request)
+    const signedIn = async () => {
+      const record = session ? await auth.byName(session.token) : null
+      return record ? { name: record.name, role: record.role } : null
+    }
+    const show = async (id: string, entry: { request: AuthorizeRequest }, error?: string, status = 200) =>
+      html(
+        status,
+        consentPage({
+          request: id,
+          client: entry.request.client.name,
+          redirectHost: new URL(entry.request.redirectUri).host,
+          scopes: entry.request.scopes,
+          workspace: entry.request.workspace,
+          workspaces: backend.workspaces.map((workspace) => workspace.slug),
+          signedIn: await signedIn(),
+          error
+        })
+      )
+
+    if (request.method === 'GET') {
+      const checked = await oauth.authorizeRequest(url.searchParams)
+      if ('error' in checked) return checked.redirect ? redirect(checked.redirect) : html(400, oauthProblemPage(checked.description))
+      const id = randomBytes(24).toString('base64url')
+      pending.set(id, { request: checked.ok, session: session ? sessionId : null, expires: now + 10 * 60 * 1000 })
+      return show(id, { request: checked.ok })
+    }
+    if (request.method !== 'POST') {
+      response.writeHead(405, { allow: 'GET, POST' })
+      response.end()
+      return
+    }
+    const origin = request.headers.origin
+    if (origin !== undefined && origin !== new URL(baseUrl).origin && origin !== `${secure(request) ? 'https' : 'http'}://${request.headers.host ?? ''}`) {
+      return html(403, oauthProblemPage('Answer on this server’s own page.'))
+    }
+    const form = new URLSearchParams((await bodyOf(request))?.toString('utf8') ?? '')
+    const id = form.get('request') ?? ''
+    const entry = pending.get(id)
+    if (!entry) return html(400, oauthProblemPage('This sign-in has expired. Start connecting again from the client.'))
+    if (form.get('decision') !== 'allow') {
+      pending.delete(id)
+      return redirect(oauth.refused(entry.request))
+    }
+    const slug = entry.request.workspace ?? form.get('workspace') ?? ''
+    const workspace = workspaceOf(slug)
+    if (!workspace) return show(id, entry, 'Pick a workspace this server serves.', 400)
+    const pasted = form.get('token')?.trim() ?? ''
+    let record = null
+    if (pasted) {
+      if (refused(addressOf(request))) return show(id, entry, 'Too many refused tokens from this address; try again in a minute.', 429)
+      record = await auth.lookup(pasted)
+    } else if (session && entry.session !== null && entry.session === sessionId) {
+      record = await auth.byName(session.token)
+    }
+    // The token must open the workspace and still read it, as its role says now.
+    const opens =
+      record && (record.workspaces.includes('*') || record.workspaces.includes(workspace.slug))
+        ? (await effectiveScopes({ subject: `token:${record.name}`, workspaceId: workspace.id, scopes: record.scopes, actor: `token:${record.name}`, token: record.name, slug: workspace.slug }, auth.authorizer)).includes('docket:read')
+        : false
+    if (!record || !opens) {
+      await refuse(request, 'oauth.authorize', 'denied')
+      return show(id, entry, pasted ? 'That token does not open this workspace.' : 'Sign in with a token to allow this connection.', 401)
+    }
+    pending.delete(id)
+    await audit.record(null, { workspaceId: workspace.id, actor: `token:${record.name}`, action: 'oauth.authorize', outcome: 'ok', target: [entry.request.client.name], latencyMs: 0, requestId: randomUUID(), ip: addressOf(request), userAgent: request.headers['user-agent'] ?? null })
+    return redirect(oauth.grant(entry.request, record, workspace.slug, form.get('read_only') === 'on'))
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? '/', baseUrl)
     const path = url.pathname
@@ -456,6 +590,7 @@ export function serveHandler(options: ServeHandlerOptions): {
     if (metadata) {
       return json(response, 200, {
         resource: `${baseUrl}${metadata[1]}`,
+        authorization_servers: [baseUrl],
         bearer_methods_supported: ['header'],
         scopes_supported: SCOPES,
         resource_name: 'Docket (docket serve)',
@@ -479,6 +614,12 @@ export function serveHandler(options: ServeHandlerOptions): {
     if (api) return cli(request, response, url, workspaceOf(api[1]), api[2] as string)
 
     if (!config.ui) return problem(response, 404, 'not_found', `No route at ${path}.`)
+    if (path === '/.well-known/oauth-authorization-server') {
+      if (request.method === 'OPTIONS') return void response.writeHead(204, CORS_HEADERS).end()
+      return json(response, 200, oauth.metadata(), CORS_HEADERS)
+    }
+    if (path === '/oauth/register' || path === '/oauth/token') return oauthEndpoint(request, response, path)
+    if (path === '/oauth/authorize') return authorize(request, response, url)
     if (path === '/login') return login(request, response)
     if (path === '/logout') {
       const id = cookieOf(request, SESSION_COOKIE)
@@ -488,7 +629,7 @@ export function serveHandler(options: ServeHandlerOptions): {
       return
     }
     // A token in the page's URL is refused like anywhere else.
-    if (credentialInUrl(url, [TOKEN_PREFIX])) return problem(response, 400, 'invalid_request', 'Never put a token in a URL.')
+    if (credentialInUrl(url, CREDENTIAL_PREFIXES)) return problem(response, 400, 'invalid_request', 'Never put a token in a URL.')
     const session = await sessionOf(request)
     if (!session) {
       if (path === '/api' || path.startsWith('/api/')) return problem(response, 401, 'invalid_token', 'Sign in at /login first.')

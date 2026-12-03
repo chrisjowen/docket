@@ -588,6 +588,37 @@ serveTokenCommand
         throw new Error(`There is no token named "${name}".`);
     console.log(`✓ revoked ${name}`);
 });
+const serveConnectionCommand = serveCommand.command('connection').description('Manage the MCP clients signed in to docket serve with OAuth');
+/** The OAuth functions, from a docket-server that has them. */
+const connectionsOf = async (options) => {
+    const { serve, config } = await serveConfigOf(options);
+    if (!serve.listConnections || !serve.revokeConnection)
+        throw new Error('OAuth sign-in needs a newer @chrisjowen/docket-server beside docket.');
+    return { list: () => serve.listConnections(config), revoke: (id) => serve.revokeConnection(config, id) };
+};
+serveConnectionCommand
+    .command('list')
+    .description('List the MCP clients signed in with OAuth, and the token each acts as')
+    .option('-c, --config <file>', 'the server config')
+    .action(async (options) => {
+    const connections = await (await connectionsOf(options)).list();
+    if (connections.length === 0)
+        console.log('no connections');
+    const width = widest(connections.map((connection) => connection.id));
+    for (const connection of connections) {
+        console.log(`  ${pad(connection.id, width)}  ${connection.name}  as ${connection.token}  in ${connection.workspace}  ${connection.scopes.join(' ')}  since ${connection.createdAt}  renews until ${connection.expiresAt}`);
+    }
+});
+serveConnectionCommand
+    .command('revoke')
+    .argument('<id>', 'the connection id, from `docket serve connection list`')
+    .description('End a connection; its next call is refused, and it must sign in again')
+    .option('-c, --config <file>', 'the server config')
+    .action(async (id, options) => {
+    if (!(await (await connectionsOf(options)).revoke(id)))
+        throw new Error(`There is no connection ${id}.`);
+    console.log(`✓ revoked ${id}`);
+});
 const runtimeCommand = program
     .command('runtime')
     .description('Explicitly manage the local containers a runtimes entry in .docket.yaml configures');

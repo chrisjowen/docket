@@ -4,6 +4,8 @@
   import Check from '@lucide/svelte/icons/check'
   import Copy from '@lucide/svelte/icons/copy'
   import KeyRound from '@lucide/svelte/icons/key-round'
+  import LogIn from '@lucide/svelte/icons/log-in'
+  import Plug from '@lucide/svelte/icons/plug'
   import Terminal from '@lucide/svelte/icons/terminal'
   import { pageSender } from '$lib/schema-client.js'
   import { getWorkspace } from '$lib/workspace.svelte.js'
@@ -12,10 +14,12 @@
    * The MCP page: Docket Cloud's "Connect an agent", read only. Where an agent
    * connects to this docket and how: docket open answers this machine alone,
    * with no credential; docket serve takes a bearer token, made, listed and
-   * revoked with `docket serve token` on the server - never from this page.
+   * revoked with `docket serve token` on the server - never from this page -
+   * or an OAuth sign-in as one, which the client starts itself.
    */
   type Token = { name: string; prefix: string | null; role: string; scopes: string[]; workspaces: string[]; actsFor: string | null; createdAt: string | null; inConfig: boolean }
-  type Mcp = { mcp: string; auth: 'none' | 'token'; you: Token | null; tokens: Token[] | null }
+  type Connection = { id: string; name: string; token: string; scopes: string[]; createdAt: string; expiresAt: string }
+  type Mcp = { mcp: string; auth: 'none' | 'token'; you: Token | null; tokens: Token[] | null; connections: Connection[] | null; signIn: boolean }
 
   const workspace = getWorkspace()
   const read = pageSender(workspace.api, '/api/mcp')
@@ -32,6 +36,10 @@
   })
 
   const address = $derived(page ? `${workspace.api.base || location.origin}${page.mcp}` : '')
+  const signIn = $derived({
+    claude: `claude mcp add --transport http docket ${address}`,
+    json: JSON.stringify({ mcpServers: { docket: { type: 'http', url: address } } }, null, 2)
+  })
   const snippets = $derived(
     page?.auth === 'token'
       ? {
@@ -89,6 +97,19 @@
       </section>
 
       <div class="ways">
+        {#if page.signIn}
+          <section class="card way" data-testid="sign-in">
+            <h2><LogIn size={18} aria-hidden="true" /> By signing in</h2>
+            <p class="muted small">
+              The client opens a browser, you sign in with a token and allow it - read only if you choose. It acts as that token, never beyond it; its access lasts an hour
+              and renews for 30 days, and it stops when the token is revoked. For Claude's custom connectors, give the endpoint alone.
+            </p>
+            <p class="snippet-label">Claude Code</p>
+            <pre class="snippet"><code>{signIn.claude}</code></pre>
+            <p class="snippet-label">Claude Desktop, Cursor and other clients' JSON</p>
+            <pre class="snippet"><code>{signIn.json}</code></pre>
+          </section>
+        {/if}
         <section class="card way">
           <h2><Bot size={18} aria-hidden="true" /> {page.auth === 'none' ? 'From this machine' : 'With a token'}</h2>
           {#if page.auth === 'token'}
@@ -151,6 +172,34 @@
           {/if}
         </section>
       {/if}
+
+      {#if page.connections}
+        <section class="block">
+          <h2><Plug size={18} aria-hidden="true" /> Connections</h2>
+          <p class="muted small">
+            Each MCP client signed in with OAuth{page.tokens ? '' : ' as your token'}. End one with <span class="mono">docket serve connection revoke &lt;id&gt;</span>, or every one
+            a token made by revoking the token.
+          </p>
+          <div class="card table-wrap">
+            <table class="grid" aria-label="Connections">
+              <thead><tr><th>Connection</th><th>As token</th><th>Access</th><th>Signed in</th><th>Renews until</th></tr></thead>
+              <tbody>
+                {#each page.connections as connection (connection.id)}
+                  <tr data-testid="connection-row">
+                    <td><strong>{connection.name}</strong><br /><span class="mono small muted">{connection.id}</span></td>
+                    <td class="small">{connection.token}</td>
+                    <td class="small">{connection.scopes.some((scope) => scope.endsWith(':write') || scope === 'ontology:propose') ? 'As its token' : 'Read-only'}</td>
+                    <td class="small">{day(connection.createdAt)}</td>
+                    <td class="small">{day(connection.expiresAt)}</td>
+                  </tr>
+                {:else}
+                  <tr><td colspan="5" class="muted">No client has signed in yet.</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {/if}
     {/if}
   </div>
 </div>
@@ -174,7 +223,7 @@
   }
   .ways {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
     gap: 1rem;
   }
   .way {
@@ -205,6 +254,9 @@
     font-size: 0.8rem;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  table {
+    width: 100%;
   }
   .small {
     font-size: 0.8125rem;

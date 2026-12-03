@@ -73,6 +73,10 @@ claude mcp add --transport http docket https://docket.example.com/mcp/platform \
 }
 ```
 
+A client that connects only with OAuth, such as Claude's custom connectors,
+needs the endpoint alone (`https://docket.example.com/mcp/platform`): it signs
+in through the server (see [Signing in with OAuth](#signing-in-with-oauth)).
+
 To reach it from other machines, listen on every interface (`--host 0.0.0.0`)
 behind a reverse proxy that terminates TLS, and set `publicUrl` to the URL
 clients use. `docket serve` speaks plain HTTP itself, and warns when it listens
@@ -80,8 +84,8 @@ beyond this machine without an `https` `publicUrl`. A token must never cross a
 network in the clear.
 
 The server keeps its own state in `.docket-server/` beside its config (or in
-the project, with no config file): the tokens file and the audit log. Add it
-to `.gitignore`.
+the project, with no config file): the tokens file, the OAuth clients and
+connections (`oauth.yaml`) and the audit log. Add it to `.gitignore`.
 
 ## Where the documents live
 
@@ -251,6 +255,36 @@ what, the outcome, the latency and the resource it named. Its arguments are
 recorded only as a digest, since they hold the workspace's content. Refused
 credentials are recorded too.
 
+## Signing in with OAuth
+
+MCP clients that connect only with OAuth sign in through the server, as the
+MCP authorization spec describes. The client finds the server from the MCP
+endpoint's `401` (`WWW-Authenticate: Bearer resource_metadata=…`), registers
+itself (`POST /oauth/register`, open, public clients only, with redirect URIs
+that are `https` or `http` on the client's own machine) and sends the person
+to `/oauth/authorize`. There they sign in with one of the server's tokens, or
+are signed in already on the page, and allow the client, read only if they
+choose. The client trades the code for tokens at `/oauth/token`, with PKCE
+(`S256` only), for the workspace its `resource` names.
+
+A server with no accounts lets a connection act as a token, never beyond it:
+
+- Its scopes are what was asked for and allowed, cut to the token's on every
+  call; its role is the token's, read on every call.
+- Revoking the token ends every connection made with it.
+- Access tokens (`dka_…`) last an hour; refresh tokens (`dkr_…`) last 30 days
+  and are replaced each time they are used.
+- `docket serve connection list` lists connections, and
+  `docket serve connection revoke <id>` ends one. The MCP page lists them too:
+  every one to an owner or admin, each token's own to the rest.
+- Only hashes are kept, in `<dataDir>/oauth.yaml`; codes are kept in memory
+  for a minute. Writes made through a connection are labelled
+  `<client> as <token> via docket serve`, and each sign-in is audited as
+  `oauth.authorize`.
+
+Serve it over `https` (an `https` `publicUrl`), as for tokens: the issuer and
+every endpoint the metadata names come from it.
+
 ## Endpoints
 
 | | |
@@ -258,7 +292,9 @@ credentials are recorded too.
 | `POST /mcp/{workspace}` | the workspace's MCP endpoint: Streamable HTTP, one JSON-RPC message per POST, JSON answers, no sessions (as in [docs/mcp.md](mcp.md)) |
 | `POST /mcp` | the same, when the server serves one workspace |
 | `POST /mcp/{org}/{workspace}` | the same, at Docket Cloud's path; the org is ignored |
-| `GET /.well-known/oauth-protected-resource/mcp/…` | the resource's metadata (RFC 9728): bearer tokens in the header |
+| `GET /.well-known/oauth-protected-resource/mcp/…` | the resource's metadata (RFC 9728): bearer tokens in the header, and this server as its authorization server |
+| `GET /.well-known/oauth-authorization-server` | the authorization server's metadata (RFC 8414) |
+| `POST /oauth/register`, `/oauth/authorize`, `POST /oauth/token` | OAuth sign-in for MCP clients: registration (RFC 7591), the person's consent, and tokens |
 | `GET /healthz` | the process is up: `{ status, service, version, store }` |
 | `GET /readyz` | it can answer: its projects can be read, or its database reached (503 otherwise) |
 | `/api/w/{workspace}/me`, `…/documents`, `…/documents/push` | the documents API `docket cloud` calls; also at `/api/o/{org}/w/{workspace}/…` |

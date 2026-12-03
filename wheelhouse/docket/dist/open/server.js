@@ -501,7 +501,7 @@ const api = async (request, response, url, context) => {
             allow('GET', 'HEAD');
             const mcp = context.mcpPath ?? MCP_PATH;
             if (!context.credentials)
-                return { mcp, auth: 'none', you: null, tokens: null };
+                return { mcp, auth: 'none', you: null, tokens: null, connections: null, signIn: false };
             const credentials = await context.credentials(request);
             if (!credentials)
                 throw new HttpError(403, 'Sign in to see the credentials that reach this docket.');
@@ -843,7 +843,7 @@ export const readViews = (options) => {
         mcp: null,
         mcpPath: options.mcpPath,
         ontology: options.ontology,
-        credentials: options.credentials ?? (async () => ({ you: null, tokens: null }))
+        credentials: options.credentials ?? (async () => ({ you: null, tokens: null, connections: null, signIn: false }))
     };
     return (request, response) => handle(request, response, context);
 };
