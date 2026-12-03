@@ -109,7 +109,7 @@
       for (const part of parts) {
         if (!part.trim()) continue
         const event = JSON.parse(part) as { type: string; chat?: string; adapter?: string; state?: string; reply?: UiChatAnswer; problem?: string }
-        if (event.type === 'chat' && event.chat) chatId = event.chat
+        if (event.type === 'done' && event.chat) chatId = event.chat
         else if (event.type === 'adapter') progress = [...progress, `${event.adapter} ${event.state}`]
         else if (event.type === 'answer' && event.reply) reply = event.reply
         else if (event.type === 'problem') problem = event.problem ?? 'The question could not be answered.'

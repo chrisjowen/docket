@@ -1,4 +1,4 @@
-import { createServer, request, type Server } from 'node:http'
+import { createServer, request, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { appendFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { init } from '../commands/init.js'
 import { sync } from '../commands/sync.js'
-import { SESSION_HEADER, startUiServer, type UiServer } from './server.js'
+import type { OntologyAccess } from './ontology.js'
+import { readViews, SESSION_HEADER, startUiServer, type UiServer } from './server.js'
 import type { UiSession } from './types.js'
 
 /*
@@ -116,5 +117,36 @@ describe("docket open's saved chats", () => {
     expect((await send('POST', '/api/chats/ask', page(), { question: ' ' })).status).toBe(400)
     expect((await send('POST', '/api/chats/ask', page(), { question: 'Who?', chat: 'nope' })).status).toBe(404)
     expect((await send('DELETE', '/api/chats/nope', page())).status).toBe(404)
+  })
+})
+
+describe("docket serve's saved chats", () => {
+  let host: Server | undefined
+  let access: OntologyAccess | null = null
+
+  afterEach(async () => {
+    await new Promise<void>((done) => (host ? host.close(() => done()) : done()))
+    host = undefined
+  })
+
+  it('keeps chats only for a signed-in asker, never under a shared anonymous one', async () => {
+    const handler = readViews({ cwd: root, uiDir: root, ontology: async (_request: IncomingMessage) => access })
+    host = createServer((incoming, response) => void handler(incoming, response))
+    await new Promise<void>((done) => host?.listen(0, '127.0.0.1', done))
+    port = (host.address() as AddressInfo).port
+
+    access = null
+    expect((await send('POST', '/api/chats/ask', own(), { question: 'Who handles orders?' })).status).toBe(403)
+    expect((await send('GET', '/api/chats', own())).status).toBe(403)
+    expect((await send('DELETE', '/api/chats/nope', own())).status).toBe(403)
+
+    access = { propose: false, publish: false, writer: { actor: 'token:ada', label: 'ada via docket serve' } }
+    const events = lines((await send('POST', '/api/chats/ask', own(), { question: 'Who handles orders?' })).text)
+    expect(events.at(-1)).toMatchObject({ type: 'done' })
+    const listed = JSON.parse((await send('GET', '/api/chats', own())).text) as { chats: { id: string }[] }
+    expect(listed.chats.map((chat) => chat.id)).toEqual([events[0]?.chat])
+
+    access = null
+    expect((await send('GET', `/api/chats/${events[0]?.chat as string}`, own())).status).toBe(403)
   })
 })
