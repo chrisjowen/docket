@@ -491,7 +491,12 @@ with a bounded excerpt of each. The older `GET /api/ask?q=` and
 `GET /api/chat?q=` still answer, translated from the coordinator's answers.
 `GET /api/health` says this is docket open (`"service": "docket-open"`), the
 repository root it serves, the pages `--allow-origin` let in, and where its
-MCP server answers.
+MCP server answers. `GET /api/mcp` is the MCP page's: that address, and how
+an agent proves who it is - on docket open `"auth": "none"` (this machine
+only); on `docket serve` `"auth": "token"`, the signed-in token's name and
+role, and for an owner's or admin's every token that reaches the workspace
+(names, roles, scopes and prefixes, never a token or its hash). It only
+reads: tokens are made and revoked with `docket serve token`.
 
 `/api/ontology` is the Schema page's API, with Docket Cloud's operations and
 field names (`ontology.get`, `.export`, `.versions`, `.drafts.create`,

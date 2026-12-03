@@ -2981,6 +2981,7 @@ ServeBackend
       readViews(workspace: ServedWorkspace, options?: {
           ontology?: (request: IncomingMessage) => Promise<OntologyAccess | null>;
           mcpPath?: string;
+          credentials?: (request: IncomingMessage) => Promise<UiMcpCredentials | null>;
       }): (request: IncomingMessage, response: ServerResponse) => Promise<void>;
       indexed(workspace: ServedWorkspace): Promise<void>;
       rebuild(workspace: ServedWorkspace): Promise<void>;

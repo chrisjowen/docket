@@ -1,0 +1,1 @@
+import"./k_zTlRPA.js";import{s,r as a}from"./BX_M9_ko.js";import{I as p}from"./40yZNLRe.js";var n=new Set(["$$slots","$$events","$$legacy"]);function l(r,e){let t=a(e,n);const o={name:"arrow-left",size:24,node:[["path",{d:"m12 19-7-7 7-7"}],["path",{d:"M19 12H5"}]]};p(r,s(()=>t,{get icon(){return o}}))}export{l as A};

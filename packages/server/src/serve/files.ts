@@ -137,7 +137,8 @@ export async function filesBackend(config: ServeConfig, options: { syncIntervalM
         refusal: 'docket serve keeps this index in sync after every write.',
         summarize: config.ai ?? false,
         ontology: options.ontology,
-        mcpPath: options.mcpPath
+        mcpPath: options.mcpPath,
+        credentials: options.credentials
       })
       return async (request, response) => {
         try {
