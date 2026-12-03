@@ -200,8 +200,9 @@ ui: true                                   # the page, behind a token sign-in
 
 ## Tokens, roles and scopes
 
-There is no sign-in service. Every caller holds a static bearer token, each
-with a role:
+There are no accounts. Every caller holds a static bearer token, each with a
+role, or signs in with one through OAuth (see
+[Signing in with OAuth](#signing-in-with-oauth)):
 
 | Role | May |
 | --- | --- |
@@ -348,8 +349,9 @@ workspace's own MCP address (`/mcp/{workspace}`, as its `GET /api/health`
 reports it) for connecting an agent. Its MCP page shows that address with
 client snippets, the signed-in token's name and role and, to an owner's or
 admin's token, every token that reaches the workspace (names, roles, scopes
-and prefixes only, never a token); tokens are still made and revoked only
-with `docket serve token`. Its Settings page shows the project's
+and prefixes only, never a token), and the MCP clients signed in with OAuth;
+tokens are still made and revoked only with `docket serve token`, and
+connections ended with `docket serve connection revoke`. Its Settings page shows the project's
 `.docket.yaml` read only (adapter instances without their own configuration),
 with the server's `ai` model in place of its `summarize`. Over Postgres the Schema, Proposals,
 Documents, Activity and Settings pages, the Overview's latest filings and

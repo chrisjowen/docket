@@ -306,12 +306,14 @@ the source of truth, and every projection is rebuilt from it the same way.
   `ClusterIP`. Before it is reachable from other machines, put TLS in front
   (a reverse proxy, or the Ingress) and set `publicUrl` / `DOCKET_PUBLIC_URL`
   to the https URL. A bearer token must never cross a network in the clear.
-- Every MCP call carries a static bearer token in the `Authorization` header.
+- Every MCP call carries a bearer token in the `Authorization` header: a
+  static token, or an OAuth connection's access token, which acts as one
+  ([Signing in with OAuth](self-hosting.md#signing-in-with-oauth)).
   A token in a URL is refused. Each token has a role (viewer, editor, admin,
   owner), and only the roles in `ontology.mcpWriters` publish the ontology
   over MCP (owners by default). See
   [Tokens, roles and scopes](self-hosting.md#tokens-roles-and-scopes).
-- There is no sign-in service and no SSO. Anyone holding a token acts as that
+- There are no accounts and no SSO. Anyone holding a token acts as that
   token until it is revoked. Give each person and agent their own, and revoke
   it when they leave: `docket serve token revoke <name>`, or remove it from
   the Secret.

@@ -272,13 +272,16 @@ It is the ports above, filled in for one tenant:
 - **Sign-in.** Static bearer tokens (`tokenAuth`): the SHA-256 of each, with a
   role, scopes and workspaces, compared in constant time. The tokens file is
   re-read when it changes, so `role()` reads a revocation on the next call.
-  `ontologyWriters` is the server's `ontology.mcpWriters`.
+  `ontologyWriters` is the server's `ontology.mcpWriters`. MCP clients may
+  also sign in with OAuth (`oauthServer`), each connection acting as one
+  token and bound to that token's hash.
 - **Audit.** One JSON line per call (`fileAuditLog`), with the arguments as a
   digest.
 - **HTTP.** `serveHandler` mounts `handleMcp` at `/mcp/{workspace}`, `/mcp`
   and `/mcp/{org}/{workspace}`, the documents API `docket cloud` calls (with
-  `pushDocuments` over Postgres), `/healthz` and `/readyz`, and docket open's
-  page behind a token sign-in.
+  `pushDocuments` over Postgres), `/healthz` and `/readyz`, the OAuth
+  endpoints (served headless too), and docket open's page behind a token
+  sign-in.
 
 `src/serve/gates.test.ts` runs both stores end to end over HTTP, and
 `src/mcp/parity.test.ts` holds the server's surface to docket's.
