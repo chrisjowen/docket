@@ -14,7 +14,7 @@ import { fileAuditLog, type ServeBackend, type ServedWorkspace } from './backend
 import type { ServeConfig, TokenRecord } from './config.js'
 import { consentPage, oauthProblemPage } from './oauth-page.js'
 import { OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, OAuthError, listConnections, oauthServer, type AuthorizeRequest } from './oauth.js'
-import { TOKEN_PREFIX, listTokens, tokenAuth, type ServeResource, type TokenPrincipal } from './tokens.js'
+import { TOKEN_PREFIX, listTokens, tokenAuth, writerLabel, type ServeResource, type TokenPrincipal } from './tokens.js'
 
 /*
  * `docket serve`'s HTTP surface, over a backend:
@@ -265,7 +265,7 @@ export function serveHandler(options: ServeHandlerOptions): {
       ...(parts?.source ? { source: parts.source } : {}),
       ...(parts?.modelGate ? { modelGate: parts.modelGate } : {}),
       links: () => ({ viewer: `${baseUrl}/`, ontologyHistory: `${baseUrl}/` }),
-      writerLabel: async (principal) => `${principal.connection ? `${principal.connection} as ${principal.token}` : principal.token} via docket serve`,
+      writerLabel: async (principal) => writerLabel(principal),
       refusedCredentials: {
         blocked: () => (refused(addressOf(request)) ? new Response(JSON.stringify({ error: 'rate_limited', error_description: 'Too many refused credentials from this address; try again in a minute.' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '60' } }) : null),
         record: (action, outcome) => refuse(request, action, outcome)

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { startTestServe, type TestServe } from '../../test/serve.js'
@@ -132,6 +133,9 @@ describe("docket serve's OAuth sign-in", () => {
     expect((await serve.rpc(access_token, 'tools/list')).status).toBe(200)
     const written = await serve.call(access_token, 'docket_remember', { id: 'service.oauthed', type: 'service', title: 'OAuthed', evidence: [{ source: 'human' }] })
     expect(written.result?.isError, written.text).toBeUndefined()
+    // The write is labelled with the client and the token it acts as, as docs/self-hosting.md says.
+    const stored = await readFile(join(serve.project, '.docket/resources/services/oauthed.md'), 'utf8')
+    expect(stored).toMatch(/observedBy: '?Claude as editor-\w+ via docket serve'?$/m)
 
     // Only hashes are kept.
     const kept = await readFile(oauthFileOf(serve.config), 'utf8')
