@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { OntologyAccess } from '@chrisjowen/docket/host'
+import type { OntologyAccess, UiMcpCredentials, UiMcpToken } from '@chrisjowen/docket/host'
 
 import { effectiveScopes, checkScope } from '../auth/effective.js'
 import { SCOPES, type Scope } from '../auth/scopes.js'
@@ -11,8 +11,8 @@ import { CORS_HEADERS, MAX_BODY_BYTES, bearerChallenge, credentialInUrl, handleM
 import { WRITE_TOOL_NAMES } from '../mcp/tools/index.js'
 import type { AuditOutcome } from '../ports.js'
 import { fileAuditLog, type ServeBackend, type ServedWorkspace } from './backend.js'
-import type { ServeConfig } from './config.js'
-import { TOKEN_PREFIX, tokenAuth, type ServeResource, type TokenPrincipal } from './tokens.js'
+import type { ServeConfig, TokenRecord } from './config.js'
+import { TOKEN_PREFIX, listTokens, tokenAuth, type ServeResource, type TokenPrincipal } from './tokens.js'
 
 /*
  * `docket serve`'s HTTP surface, over a backend:
@@ -158,7 +158,30 @@ export function serveHandler(options: ServeHandlerOptions): {
       writer: { actor: `token:${record.name}`, label: `${record.name} via docket serve`, ...(record.actsFor ? { principal: record.actsFor } : {}) }
     }
   }
-  const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace, { ontology: ontologyAccess, mcpPath: `/mcp/${workspace.slug}` })]))
+  /**
+   * What the MCP page shows of the server's tokens: the signed-in one, and -
+   * for an owner's or admin's - every token that opens this workspace. Names,
+   * roles and prefixes only; the tokens themselves are never kept.
+   */
+  const credentials = async (request: IncomingMessage): Promise<UiMcpCredentials | null> => {
+    const session = await sessionOf(request)
+    const record = session ? await auth.byName(session.token) : null
+    if (!session || !record) return null
+    const reaching = (await listTokens(config)).filter((token) => token.workspaces.includes('*') || token.workspaces.includes(session.slug))
+    const listed = (token: TokenRecord & { inConfig: boolean }): UiMcpToken => ({
+      name: token.name,
+      prefix: token.prefix ?? null,
+      role: token.role,
+      scopes: [...token.scopes],
+      workspaces: [...token.workspaces],
+      actsFor: token.actsFor ?? null,
+      createdAt: token.createdAt ?? null,
+      inConfig: token.inConfig
+    })
+    const you = reaching.find((token) => token.name === record.name)
+    return { you: you ? listed(you) : null, tokens: record.role === 'owner' || record.role === 'admin' ? reaching.map(listed) : null }
+  }
+  const views = new Map(backend.workspaces.map((workspace) => [workspace.slug, backend.readViews(workspace, { ontology: ontologyAccess, mcpPath: `/mcp/${workspace.slug}`, credentials })]))
 
   const workspaceOf = (slug: string | undefined): ServedWorkspace | null => backend.workspaces.find((each) => each.slug === slug) ?? null
   const resourceOf = (workspace: ServedWorkspace, url: string): ServeResource => ({ url, workspaceId: workspace.id, slug: workspace.slug })

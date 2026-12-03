@@ -14,11 +14,11 @@
   let dark = $state(false)
 
   // Each view is a route of its own, so it has an address.
-  const paths = { overview: '/overview', browse: '/', ask: '/ask', documents: '/documents', proposals: '/proposals', activity: '/activity', schema: '/schema', adapters: '/adapters' } as const
+  const paths = { overview: '/overview', browse: '/', ask: '/ask', documents: '/documents', proposals: '/proposals', activity: '/activity', schema: '/schema', mcp: '/connect', adapters: '/adapters' } as const
   const nav: Navigator = setNav({
     get route(): Route {
       const id = page.route.id
-      return id === '/overview' ? 'overview' : id === '/ask' ? 'ask' : id === '/documents' ? 'documents' : id === '/proposals' ? 'proposals' : id === '/activity' ? 'activity' : id === '/schema' ? 'schema' : id === '/adapters' ? 'adapters' : 'browse'
+      return id === '/overview' ? 'overview' : id === '/ask' ? 'ask' : id === '/documents' ? 'documents' : id === '/proposals' ? 'proposals' : id === '/activity' ? 'activity' : id === '/schema' ? 'schema' : id === '/connect' ? 'mcp' : id === '/adapters' ? 'adapters' : 'browse'
     },
     href: (route) => resolve(paths[route]),
     go: (route) => goto(resolve(paths[route]))

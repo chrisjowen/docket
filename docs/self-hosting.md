@@ -309,7 +309,11 @@ with `docket:write` and audited (the README's `/api/records`). Its Activity
 page reads the docket's changes back (the README's `/api/activity`). Its
 Overview page gives the docket's key figures and latest filings, and the
 workspace's own MCP address (`/mcp/{workspace}`, as its `GET /api/health`
-reports it) for connecting an agent. Over Postgres the Schema, Proposals,
+reports it) for connecting an agent. Its MCP page shows that address with
+client snippets, the signed-in token's name and role and, to an owner's or
+admin's token, every token that reaches the workspace (names, roles, scopes
+and prefixes only, never a token); tokens are still made and revoked only
+with `docket serve token`. Over Postgres the Schema, Proposals,
 Documents and Activity pages, the Overview's latest filings and Browse's
 capture forms are not served yet. The rest of the page reads only. Its answers are summarised with the server's `ai` model, and
 not at all without one.

@@ -162,6 +162,7 @@
         <section class="card" aria-labelledby="connect-title">
           <div class="card-head">
             <h2 id="connect-title">Connect <em>an agent</em></h2>
+            <button type="button" class="more inline" onclick={() => open('mcp')}>MCP <ArrowRight size={14} aria-hidden="true" /></button>
           </div>
           <p class="muted small">Docket's MCP surface for this docket, at <span class="mono">{address}</span>. Add it to an MCP client's settings:</p>
           <pre class="mono snippet">{snippet}</pre>

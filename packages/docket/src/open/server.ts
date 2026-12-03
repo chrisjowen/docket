@@ -29,7 +29,7 @@ import { documentsApi } from './documents.js'
 import { proposalsApi } from './proposals.js'
 import { recordsApi } from './records.js'
 import { SyncBusyError, SyncRunner } from './sync-run.js'
-import type { UiHealth, UiSession } from './types.js'
+import type { UiHealth, UiMcp, UiMcpCredentials, UiSession } from './types.js'
 
 /** Tried first so the UI keeps one address between runs; any free port when it is taken. */
 export const DEFAULT_PORT = 4380
@@ -364,6 +364,12 @@ interface Context {
    * rule, everything for the page on this machine.
    */
   ontology?: ((request: IncomingMessage) => Promise<OntologyAccess | null>) | undefined
+  /**
+   * What the MCP page is told about the credentials that reach this
+   * project, on a server that hands them out (`docket serve`); null for a
+   * request it does not know. Omitted: docket open's, which needs none.
+   */
+  credentials?: ((request: IncomingMessage) => Promise<UiMcpCredentials | null>) | undefined
 }
 
 /** Reads only, for a caller the server lets change nothing. */
@@ -548,6 +554,14 @@ const api = async (request: IncomingMessage, response: ServerResponse, url: URL,
       allow('GET', 'HEAD')
       const health: UiHealth = { service: HEALTH_SERVICE, root: cwd, allowOrigins: [...context.allowOrigins], mcp: context.mcpPath ?? MCP_PATH }
       return health
+    }
+    case '/api/mcp': {
+      allow('GET', 'HEAD')
+      const mcp = context.mcpPath ?? MCP_PATH
+      if (!context.credentials) return { mcp, auth: 'none', you: null, tokens: null } satisfies UiMcp
+      const credentials = await context.credentials(request)
+      if (!credentials) throw new HttpError(403, 'Sign in to see the credentials that reach this docket.')
+      return { mcp, auth: 'token', ...credentials } satisfies UiMcp
     }
     case '/api/session': {
       allow('GET')
@@ -785,7 +799,8 @@ const listen = (server: Server, port: number, host: string): Promise<void> =>
  * `GET /api/session` hands that page. `allowOrigins` names other pages on this
  * machine that are as good as its own - Wheelhouse's, which draws this UI in
  * its own page: they may read every answer (CORS) and, with the token, sync.
- * `GET /api/health` says which docket this is and which pages it allows.
+ * `GET /api/health` says which docket this is and which pages it allows;
+ * `GET /api/mcp`, for the MCP page, where an agent connects and with what.
  * `POST /mcp` is docket's MCP server (docs/mcp.md), for this machine only.
  */
 export const startUiServer = async (options: UiServerOptions): Promise<UiServer> => {
@@ -863,6 +878,8 @@ export interface ReadViewsOptions {
   ontology?: ((request: IncomingMessage) => Promise<OntologyAccess | null>) | undefined
   /** Where an agent connects to this project's MCP on the server, as `/api/health` reports it. Omitted: `/mcp`. */
   mcpPath?: string | undefined
+  /** What the MCP page is told about the server's credentials, for each request; null refuses it. Omitted: that it takes credentials, listing none. */
+  credentials?: ((request: IncomingMessage) => Promise<UiMcpCredentials | null>) | undefined
 }
 
 /**
@@ -888,7 +905,8 @@ export const readViews = (options: ReadViewsOptions): ((request: IncomingMessage
     port: 0,
     mcp: null,
     mcpPath: options.mcpPath,
-    ontology: options.ontology
+    ontology: options.ontology,
+    credentials: options.credentials ?? (async () => ({ you: null, tokens: null }))
   }
   return (request, response) => handle(request, response, context)
 }

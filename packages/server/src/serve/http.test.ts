@@ -155,6 +155,29 @@ describe("docket serve's page", () => {
     expect(((await listed.json()) as { result: { tools: unknown[] } }).result.tools.length).toBeGreaterThan(0)
   })
 
+  it("shows the MCP page its address and the signed-in token, and every token only to an owner or admin - never a secret", async () => {
+    const signIn = async (token: string): Promise<string> => {
+      const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token }), redirect: 'manual' })
+      return (signed.headers.get('set-cookie') ?? '').split(';')[0] as string
+    }
+    type Page = { mcp: string; auth: string; you: { name: string; role: string } | null; tokens: { name: string; role: string; prefix: string | null }[] | null }
+    const read = async (session: string) => (await (await fetch(`${serve.running.url}/api/mcp`, { headers: { cookie: session } })).json()) as Page
+    const slug = serve.config.workspaces[0]?.slug as string
+
+    const editor = await read(await signIn(serve.tokens.editor))
+    expect(editor).toMatchObject({ mcp: `/mcp/${slug}`, auth: 'token', you: { role: 'editor' }, tokens: null })
+    expect(editor.you?.name).toMatch(/^editor-/)
+
+    const owner = await read(await signIn(serve.tokens.owner))
+    expect(owner.you?.role).toBe('owner')
+    expect(owner.tokens?.map((token) => token.role)).toEqual(expect.arrayContaining(['owner', 'editor']))
+    const text = JSON.stringify(owner)
+    for (const token of Object.values(serve.tokens)) expect(text).not.toContain(token)
+    expect(text).not.toContain('sha256')
+
+    expect((await fetch(`${serve.running.url}/api/mcp`)).status).toBe(401)
+  })
+
   it("lets the Schema page draft as the token's scopes allow, and publish only for a role that publishes", async () => {
     const signIn = async (token: string): Promise<string> => {
       const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token }), redirect: 'manual' })

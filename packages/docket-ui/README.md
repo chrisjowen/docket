@@ -5,7 +5,7 @@ and d3. It is private - `pnpm build` at the workspace root builds it, and the
 `@chrisjowen/docket` build copies `build/` into its own `dist/ui`, which the
 npm package ships.
 
-It has eight routes, with one inspector beside them all for an exhibit or a
+It has nine routes, with one inspector beside them all for an exhibit or a
 piece of evidence (docs/adapter-spec.md §13):
 
 - **Overview** - Docket Cloud's docket overview: the key figures, the record
@@ -54,6 +54,11 @@ piece of evidence (docs/adapter-spec.md §13):
   (`cloud/`, as `$schema`): it fetches nothing, and calls the `SchemaClient`
   its page hands it (`src/lib/schema/client.ts`); `src/lib/schema/schema.css`
   gives it Docket Cloud's look inside the casebook.
+- **MCP** (`/connect`) - Docket Cloud's "Connect an agent", read only: the
+  MCP address, Claude Code's, other clients' and curl's snippets, and on
+  `docket serve` the signed-in token and - for an owner or admin - every token
+  that reaches the docket, with the `docket serve token` commands that make
+  and revoke them. It reads `GET /api/mcp`; no token is made from the page.
 - **Adapters** - each instance's roles, health and freshness. Never its
   configuration.
 

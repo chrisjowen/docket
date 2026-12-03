@@ -31,7 +31,7 @@ on both. This file is the contract they keep.
 | Protocol versions | `2025-11-25`, `2025-06-18`, `2025-03-26`. `initialize` returns the client's version when it is one of these, else the newest. |
 | Capabilities | `tools`, `resources`. |
 | Who may call | This machine only: a request from a loopback address with a loopback `Host` (`127.0.0.1`, `localhost` or `[::1]` and the port). It is for programs, such as Wheelhouse's MCP client, which send no browser headers. A browser page cannot reach it, even one `--allow-origin` named: the body must be `application/json` (else 415), which a page cannot send without a CORS preflight, and `/mcp` answers no preflight (405, with no CORS headers). |
-| Discovery | `GET /api/health` includes `"mcp": "/mcp"`. |
+| Discovery | `GET /api/health` includes `"mcp": "/mcp"`; `GET /api/mcp`, for the casebook's MCP page, gives it with how a client signs in (`"auth": "none"` here). |
 
 Notifications (`notifications/initialized` and the rest) are answered with 202
 and no body. Anything other than one JSON-RPC message is answered with 400 and

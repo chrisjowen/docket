@@ -226,7 +226,7 @@ export async function postgresBackend(config: ServeConfig, options: { pool?: Poo
     readViews(workspace, options = {}) {
       // The page itself is docket open's; of its reads, the graph is read from the store, and the rest are not served over Postgres yet.
       const home = homes.get(workspace.id) as ResolvedConfig
-      const page = readViews({ cwd: home.projectRoot, refusal: 'docket serve keeps this index in sync after every write.', mcpPath: options.mcpPath })
+      const page = readViews({ cwd: home.projectRoot, refusal: 'docket serve keeps this index in sync after every write.', mcpPath: options.mcpPath, credentials: options.credentials })
       return async (request, response) => {
         const url = new URL(request.url ?? '/', 'http://localhost')
         const json = (status: number, body: unknown) => {
@@ -234,7 +234,7 @@ export async function postgresBackend(config: ServeConfig, options: { pool?: Poo
           response.end(JSON.stringify(body))
         }
         if (url.pathname === '/api/graph') return json(200, await store.run((ctx) => readGraph(postgresSource(ctx, workspace.id))))
-        if (url.pathname !== '/api/health' && (url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
+        if (url.pathname !== '/api/health' && url.pathname !== '/api/mcp' && (url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
           return json(501, { error: `${url.pathname} is not served by a Postgres-backed docket serve yet: browse the graph, and ask over MCP.` })
         }
         await page(request, response)

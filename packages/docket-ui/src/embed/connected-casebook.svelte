@@ -6,6 +6,7 @@
   import ActivityView from '$lib/components/activity-view.svelte'
   import OverviewView from '$lib/components/overview-view.svelte'
   import DocumentsView from '$lib/components/documents-view.svelte'
+  import McpView from '$lib/components/mcp-view.svelte'
   import ProposalsView from '$lib/components/proposals-view.svelte'
   import SchemaView from '$lib/components/schema-view.svelte'
   import { apiAt } from '$lib/api.js'
@@ -41,6 +42,8 @@
     <ProposalsView />
   {:else if nav.route === 'schema'}
     <SchemaView />
+  {:else if nav.route === 'mcp'}
+    <McpView />
   {:else if nav.route === 'adapters'}
     <AdaptersView {graph} />
   {:else}

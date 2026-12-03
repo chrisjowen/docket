@@ -3632,6 +3632,7 @@ ReadViewsOptions
       summarize?: SummarizeConfig | false | undefined;
       ontology?: ((request: IncomingMessage) => Promise<OntologyAccess | null>) | undefined;
       mcpPath?: string | undefined;
+      credentials?: ((request: IncomingMessage) => Promise<UiMcpCredentials | null>) | undefined;
   }
 
 ResolvedConfig
@@ -3673,6 +3674,24 @@ SyncResult
       removed: string[];
       unchanged: number;
       adapters: TargetReport[];
+  }
+
+UiMcpCredentials
+  export interface UiMcpCredentials {
+      you: UiMcpToken | null;
+      tokens: UiMcpToken[] | null;
+  }
+
+UiMcpToken
+  export interface UiMcpToken {
+      name: string;
+      prefix: string | null;
+      role: string;
+      scopes: string[];
+      workspaces: string[];
+      actsFor: string | null;
+      createdAt: string | null;
+      inConfig: boolean;
   }
 
 UiSyncRun
@@ -5507,6 +5526,30 @@ UiLink
       attributes?: Record<string, unknown>;
       evidence?: UiEvidence[];
       assessment?: UiAssessment;
+  }
+
+UiMcp
+  export interface UiMcp extends UiMcpCredentials {
+      mcp: string;
+      auth: 'none' | 'token';
+  }
+
+UiMcpCredentials
+  export interface UiMcpCredentials {
+      you: UiMcpToken | null;
+      tokens: UiMcpToken[] | null;
+  }
+
+UiMcpToken
+  export interface UiMcpToken {
+      name: string;
+      prefix: string | null;
+      role: string;
+      scopes: string[];
+      workspaces: string[];
+      actsFor: string | null;
+      createdAt: string | null;
+      inConfig: boolean;
   }
 
 UiPath

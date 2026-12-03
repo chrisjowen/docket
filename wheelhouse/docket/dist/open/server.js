@@ -457,6 +457,16 @@ const api = async (request, response, url, context) => {
             const health = { service: HEALTH_SERVICE, root: cwd, allowOrigins: [...context.allowOrigins], mcp: context.mcpPath ?? MCP_PATH };
             return health;
         }
+        case '/api/mcp': {
+            allow('GET', 'HEAD');
+            const mcp = context.mcpPath ?? MCP_PATH;
+            if (!context.credentials)
+                return { mcp, auth: 'none', you: null, tokens: null };
+            const credentials = await context.credentials(request);
+            if (!credentials)
+                throw new HttpError(403, 'Sign in to see the credentials that reach this docket.');
+            return { mcp, auth: 'token', ...credentials };
+        }
         case '/api/session': {
             allow('GET');
             if (context.readOnly)
@@ -699,7 +709,8 @@ const listen = (server, port, host) => new Promise((done, fail) => {
  * `GET /api/session` hands that page. `allowOrigins` names other pages on this
  * machine that are as good as its own - Wheelhouse's, which draws this UI in
  * its own page: they may read every answer (CORS) and, with the token, sync.
- * `GET /api/health` says which docket this is and which pages it allows.
+ * `GET /api/health` says which docket this is and which pages it allows;
+ * `GET /api/mcp`, for the MCP page, where an agent connects and with what.
  * `POST /mcp` is docket's MCP server (docs/mcp.md), for this machine only.
  */
 export const startUiServer = async (options) => {
@@ -787,7 +798,8 @@ export const readViews = (options) => {
         port: 0,
         mcp: null,
         mcpPath: options.mcpPath,
-        ontology: options.ontology
+        ontology: options.ontology,
+        credentials: options.credentials ?? (async () => ({ you: null, tokens: null }))
     };
     return (request, response) => handle(request, response, context);
 };

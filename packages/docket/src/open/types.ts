@@ -179,6 +179,43 @@ export interface UiHealth {
   mcp: string
 }
 
+/** A credential that reaches this project's MCP, as the MCP page lists it: never the secret itself. */
+export interface UiMcpToken {
+  name: string
+  /** The token's first characters, to tell tokens apart. */
+  prefix: string | null
+  /** `owner`, `admin`, `editor` or `viewer`. */
+  role: string
+  /** The most it may do; its role cuts it further on every call. */
+  scopes: string[]
+  /** The workspaces it opens, by slug; `*` for every one. */
+  workspaces: string[]
+  /** The person its writes are made as. */
+  actsFor: string | null
+  createdAt: string | null
+  /** Set in the server's config file, so `docket serve token revoke` cannot remove it. */
+  inConfig: boolean
+}
+
+/** What a server that hands out credentials says about them to the signed-in page (`docket serve`). */
+export interface UiMcpCredentials {
+  /** The token the page signed in with. */
+  you: UiMcpToken | null
+  /** Every token that reaches this project; null when the signed-in token may not list them (only an owner's or admin's may). */
+  tokens: UiMcpToken[] | null
+}
+
+/**
+ * `GET /api/mcp`: how an agent connects to this project's MCP, for the MCP
+ * page. Read only: tokens are made and revoked with `docket serve token`.
+ */
+export interface UiMcp extends UiMcpCredentials {
+  /** Where its MCP server answers, over Streamable HTTP (docs/mcp.md). */
+  mcp: string
+  /** `none`: docket open, answering this machine alone. `token`: a bearer token from `docket serve token create`. */
+  auth: 'none' | 'token'
+}
+
 /** `GET /api/session`: what the page must send to change anything. Served only to the machine itself. */
 export interface UiSession {
   /** Made when `docket open` started; sent back in `x-docket-session`. */

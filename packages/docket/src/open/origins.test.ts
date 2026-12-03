@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { init } from '../commands/init.js'
 import { open } from '../commands/open.js'
 import { allowedOrigin, HEALTH_SERVICE, MCP_PATH, SESSION_HEADER, startUiServer, type UiServer } from './server.js'
-import type { UiHealth, UiSession, UiSyncStatus } from './types.js'
+import type { UiHealth, UiMcp, UiSession, UiSyncStatus } from './types.js'
 
 const PAYMENTS = '---\nid: team.payments\ntype: team\ntitle: Payments\n---\n\nThe payments team.\n'
 
@@ -89,6 +89,15 @@ describe('GET /api/health', () => {
     expect(status).toBe(200)
     expect(body).toEqual({ service: HEALTH_SERVICE, root: expect.any(String), allowOrigins: [WHEELHOUSE], mcp: MCP_PATH } satisfies UiHealth)
     expect((body as UiHealth).root).toContain('docket-open-origins-')
+  })
+})
+
+describe('GET /api/mcp', () => {
+  it('tells the MCP page where an agent connects, with no credential on this machine', async () => {
+    server = (await open({ cwd: root, uiDir: join(root, 'ui'), port: 0 })) as UiServer
+    const { status, body } = await send('GET', '/api/mcp', { host: `127.0.0.1:${server.port}` })
+    expect(status).toBe(200)
+    expect(body).toEqual({ mcp: MCP_PATH, auth: 'none', you: null, tokens: null } satisfies UiMcp)
   })
 })
 
