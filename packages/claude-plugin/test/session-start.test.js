@@ -1,5 +1,4 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { afterEach, describe, it } = require("node:test");
 const { CLI_VERSION, NPX_DOCKET } = require("../scripts/cli.js");
@@ -9,7 +8,7 @@ const SCRIPT = "session-start.js";
 
 const sandboxes = [];
 afterEach(() => {
-  for (const box of sandboxes.splice(0)) fs.rmSync(box.dir, { recursive: true, force: true, maxRetries: 10 });
+  for (const box of sandboxes.splice(0)) box.remove();
 });
 
 function setup() {
