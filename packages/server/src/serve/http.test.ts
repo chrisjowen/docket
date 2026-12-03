@@ -178,6 +178,19 @@ describe("docket serve's page", () => {
     expect((await fetch(`${serve.running.url}/api/mcp`)).status).toBe(401)
   })
 
+  it("shows the Settings page the project's settings, with the server's own model and sync over them", async () => {
+    const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token: serve.tokens.editor }), redirect: 'manual' })
+    const session = (signed.headers.get('set-cookie') ?? '').split(';')[0] as string
+    const response = await fetch(`${serve.running.url}/api/settings`, { headers: { cookie: session } })
+    expect(response.status).toBe(200)
+    const settings = (await response.json()) as { configFile: string; adapters: unknown[]; summarize: unknown; sync: string }
+    expect(settings).toMatchObject({ configFile: '.docket.yaml', sync: 'server' })
+    expect(settings.adapters.length).toBeGreaterThan(0)
+    // The test server sets no `ai` model: answers are not summarised, whatever the project says.
+    expect(settings.summarize).toBeNull()
+    expect((await fetch(`${serve.running.url}/api/settings`)).status).toBe(401)
+  })
+
   it("lets the Schema page draft as the token's scopes allow, and publish only for a role that publishes", async () => {
     const signIn = async (token: string): Promise<string> => {
       const signed = await fetch(`${serve.running.url}/login`, { method: 'POST', body: new URLSearchParams({ token }), redirect: 'manual' })

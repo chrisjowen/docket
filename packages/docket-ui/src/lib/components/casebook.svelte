@@ -14,6 +14,7 @@
   import Files from '@lucide/svelte/icons/files'
   import Activity from '@lucide/svelte/icons/activity'
   import Bot from '@lucide/svelte/icons/bot'
+  import Settings from '@lucide/svelte/icons/settings'
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard'
   import Sun from '@lucide/svelte/icons/sun'
   import X from '@lucide/svelte/icons/x'
@@ -55,7 +56,7 @@
 
   let showProblems = $state(false)
 
-  const ROUTE_ICONS: Record<Route, typeof Network> = { overview: LayoutDashboard, browse: Network, ask: MessageSquareText, documents: Files, proposals: GitPullRequestArrow, activity: Activity, schema: Shapes, mcp: Bot, adapters: Plug }
+  const ROUTE_ICONS: Record<Route, typeof Network> = { overview: LayoutDashboard, browse: Network, ask: MessageSquareText, documents: Files, proposals: GitPullRequestArrow, activity: Activity, schema: Shapes, mcp: Bot, adapters: Plug, settings: Settings }
 
   const graph = $derived(workspace.graph)
 

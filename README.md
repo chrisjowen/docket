@@ -497,6 +497,13 @@ only); on `docket serve` `"auth": "token"`, the signed-in token's name and
 role, and for an owner's or admin's every token that reaches the workspace
 (names, roles, scopes and prefixes, never a token or its hash). It only
 reads: tokens are made and revoked with `docket serve token`.
+`GET /api/settings` is the Settings page's read of `.docket.yaml`: where the
+documents, ontology and sync manifests are, each adapter instance's id,
+module, roles and runtime (never its `config`, which can hold credentials),
+the `query` settings, the summary model (an Ollama address without its
+credentials or query; on `docket serve` the server's `ai` model, or none),
+and whether the page or the server keeps the projections in sync. It only
+reads; the file is edited where it lives.
 
 `/api/ontology` is the Schema page's API, with Docket Cloud's operations and
 field names (`ontology.get`, `.export`, `.versions`, `.drafts.create`,

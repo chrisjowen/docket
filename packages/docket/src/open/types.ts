@@ -216,6 +216,33 @@ export interface UiMcp extends UiMcpCredentials {
   auth: 'none' | 'token'
 }
 
+/**
+ * `GET /api/settings`: the Settings page's read of `.docket.yaml` and how
+ * the server runs it. Read only: the file is edited, never this page. No
+ * adapter's own configuration is in it, since it can hold credentials.
+ */
+export interface UiSettings {
+  /** The configuration file, relative to the project root. */
+  configFile: string
+  /** Where the documents are: the directory, and which files in it. */
+  source: { root: string; include: string[]; exclude: string[] }
+  /** The ontology file. */
+  ontology: string
+  /** Where each adapter instance's sync manifest is kept. */
+  stateDir: string
+  /** Each adapter instance: what serves it and the roles it runs in. */
+  adapters: { id: string; module: string; roles: string[]; runtime: string | null }[]
+  /** How a question is asked: `defaultAdapters` null asks every instance with the query role. */
+  query: { defaultAdapters: string[] | null; timeoutMs: number; maxConcurrentAdapters: number; synthesis: boolean }
+  /**
+   * The model answers are summarised with, and whose choice it is: the
+   * project's `summarize`, or the server's own; null when the server has none.
+   */
+  summarize: { provider: string; model: string | null; url: string | null; timeoutMs: number; from: 'project' | 'server' } | null
+  /** Who keeps the projections in sync: whoever starts one from this page (docket open), or the server after every write. */
+  sync: 'page' | 'server'
+}
+
 /** `GET /api/session`: what the page must send to change anything. Served only to the machine itself. */
 export interface UiSession {
   /** Made when `docket open` started; sent back in `x-docket-session`. */

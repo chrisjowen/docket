@@ -5,7 +5,7 @@ and d3. It is private - `pnpm build` at the workspace root builds it, and the
 `@chrisjowen/docket` build copies `build/` into its own `dist/ui`, which the
 npm package ships.
 
-It has nine routes, with one inspector beside them all for an exhibit or a
+It has ten routes, with one inspector beside them all for an exhibit or a
 piece of evidence (docs/adapter-spec.md §13):
 
 - **Overview** - Docket Cloud's docket overview: the key figures, the record
@@ -61,6 +61,12 @@ piece of evidence (docs/adapter-spec.md §13):
   and revoke them. It reads `GET /api/mcp`; no token is made from the page.
 - **Adapters** - each instance's roles, health and freshness. Never its
   configuration.
+- **Settings** - Docket Cloud's General and Sync settings, read only, over
+  `.docket.yaml`: where the documents and ontology are, each adapter
+  instance's module, roles and runtime (not its own configuration), how
+  questions are asked and summarised, and how each projection stands. It
+  reads `GET /api/settings` and `GET /api/sync`; the file is edited where it
+  lives, never from the page.
 
 The API it reads is defined in
 [`packages/docket/src/open/types.ts`](../docket/src/open/types.ts):

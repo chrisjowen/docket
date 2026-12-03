@@ -5584,6 +5584,38 @@ UiSession
       token: string;
   }
 
+UiSettings
+  export interface UiSettings {
+      configFile: string;
+      source: {
+          root: string;
+          include: string[];
+          exclude: string[];
+      };
+      ontology: string;
+      stateDir: string;
+      adapters: {
+          id: string;
+          module: string;
+          roles: string[];
+          runtime: string | null;
+      }[];
+      query: {
+          defaultAdapters: string[] | null;
+          timeoutMs: number;
+          maxConcurrentAdapters: number;
+          synthesis: boolean;
+      };
+      summarize: {
+          provider: string;
+          model: string | null;
+          url: string | null;
+          timeoutMs: number;
+          from: 'project' | 'server';
+      } | null;
+      sync: 'page' | 'server';
+  }
+
 UiSummary
   export interface UiSummary {
       text: string;
