@@ -48,6 +48,8 @@ export interface AskInput {
   maxConcurrentAdapters?: number | undefined
   /** Cancels the question: adapters still answering are closed, and no summary is written. */
   signal?: AbortSignal | undefined
+  /** Told each adapter's outcome as it settles: what answered, or failed, and how long it took. */
+  onAdapter?: ((outcome: { adapter: string; state: string; durationMs: number }) => void) | undefined
   /**
    * The supersessions that hold now, by the id of the record gone out of date.
    * Omitted, none: `askProject` reads a project's own from
@@ -211,7 +213,10 @@ export const askWith = async (snapshot: RequestSnapshot, docket: Docket, input: 
       budget: { maxResults, maxEvidenceBytes, deadline }
     },
     maxConcurrent,
-    signal: input.signal
+    signal: input.signal,
+    ...(input.onAdapter
+      ? { onOutcome: (outcome: { adapter: string; state: string; durationMs?: number }) => input.onAdapter?.({ adapter: outcome.adapter, state: outcome.state, durationMs: outcome.durationMs ?? 0 }) }
+      : {})
   })
 
   const rejected = new Map<string, readonly string[]>()

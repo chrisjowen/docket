@@ -145,7 +145,15 @@ export const askAdapters = async (options) => {
         while (next < slots.length) {
             const index = next;
             next += 1;
-            outcomes[index] = await askOne(slots[index]);
+            const outcome = await askOne(slots[index]);
+            outcomes[index] = outcome;
+            // Told as each adapter settles, so a page can show the answer coming in.
+            try {
+                options.onOutcome?.(outcome);
+            }
+            catch {
+                // A listener that throws never stops the question.
+            }
         }
     };
     try {

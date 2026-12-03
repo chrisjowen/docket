@@ -135,6 +135,8 @@ export class Workspace {
   adapters = $state.raw<AdaptersState | null>(null)
   #adaptersLoading: Promise<void> | null = null
   turns = $state<ChatTurn[]>([])
+  /** The saved chat `turns` belong to; null until the first answer of a new chat names it. */
+  chatId = $state<string | null>(null)
 
   /** `docket sync`, started from the page. */
   readonly sync: SyncState

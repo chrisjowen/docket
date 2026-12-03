@@ -296,6 +296,7 @@
               <ChatPanel
                 {graph}
                 bind:turns={workspace.turns}
+                bind:chatId={workspace.chatId}
                 onshow={(answer, options) => {
                   // A reply scopes the board; only asking to see it leaves the current route.
                   if (options?.reveal) void toBoard().then(() => workspace.showScope(scopeOfAnswer(answer)))
