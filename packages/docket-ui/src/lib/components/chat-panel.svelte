@@ -86,7 +86,7 @@
   }
 
   /** Asks into the open chat, reading the answer as it streams: the chat, each adapter, the answer. */
-  async function ask(query: string): Promise<UiChatAnswer> {
+  async function ask(query: string): Promise<{ reply: UiChatAnswer; problem: string | null }> {
     const response = await workspace.api.fetch('/api/chats/ask', {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(await sessionHeaders(workspace.api)) },
@@ -116,7 +116,7 @@
       }
     }
     void loadChats()
-    if (reply) return reply
+    if (reply) return { reply, problem }
     throw new Error(problem ?? 'The answer did not arrive.')
   }
 
@@ -158,9 +158,9 @@
     let settled: ChatTurn
     try {
       progress = []
-      const body = await ask(query)
-      settled = { question: query, reply: body, error: null }
-      onshow(boardAnswer(body))
+      const { reply, problem } = await ask(query)
+      settled = { question: query, reply, error: problem }
+      onshow(boardAnswer(reply))
     } catch (cause) {
       settled = { question: query, reply: null, error: cause instanceof Error ? cause.message : String(cause) }
     }
@@ -223,14 +223,17 @@
                   <CircleAlert class="mt-0.5 size-4 shrink-0" />
                   <span class="break-words">{turn.error}</span>
                 </div>
-              {:else if !turn.reply}
-                <p class="text-muted-foreground flex items-center gap-2 font-serif text-sm italic">
-                  <LoaderCircle class="size-4 animate-spin" /> Consulting the casebook…
-                </p>
-                {#if progress.length}
-                  <ul class="text-muted-foreground flex flex-wrap gap-1.5 text-xs" aria-label="Adapters so far">
-                    {#each progress as step, i (i)}<li><Badge variant="outline">{step}</Badge></li>{/each}
-                  </ul>
+              {/if}
+              {#if !turn.reply}
+                {#if !turn.error}
+                  <p class="text-muted-foreground flex items-center gap-2 font-serif text-sm italic">
+                    <LoaderCircle class="size-4 animate-spin" /> Consulting the casebook…
+                  </p>
+                  {#if progress.length}
+                    <ul class="text-muted-foreground flex flex-wrap gap-1.5 text-xs" aria-label="Adapters so far">
+                      {#each progress as step, i (i)}<li><Badge variant="outline">{step}</Badge></li>{/each}
+                    </ul>
+                  {/if}
                 {/if}
               {:else}
                 {@const reply = turn.reply}

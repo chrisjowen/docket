@@ -328,6 +328,8 @@ const chatsRoute = async (request, response, url, context) => {
     const method = request.method ?? 'GET';
     const change = method !== 'GET' && method !== 'HEAD';
     const access = await ontologyAccess(request, context, change);
+    if (access === READ_ONLY_ONTOLOGY)
+        throw new HttpError(403, 'Chats are kept for a signed-in asker; sign in on this server\'s own page.');
     const asker = access.writer.actor;
     const resolved = await loadConfig(context.cwd);
     const rest = url.pathname.slice('/api/chats'.length);
