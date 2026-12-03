@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { CONFIG_FILENAME } from '../config/config.js';
 import { loadConfig } from '../config/loader.js';
 import { readWorkspace } from '../mcp/local/files.js';
 import { localPrincipal, localWriter } from '../mcp/local/tools.js';
@@ -268,6 +269,45 @@ const coordinatedAsk = async (request, response, cwd, inFlight, summarize) => {
         inFlight.delete(requestId);
     }
 };
+/** A model's address without whatever credentials or query it carries: the Settings page shows only where it is. */
+const bareUrl = (raw) => {
+    try {
+        const url = new URL(raw);
+        return `${url.protocol}//${url.host}${url.pathname === '/' ? '' : url.pathname}`;
+    }
+    catch {
+        return 'an address that is not a URL';
+    }
+};
+/** `GET /api/settings`: `.docket.yaml` as the Settings page shows it, and the server's own choices over it. */
+const settings = async (context) => {
+    const { config } = await loadConfig(context.cwd);
+    const model = context.summarize === undefined ? config.summarize : context.summarize;
+    return {
+        configFile: CONFIG_FILENAME,
+        source: { root: config.source.root, include: [...config.source.include], exclude: [...config.source.exclude] },
+        ontology: config.ontology.file,
+        stateDir: config.state.dir,
+        // Never an instance's own `config`: it can hold a password or a key.
+        adapters: config.adapters.map((adapter) => ({ id: adapter.id, module: adapter.module, roles: [...adapter.roles], runtime: adapter.runtime ?? null })),
+        query: {
+            defaultAdapters: config.query.defaultAdapters ? [...config.query.defaultAdapters] : null,
+            timeoutMs: config.query.timeoutMs,
+            maxConcurrentAdapters: config.query.maxConcurrentAdapters,
+            synthesis: config.query.synthesis
+        },
+        summarize: model === false
+            ? null
+            : {
+                provider: model.provider,
+                model: model.model ?? null,
+                url: 'url' in model ? bareUrl(model.url) : null,
+                timeoutMs: model.timeoutMs,
+                from: context.summarize === undefined ? 'project' : 'server'
+            },
+        sync: context.readOnly ? 'server' : 'page'
+    };
+};
 /** Reads only, for a caller the server lets change nothing. */
 const READ_ONLY_ONTOLOGY = { propose: false, publish: false, writer: { actor: 'anonymous', label: 'anonymous' } };
 /**
@@ -467,6 +507,9 @@ const api = async (request, response, url, context) => {
                 throw new HttpError(403, 'Sign in to see the credentials that reach this docket.');
             return { mcp, auth: 'token', ...credentials };
         }
+        case '/api/settings':
+            allow('GET', 'HEAD');
+            return settings(context);
         case '/api/session': {
             allow('GET');
             if (context.readOnly)
@@ -710,7 +753,8 @@ const listen = (server, port, host) => new Promise((done, fail) => {
  * machine that are as good as its own - Wheelhouse's, which draws this UI in
  * its own page: they may read every answer (CORS) and, with the token, sync.
  * `GET /api/health` says which docket this is and which pages it allows;
- * `GET /api/mcp`, for the MCP page, where an agent connects and with what.
+ * `GET /api/mcp`, for the MCP page, where an agent connects and with what;
+ * `GET /api/settings`, for the Settings page, `.docket.yaml` as it runs.
  * `POST /mcp` is docket's MCP server (docs/mcp.md), for this machine only.
  */
 export const startUiServer = async (options) => {

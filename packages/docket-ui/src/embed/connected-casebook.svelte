@@ -9,6 +9,7 @@
   import McpView from '$lib/components/mcp-view.svelte'
   import ProposalsView from '$lib/components/proposals-view.svelte'
   import SchemaView from '$lib/components/schema-view.svelte'
+  import SettingsView from '$lib/components/settings-view.svelte'
   import { apiAt } from '$lib/api.js'
   import { MemoryNavigator, setNav } from '$lib/nav.svelte.js'
   import type { UiGraph } from '$lib/types.js'
@@ -46,6 +47,8 @@
     <McpView />
   {:else if nav.route === 'adapters'}
     <AdaptersView {graph} />
+  {:else if nav.route === 'settings'}
+    <SettingsView />
   {:else}
     <BrowseView />
   {/if}

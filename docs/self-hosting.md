@@ -313,9 +313,11 @@ reports it) for connecting an agent. Its MCP page shows that address with
 client snippets, the signed-in token's name and role and, to an owner's or
 admin's token, every token that reaches the workspace (names, roles, scopes
 and prefixes only, never a token); tokens are still made and revoked only
-with `docket serve token`. Over Postgres the Schema, Proposals,
-Documents and Activity pages, the Overview's latest filings and Browse's
-capture forms are not served yet. The rest of the page reads only. Its answers are summarised with the server's `ai` model, and
+with `docket serve token`. Its Settings page shows the project's
+`.docket.yaml` read only (adapter instances without their own configuration),
+with the server's `ai` model in place of its `summarize`. Over Postgres the Schema, Proposals,
+Documents, Activity and Settings pages, the Overview's latest filings and
+Browse's capture forms are not served yet. The rest of the page reads only. Its answers are summarised with the server's `ai` model, and
 not at all without one.
 
 ## `docket_ask`

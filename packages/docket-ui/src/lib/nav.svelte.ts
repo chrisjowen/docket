@@ -6,7 +6,7 @@ import { getContext, setContext } from 'svelte'
  * page's address is not the casebook's, so the view is kept in memory.
  */
 
-export type Route = 'overview' | 'browse' | 'ask' | 'documents' | 'proposals' | 'activity' | 'schema' | 'mcp' | 'adapters'
+export type Route = 'overview' | 'browse' | 'ask' | 'documents' | 'proposals' | 'activity' | 'schema' | 'mcp' | 'adapters' | 'settings'
 
 export const ROUTES: readonly { id: Route; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -17,7 +17,8 @@ export const ROUTES: readonly { id: Route; label: string }[] = [
   { id: 'activity', label: 'Activity' },
   { id: 'schema', label: 'Schema' },
   { id: 'mcp', label: 'MCP' },
-  { id: 'adapters', label: 'Adapters' }
+  { id: 'adapters', label: 'Adapters' },
+  { id: 'settings', label: 'Settings' }
 ]
 
 export interface Navigator {
