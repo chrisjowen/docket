@@ -68,6 +68,14 @@ export interface StoreContext {
    * Absent, the store scores with docket's `confidenceModel` over `people`.
    */
   confidence?: ConfidencePort
+  /**
+   * What the Postgres store's push lock key starts with: one push per
+   * checkout at a time holds `pg_advisory_xact_lock(hashtext(<prefix> ||
+   * schema || ':' || workspace || ':' || checkout))`. `docket:push:` where
+   * absent; a deployment that already pushed under another prefix keeps it,
+   * so old and new servers exclude each other while both run.
+   */
+  pushLockPrefix?: string
 }
 
 /**

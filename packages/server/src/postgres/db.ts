@@ -60,6 +60,8 @@ export interface PostgresStoreOptions {
   people?: PeopleDirectory
   /** The confidence model the store scores with (`StoreContext.confidence`); docket's over `people` where absent. */
   confidence?: ConfidencePort
+  /** What the push lock key starts with (`StoreContext.pushLockPrefix`); `docket:push:` where absent. */
+  pushLockPrefix?: string
 }
 
 /**
@@ -78,7 +80,8 @@ export function postgresStore(options: PostgresStoreOptions): StoreRunner {
           codec: options.codec,
           ...(options.limits ? { limits: options.limits } : {}),
           ...(options.people ? { people: options.people } : {}),
-          ...(options.confidence ? { confidence: options.confidence } : {})
+          ...(options.confidence ? { confidence: options.confidence } : {}),
+          ...(options.pushLockPrefix !== undefined ? { pushLockPrefix: options.pushLockPrefix } : {})
         })
       })
     }

@@ -55,11 +55,16 @@ export interface Supersession {
   /** When it last changed. */
   updatedAt: Date
   decidedAt: Date | null
+  /** `score` when its score carried it; otherwise who rejected it, or accepted it regardless (`override:<who>`). */
   decidedBy: string | null
   /** Recorded before supersessions were scored: accepted as it always was. */
   grandfathered: boolean
   /** Why it was rejected. */
   rejection?: string
+  /** Why an owner or admin accepted it regardless of its score (`overrideProposal`). */
+  override?: string
+  /** When it was lifted: re-pointed to another replacement, kept in the history. Null while it stands. */
+  liftedAt: Date | null
 }
 
 /** A proposal as a write leaves it, for its answer. */
@@ -106,6 +111,7 @@ interface Sealed {
   reason: string
   evidence: StampedEvidence[]
   rejection?: string
+  override?: string
 }
 
 type Row = {
@@ -167,7 +173,9 @@ async function open(ctx: StoreContext, row: Row): Promise<Supersession> {
     decidedAt: row.decided_at,
     decidedBy: row.decided_by,
     grandfathered: row.grandfathered,
-    ...(sealed.rejection !== undefined ? { rejection: sealed.rejection } : {})
+    ...(sealed.rejection !== undefined ? { rejection: sealed.rejection } : {}),
+    ...(sealed.override !== undefined ? { override: sealed.override } : {}),
+    liftedAt: row.lifted_at
   }
 }
 
@@ -222,21 +230,24 @@ export async function openProposals(
 
 /**
  * Scores a proposal by its evidence now, and accepts it when it clears its
- * bar - lifting the record's earlier accepted supersession, as re-pointing
- * always did. Accepted stays accepted. Returns the outcome and the earlier
+ * bar, or regardless when `force` says who accepts it (`decided_by`) -
+ * lifting the record's earlier accepted supersession, as re-pointing always
+ * did. Accepted stays accepted. Returns the outcome and the earlier
  * replacement it took over from, if any.
  */
 async function decide(
   ctx: StoreContext,
   model: ConfidenceModel,
   supersession: Supersession,
-  now: Date
+  now: Date,
+  force?: { by: string }
 ): Promise<{ outcome: ProposalOutcome; replaced?: string; supersession: Supersession }> {
   const type = (await describeResource(ctx, supersession.workspaceId, supersession.resourceId))?.type
   const score = scoreProposal(model, type, supersession.evidence)
   const startStatus = supersession.status
-  const status = startStatus === 'pending' && score.clears ? 'accepted' : startStatus
+  const status = startStatus === 'pending' && (score.clears || force) ? 'accepted' : startStatus
   const promoting = startStatus === 'pending' && status === 'accepted'
+  const decidedBy = (force?.by ?? 'score').slice(0, 200)
   // Promoting lifts the resource's earlier accepted supersession in the same statement as
   // accepting this one, so supersessions_live's partial unique index never sees both rows
   // live at once - two separate UPDATEs would violate it between statements.
@@ -247,7 +258,8 @@ async function decide(
               threshold = CASE WHEN id = $1 THEN $3 ELSE threshold END,
               status = CASE WHEN id = $1 THEN $4 ELSE status END,
               decided_at = CASE WHEN id = $1 THEN $5 ELSE decided_at END,
-              decided_by = CASE WHEN id = $1 THEN 'score' ELSE decided_by END,
+              decided_by = CASE WHEN id = $1 THEN $9 ELSE decided_by END,
+              updated_at = CASE WHEN id = $1 THEN $5 ELSE updated_at END,
               lifted_at = CASE WHEN id <> $1 THEN $5 ELSE lifted_at END
         WHERE workspace_id = $6 AND resource_id = $7 AND lifted_at IS NULL
           AND (id = $1 OR status = 'accepted')
@@ -258,7 +270,7 @@ async function decide(
               decided_by = CASE WHEN status <> $4 THEN 'score' ELSE decided_by END
         WHERE id = $1 AND status = $6 AND lifted_at IS NULL RETURNING *`,
     promoting
-      ? [supersession.id, score.score, score.threshold, status, now, supersession.workspaceId, supersession.resourceId, startStatus]
+      ? [supersession.id, score.score, score.threshold, status, now, supersession.workspaceId, supersession.resourceId, startStatus, decidedBy]
       : [supersession.id, score.score, score.threshold, status, now, startStatus]
   )
   const selfRow = rows.find((row) => row.id === supersession.id)
@@ -498,7 +510,12 @@ async function appendEvidence(
     const evidence = [...supersession.evidence, ...fresh]
     const sealed = await sealText(
       ctx.codec,
-      JSON.stringify({ reason: supersession.reason, evidence, ...(supersession.rejection !== undefined ? { rejection: supersession.rejection } : {}) } satisfies Sealed),
+      JSON.stringify({
+        reason: supersession.reason,
+        evidence,
+        ...(supersession.rejection !== undefined ? { rejection: supersession.rejection } : {}),
+        ...(supersession.override !== undefined ? { override: supersession.override } : {})
+      } satisfies Sealed),
       refOf(supersession.workspaceId, supersession.id)
     )
     const { rows } = await ctx.tx.query<Row>(
@@ -511,7 +528,7 @@ async function appendEvidence(
   return { ...decided, evidenceAdded: fresh.length, fresh }
 }
 
-/** What adding evidence to a proposal, or rejecting one, did. */
+/** What adding evidence to a proposal, rejecting one or accepting one regardless did. */
 export interface ProposalWriteResult {
   proposal?: ProposalOutcome & { resource: string; supersededBy: string }
   changed: boolean
@@ -520,14 +537,27 @@ export interface ProposalWriteResult {
   ingestId?: string
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** A prefix of a proposal's id: eight characters or more of hex and dashes, short of a whole id - so no LIKE wildcard ever reaches the query. */
+const ID_PREFIX = /^[0-9a-f-]{8,35}$/i
+
+/**
+ * A proposal by its id, or a prefix of at least eight characters that names
+ * one live proposal; the input is trimmed. Its resource is locked and the row
+ * read again under the lock, so a decision taken meanwhile is the one seen.
+ */
 async function proposalRow(ctx: StoreContext, workspaceId: string, proposal: string): Promise<Row | undefined> {
-  const exact = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(proposal)
-  const { rows } = exact
-    ? await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE workspace_id = $1 AND id = $2', [workspaceId, proposal])
-    : proposal.length >= 8
-      ? await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE workspace_id = $1 AND lifted_at IS NULL AND id::text LIKE $2', [workspaceId, `${proposal.toLowerCase()}%`])
+  const given = proposal.trim()
+  const { rows } = UUID.test(given)
+    ? await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE workspace_id = $1 AND id = $2', [workspaceId, given])
+    : ID_PREFIX.test(given)
+      ? await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE workspace_id = $1 AND lifted_at IS NULL AND id::text LIKE $2', [workspaceId, `${given.toLowerCase()}%`])
       : { rows: [] as Row[] }
-  return rows.length === 1 ? rows[0] : undefined
+  const found = rows.length === 1 ? rows[0] : undefined
+  if (!found) return undefined
+  await lockResource(ctx, workspaceId, found.resource_id)
+  const { rows: locked } = await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE id = $1', [found.id])
+  return locked[0]
 }
 
 /**
@@ -544,7 +574,6 @@ export async function addProposalEvidence(
   const now = (options.now ?? (() => new Date()))()
   const { workspaceId } = writer
   const row = await proposalRow(ctx, workspaceId, input.supersession)
-  if (row) await lockResource(ctx, workspaceId, row.resource_id)
   const where = row?.resource_id ?? input.supersession
   const diagnostics: Diagnostic[] = []
   if (!row || row.lifted_at !== null) diagnostics.push(refuse('unknown-proposal', `There is no open supersede proposal ${input.supersession} in this workspace.`, where))
@@ -581,7 +610,6 @@ export async function rejectProposal(
 ): Promise<ProposalWriteResult> {
   const now = (options.now ?? (() => new Date()))()
   const row = await proposalRow(ctx, writer.workspaceId, input.supersession)
-  if (row) await lockResource(ctx, writer.workspaceId, row.resource_id)
   const reason = input.reason.trim()
   const where = row?.resource_id ?? input.supersession
   const diagnostics: Diagnostic[] = []
@@ -600,10 +628,101 @@ export async function rejectProposal(
     diagnostics.push(refuse('decided-proposal', `Proposal ${row.id} is already decided.`, where))
     return { changed: false, evidenceAdded: 0, diagnostics }
   }
+  const ingestId = await recordIngest(ctx, {
+    workspaceId: writer.workspaceId,
+    channel: writer.channel,
+    actor: writer.actor,
+    actorLabel: writer.label,
+    action: 'supersede',
+    outcome: 'ok',
+    detail: {
+      resourceId: row.resource_id,
+      supersededBy: row.superseded_by,
+      reason: `Rejected the proposal that ${row.superseded_by} replaces it: ${reason}`.slice(0, WRITE_LIMITS.reasonLength)
+    },
+    requestId: writer.requestId
+  })
   return {
     proposal: { id: row.id, status: 'rejected', score: row.score ?? 0, threshold: row.threshold ?? 0, carry: [], resource: row.resource_id, supersededBy: row.superseded_by },
     changed: true,
     evidenceAdded: 0,
-    diagnostics
+    diagnostics,
+    ingestId
+  }
+}
+
+/**
+ * A member confirms a pending proposal: first-hand evidence from the person
+ * they are, which the policies score like any other, so a lead's confirmation
+ * may carry it and an intern's may not. It never skips the score.
+ */
+export function confirmProposal(
+  ctx: StoreContext,
+  writer: Writer,
+  input: { supersession: string; note?: string },
+  options: { now?: () => Date } = {}
+): Promise<ProposalWriteResult> {
+  const note = input.note?.trim() || 'Confirmed.'
+  return addProposalEvidence(ctx, writer, { supersession: input.supersession, evidence: [{ note: note.slice(0, 1000) }] }, options)
+}
+
+/**
+ * An owner or admin accepts a pending proposal regardless of its score, with
+ * why: the older record goes out of date as if the score had carried it, and
+ * the override is recorded - who (`decidedBy`, `override:<who>`) and their
+ * reason (`override`) - with the proposal. The caller checks the role.
+ */
+export async function overrideProposal(
+  ctx: StoreContext,
+  writer: Writer,
+  input: { supersession: string; reason: string },
+  options: { now?: () => Date } = {}
+): Promise<ProposalWriteResult> {
+  const now = (options.now ?? (() => new Date()))()
+  const { workspaceId } = writer
+  const row = await proposalRow(ctx, workspaceId, input.supersession)
+  const reason = input.reason.trim()
+  const where = row?.resource_id ?? input.supersession
+  const diagnostics: Diagnostic[] = []
+  if (!row || row.lifted_at !== null) diagnostics.push(refuse('unknown-proposal', `There is no open supersede proposal ${input.supersession} in this workspace.`, where))
+  else if (row.status !== 'pending') diagnostics.push(refuse('decided-proposal', `Proposal ${row.id} is already ${row.status}.`, where))
+  if (!reason) diagnostics.push(refuse('missing-reason', 'Say why it is accepted regardless of its score.', where))
+  else if (reason.length > WRITE_LIMITS.reasonLength) diagnostics.push(refuse('reason-too-long', `A reason is at most ${WRITE_LIMITS.reasonLength} characters.`, where))
+  if (row && !hasErrors(diagnostics)) {
+    const replacement = (await liveSupersessions(ctx, workspaceId, now)).find((each) => each.resourceId === row.superseded_by)
+    if (replacement) diagnostics.push(refuse('replacement-superseded', `${row.superseded_by} is itself out of date now: it was superseded by ${replacement.supersededBy}.`, where))
+  }
+  if (hasErrors(diagnostics) || !row) return { changed: false, evidenceAdded: 0, diagnostics }
+
+  const supersession = await open(ctx, row)
+  const sealed = await sealText(ctx.codec, JSON.stringify({ reason: supersession.reason, evidence: supersession.evidence, override: reason } satisfies Sealed), refOf(workspaceId, row.id))
+  const { rows: resealedRows } = await ctx.tx.query<Row>(
+    "UPDATE supersessions SET detail_ciphertext = $2, detail_nonce = $3, dek_version = $4 WHERE id = $1 AND status = 'pending' AND lifted_at IS NULL RETURNING *",
+    [row.id, sealed.ciphertext, sealed.nonce, sealed.keyVersion]
+  )
+  const decider = `override:${(writer.principal ?? writer.label).slice(0, 180)}`
+  const decided = resealedRows[0] ? await decide(ctx, await modelOf(ctx, workspaceId), await open(ctx, resealedRows[0]), now, { by: decider }) : undefined
+  if (decided?.outcome.status !== 'accepted') {
+    diagnostics.push(refuse('decided-proposal', `Proposal ${row.id} is already decided.`, where))
+    return { changed: false, evidenceAdded: 0, diagnostics }
+  }
+  const ingestId = await recordIngest(ctx, {
+    workspaceId,
+    channel: writer.channel,
+    actor: writer.actor,
+    actorLabel: writer.label,
+    action: 'supersede',
+    outcome: 'ok',
+    detail: { resourceId: row.resource_id, supersededBy: row.superseded_by, reason: `Accepted regardless of its score: ${reason}`.slice(0, WRITE_LIMITS.reasonLength) },
+    requestId: writer.requestId
+  })
+  return {
+    proposal: { ...decided.outcome, resource: row.resource_id, supersededBy: row.superseded_by },
+    changed: true,
+    evidenceAdded: 0,
+    diagnostics: decided.replaced
+      ? [...diagnostics, { severity: 'warning', code: 'repointed', message: `${row.resource_id} was superseded by ${decided.replaced}; it now points to ${row.superseded_by}.`, id: row.resource_id }]
+      : diagnostics,
+    ingestId
   }
 }

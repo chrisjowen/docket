@@ -84,8 +84,10 @@ export {
 } from './sync-runs.js'
 export {
   addProposalEvidence,
+  confirmProposal,
   liveSupersessions,
   openProposals,
+  overrideProposal,
   pendingProposals,
   promoteProposals,
   rejectProposal,
@@ -135,4 +137,4 @@ export {
   type RetireInput,
   type RetireResult
 } from './write.js'
-export { checkoutProblem, pushDocuments, type PushDiagnostic, type PushInput, type PushResult } from './push.js'
+export { PUSH_LOCK_PREFIX, checkoutProblem, pushDocuments, type PushDiagnostic, type PushInput, type PushResult } from './push.js'

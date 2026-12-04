@@ -366,7 +366,7 @@ export async function appendNotes(ctx: StoreContext, writer: Writer, input: Appe
     id: input.id,
     type,
     body: appendedNotes(cloud?.opened.raw, input.additionalNotes, now),
-    evidence: stamper(ctx, ontology, writer, now, where, early)(input.evidence, input.id),
+    evidence: stamper(ctx, ontology, writer, now, where, early)(input.evidence, `the new notes for ${input.id}`),
     links: []
   }
   return applyChange(ctx, writer, workspaceId, { change, action: 'remember', ontology, existing, cloud, early }, options)

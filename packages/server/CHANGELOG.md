@@ -2,6 +2,36 @@
 
 Changes to `@chrisjowen/docket-server`.
 
+## 0.14.0
+
+The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`. The Postgres store's
+supersede proposals behave as Docket Cloud's do, so a host can delegate them
+to it.
+
+- `overrideProposal` accepts a pending proposal regardless of its score, with
+  a reason: the older record goes out of date as if the score had carried it,
+  `decidedBy` reads `override:<who>`, the reason is kept sealed with the
+  proposal as `override`, and the activity log records it. The caller checks
+  the role. It refuses a decided or unknown proposal, a missing reason, and a
+  replacement that is itself out of date.
+- `confirmProposal` adds the caller's own confirmation to a pending proposal,
+  scored like any other evidence (`note`, `Confirmed.` by default).
+- Accepting a proposal sets its `updatedAt`, whether its score or an override
+  carries it.
+- `rejectProposal` records its activity-log event, a `supersede` write
+  reading `Rejected the proposal that <by> replaces it: <reason>`, and
+  returns its `ingestId`.
+- `Supersession` carries `override`, when one was accepted regardless, and
+  `liftedAt`, null while it stands.
+- A proposal given by id or prefix is trimmed first, and a prefix must be 8
+  to 35 characters of hex and dashes: anything else, LIKE's wildcards
+  included, names no proposal.
+- `appendNotes` stamps its evidence for `the new notes for <id>`, so a
+  refusal or warning about that evidence says so.
+- `pushDocuments`' advisory lock key starts with `StoreContext.pushLockPrefix`
+  where the store sets one (`postgresStore({ pushLockPrefix })`), and with
+  `docket:push:` (`PUSH_LOCK_PREFIX`) as before where it does not.
+
 ## 0.13.0
 
 The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`. Every addition is

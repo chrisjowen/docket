@@ -687,6 +687,7 @@ StoreContext
       limits?: StoreLimits;
       people?: PeopleDirectory;
       confidence?: ConfidencePort;
+      pushLockPrefix?: string;
   }
 
 StoredDocument
@@ -1357,6 +1358,14 @@ checkDraft
 checkoutProblem
   export declare function checkoutProblem(checkout: unknown): string | null;
 
+confirmProposal
+  export declare function confirmProposal(ctx: StoreContext, writer: Writer, input: {
+      supersession: string;
+      note?: string;
+  }, options?: {
+      now?: () => Date;
+  }): Promise<ProposalWriteResult>;
+
 CORE_MIGRATIONS
   export declare const CORE_MIGRATIONS: readonly Migration[];
 
@@ -1780,6 +1789,14 @@ OutboxStanding
       lastDocumentChange: Date | null;
   }
 
+overrideProposal
+  export declare function overrideProposal(ctx: StoreContext, writer: Writer, input: {
+      supersession: string;
+      reason: string;
+  }, options?: {
+      now?: () => Date;
+  }): Promise<ProposalWriteResult>;
+
 PendingDeletion
   export interface PendingDeletion {
       workspaceId: string;
@@ -1830,6 +1847,7 @@ PostgresStoreOptions
       limits?: StoreLimits;
       people?: PeopleDirectory;
       confidence?: ConfidencePort;
+      pushLockPrefix?: string;
   }
 
 ProjectionStanding
@@ -1911,6 +1929,9 @@ PublishOptions
       message?: string | null;
       requestId?: string;
   }
+
+PUSH_LOCK_PREFIX
+  export declare const PUSH_LOCK_PREFIX = "docket:push:";
 
 PushDiagnostic
   export interface PushDiagnostic {
@@ -2108,6 +2129,8 @@ Supersession
       decidedBy: string | null;
       grandfathered: boolean;
       rejection?: string;
+      override?: string;
+      liftedAt: Date | null;
   }
 
 SupersessionSource
