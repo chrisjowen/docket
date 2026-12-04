@@ -65,6 +65,22 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('limit messages over $name', (ki
       org.limited(limits).run((ctx) => createWorkspace(ctx, { name: slug, slug, start: { template: 'sdlc' }, publisher: owner }))
     await expect(create('over', { workspaces: limit })).rejects.toMatchObject({ code: 'limit', message: `This store holds at most ${limit} workspaces.` })
     await expect(create('over', { workspaces: limit, messages })).rejects.toMatchObject({ code: 'limit', message: `The free plan holds up to ${limit} dockets.` })
+    // A host's messages as a class: each hook runs on the host's object.
+    class PlanMessages implements LimitMessages {
+      constructor(private readonly plan: string) {}
+      documents(limit: number) {
+        return `The ${this.plan} plan holds up to ${limit} documents in a docket.`
+      }
+      workspaces(limit: number) {
+        return `The ${this.plan} plan holds up to ${limit} dockets.`
+      }
+    }
+    await expect(create('over', { workspaces: limit, messages: new PlanMessages('team') })).rejects.toMatchObject({ code: 'limit', message: `The team plan holds up to ${limit} dockets.` })
+    await expect(
+      org.limited({ documentsPerWorkspace: 2, messages: new PlanMessages('team') }).run((ctx) =>
+        putDocument(ctx, { workspaceId, path: '.docket/resources/team/six.md', raw: team('team.six'), origin: 'cloud', actor: 'user:x' })
+      )
+    ).rejects.toMatchObject({ code: 'limit', message: 'The team plan holds up to 2 documents in a docket.' })
     await expect(org.as(({ tx }) => insertWorkspace(tx, { name: 'Over', slug: 'over', createdBy: 'user:owner', maxWorkspaces: limit, limitMessage: (n) => `Only ${n}.` }))).rejects.toMatchObject({
       code: 'limit',
       message: `Only ${limit}.`

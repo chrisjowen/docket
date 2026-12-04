@@ -457,12 +457,14 @@ export async function createWorkspace(
     source = `copy:${from.slug}`
   }
   const maxWorkspaces = input.maxWorkspaces ?? ctx.limits?.workspaces
+  const messages = ctx.limits?.messages
   const workspace = await insertWorkspace(ctx.tx, {
     name: input.name,
     slug: input.slug,
     createdBy: input.publisher.actor,
     ...(maxWorkspaces !== undefined ? { maxWorkspaces } : {}),
-    ...(ctx.limits?.messages?.workspaces ? { limitMessage: ctx.limits.messages.workspaces } : {})
+    // Called on the host's own object, as the document-limit message is, so a method may read `this`.
+    ...(messages?.workspaces ? { limitMessage: (limit: number) => messages.workspaces?.(limit) ?? '' } : {})
   })
   const draft = await createDraft(ctx.tx, workspace.id, { yaml, source, author: input.publisher.actor })
   const version = await publish(ctx, workspace.id, draft.id, {
