@@ -188,8 +188,9 @@ that a record is out of date, accepted when its evidence clears the bar.
 `addProposalEvidence` and `confirmProposal` add to a pending proposal,
 `rejectProposal` turns one down, and `overrideProposal` accepts one
 regardless of its score, recording who and why: the host checks that the
-caller is an owner or admin. Each records its write in the activity log. `createDraft`, `checkDraft`, `publish`, `rollback`,
-`proposeOntologyChange` and `publishOntologyChange` are the ontology's.
+caller is an owner or admin. Each records its write in the activity log.
+`createDraft`, `checkDraft`, `publish`, `rollback`, `proposeOntologyChange`
+and `publishOntologyChange` are the ontology's.
 `postgresSource` and `postgresManifests` are docket's `CanonicalSource` and
 `ManifestStore` over the store, so `docket validate` and sync read it as
 they read files.
