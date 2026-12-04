@@ -9,9 +9,12 @@ import type { StoreContext } from '../ports.js'
 import type { Writer } from '../write/inputs.js'
 import {
   addProposalEvidence,
+  confirmProposal,
+  listIngests,
   liveSupersessions,
   lockResource,
   openProposals,
+  overrideProposal,
   promoteProposals,
   rejectProposal,
   supersedeResource,
@@ -19,6 +22,7 @@ import {
 } from './index.js'
 
 const NOW = new Date('2026-11-20T09:30:00.000Z')
+const LATER = new Date('2026-11-21T14:00:00.000Z')
 
 /**
  * Supersede proposals over Postgres, with docket's default ontology - a
@@ -37,7 +41,7 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('supersede proposals over $name'
   beforeAll(async () => {
     org = await createTestStore(kind)
     workspaceId = await org.as((ctx) => seedWorkspace(ctx, { slug: 'platform', ontology: readFileSync(ONTOLOGY_TEMPLATES.sdlc as string, 'utf8') }))
-    for (const id of ['team.payments', 'team.money', 'team.ledger', 'team.books', 'team.ops', 'team.platform', 'team.alpha', 'team.beta', 'team.gamma', 'team.delta']) {
+    for (const id of ['team.payments', 'team.money', 'team.ledger', 'team.books', 'team.ops', 'team.platform', 'team.alpha', 'team.beta', 'team.gamma', 'team.delta', 'team.eta', 'team.theta', 'team.iota', 'team.kappa', 'team.lambda', 'team.mu', 'team.nu']) {
       await as((ctx) => writeResource(ctx, writer('tom'), { id, type: 'team', title: id, evidence: [{ source: 'code', path: 'CODEOWNERS' }] }, { now: () => NOW }))
     }
   })
@@ -76,10 +80,78 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('supersede proposals over $name'
     const proposed = await propose('team.ops', 'team.platform')
     const id = proposed.proposal?.id as string
     const rejected = await as((ctx) => rejectProposal(ctx, writer('dana'), { supersession: id.slice(0, 8), reason: 'Two teams, not one.' }, { now: () => NOW }))
-    expect(rejected).toMatchObject({ changed: true, proposal: { id, status: 'rejected' } })
+    expect(rejected).toMatchObject({ changed: true, proposal: { id, status: 'rejected' }, ingestId: expect.any(String) })
+    // The rejection is in the activity log, as a supersede write, saying what was turned down and why.
+    const logged = (await as((ctx) => listIngests(ctx, { workspaceId, actor: 'token:dana' }))).find((each) => each.id === rejected.ingestId)
+    expect(logged).toMatchObject({
+      action: 'supersede',
+      outcome: 'ok',
+      channel: 'mcp',
+      actorLabel: 'dana-agent',
+      requestId: 'req-dana',
+      detail: { resourceId: 'team.ops', supersededBy: 'team.platform', reason: 'Rejected the proposal that team.platform replaces it: Two teams, not one.' }
+    })
     const more = await as((ctx) => addProposalEvidence(ctx, writer('dana'), { supersession: id, evidence: [{ note: 'x' }] }))
     expect(more.diagnostics).toEqual([expect.objectContaining({ code: 'rejected-proposal' })])
     expect((await as((ctx) => openProposals(ctx, workspaceId))).some((each) => each.proposal === id)).toBe(false)
+  })
+
+  it('lets a lead confirm a pending proposal into fact, scored as their own first-hand evidence', async () => {
+    const proposed = await propose('team.eta', 'team.theta')
+    expect(proposed.supersession).toMatchObject({ status: 'pending', updatedAt: NOW, liftedAt: null })
+    expect(proposed.supersession?.override).toBeUndefined()
+    // Tom's confirmation is his own word again: it adds nothing the score counts twice.
+    const tom = await as((ctx) => confirmProposal(ctx, writer('tom'), { supersession: proposed.proposal?.id as string }, { now: () => LATER }))
+    expect(tom.proposal).toMatchObject({ status: 'pending' })
+    const dana = await as((ctx) => confirmProposal(ctx, writer('dana'), { supersession: proposed.proposal?.id as string, note: '  Renamed in October.  ' }, { now: () => LATER }))
+    expect(dana).toMatchObject({ changed: true, evidenceAdded: 1, proposal: { status: 'accepted', resource: 'team.eta', supersededBy: 'team.theta' } })
+    const live = (await as((ctx) => liveSupersessions(ctx, workspaceId))).find((each) => each.resourceId === 'team.eta')
+    expect(live).toMatchObject({ status: 'accepted', decidedBy: 'score', decidedAt: LATER, updatedAt: LATER, liftedAt: null })
+    expect(live?.evidence.map((each) => each.note)).toContain('Renamed in October.')
+  })
+
+  it('lets an owner accept a pending proposal regardless of its score, recording who and why', async () => {
+    const proposed = await propose('team.iota', 'team.kappa')
+    const id = proposed.proposal?.id as string
+    const blank = await as((ctx) => overrideProposal(ctx, writer('admin'), { supersession: id, reason: '  ' }, { now: () => LATER }))
+    expect(blank).toMatchObject({ changed: false, diagnostics: [expect.objectContaining({ code: 'missing-reason' })] })
+
+    const accepted = await as((ctx) => overrideProposal(ctx, writer('admin'), { supersession: ` ${id} `, reason: 'The org chart says so.' }, { now: () => LATER }))
+    // Tom's word alone scores 0.70, under the bar: the override carries it anyway.
+    expect(accepted).toMatchObject({ changed: true, diagnostics: [], ingestId: expect.any(String), proposal: { id, status: 'accepted', score: 0.7, threshold: 0.75, resource: 'team.iota' } })
+    const live = (await as((ctx) => liveSupersessions(ctx, workspaceId))).find((each) => each.resourceId === 'team.iota')
+    expect(live).toMatchObject({ id, status: 'accepted', decidedBy: 'override:admin', decidedAt: LATER, updatedAt: LATER, override: 'The org chart says so.', liftedAt: null })
+    const logged = (await as((ctx) => listIngests(ctx, { workspaceId, actor: 'token:admin' }))).find((each) => each.id === accepted.ingestId)
+    expect(logged).toMatchObject({ action: 'supersede', outcome: 'ok', detail: { resourceId: 'team.iota', supersededBy: 'team.kappa', reason: 'Accepted regardless of its score: The org chart says so.' } })
+
+    // Accepted stays accepted: neither an override nor a reject decides it again, and more evidence keeps the override on record.
+    const again = await as((ctx) => overrideProposal(ctx, writer('admin'), { supersession: id, reason: 'Again.' }))
+    expect(again.diagnostics).toEqual([expect.objectContaining({ code: 'decided-proposal' })])
+    const reject = await as((ctx) => rejectProposal(ctx, writer('dana'), { supersession: id, reason: 'No.' }))
+    expect(reject.diagnostics).toEqual([expect.objectContaining({ code: 'decided-proposal' })])
+    await as((ctx) => addProposalEvidence(ctx, writer('dana'), { supersession: id, evidence: [{ note: 'Seen on the org chart.' }] }, { now: () => LATER }))
+    expect((await as((ctx) => liveSupersessions(ctx, workspaceId))).find((each) => each.resourceId === 'team.iota')).toMatchObject({ override: 'The org chart says so.', decidedBy: 'override:admin' })
+  })
+
+  it('refuses to accept regardless a proposal whose replacement is itself out of date', async () => {
+    const proposed = await propose('team.lambda', 'team.mu')
+    await as((ctx) => supersedeResource(ctx, writer('dana'), { id: 'team.mu', by: 'team.nu', reason: 'Merged.', evidence: [{ note: 'Merged.' }] }, { now: () => NOW }))
+    const refused = await as((ctx) => overrideProposal(ctx, writer('admin'), { supersession: proposed.proposal?.id as string, reason: 'Do it.' }))
+    expect(refused).toMatchObject({ changed: false, diagnostics: [expect.objectContaining({ code: 'replacement-superseded' })] })
+    expect((await as((ctx) => openProposals(ctx, workspaceId))).some((each) => each.proposal === proposed.proposal?.id)).toBe(true)
+  })
+
+  it('finds a proposal by its id or a trimmed hex prefix, and never by a pattern', async () => {
+    const [open] = await as((ctx) => openProposals(ctx, workspaceId))
+    const id = open?.proposal as string
+    const add = (supersession: string) => as((ctx) => addProposalEvidence(ctx, writer('tom'), { supersession, evidence: [{ note: 'I heard so.' }] }, { now: () => NOW }))
+    // The whole id and a prefix are found with spaces around them; tom's word again adds nothing.
+    expect((await add(`  ${id}\n`)).diagnostics).toEqual([])
+    expect((await add(` ${id.slice(0, 13).toUpperCase()} `)).diagnostics).toEqual([])
+    // LIKE's wildcards, and anything not hex and dashes, name no proposal, even where they would match every one.
+    for (const given of ['%%%%%%%%', '________', `${id.slice(0, 7)}%`, `${id.slice(0, 7)}_`, `${id.slice(0, 8)}xyz`, id.slice(0, 7)]) {
+      expect((await add(given)).diagnostics, given).toEqual([expect.objectContaining({ code: 'unknown-proposal' })])
+    }
   })
 
   it('refuses a reject that races an acceptance under the same resource lock, leaving the acceptance to stand', async () => {
@@ -149,8 +221,14 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('supersede proposals over $name'
     people = { people: { ...people.people, tom: { attributes: { role: 'lead' } } } }
     expect((await as((ctx) => liveSupersessions(ctx, workspaceId))).map((each) => each.resourceId)).toContain('team.books')
     // Tom's earlier pending proposal (team.ledger) is carried too.
-    expect((await as((ctx) => promoteProposals(ctx, workspaceId, NOW))).map((each) => each.id)).toContain(proposed.proposal?.id)
+    expect((await as((ctx) => promoteProposals(ctx, workspaceId, LATER))).map((each) => each.id)).toContain(proposed.proposal?.id)
     people = { people: { ...people.people, tom: { attributes: {} } } }
-    expect((await as((ctx) => liveSupersessions(ctx, workspaceId))).find((each) => each.resourceId === 'team.books')).toMatchObject({ status: 'accepted' })
+    // Nothing was written to it but its acceptance: that is when it last changed.
+    expect((await as((ctx) => liveSupersessions(ctx, workspaceId))).find((each) => each.resourceId === 'team.books')).toMatchObject({
+      status: 'accepted',
+      decidedBy: 'score',
+      decidedAt: LATER,
+      updatedAt: LATER
+    })
   })
 })

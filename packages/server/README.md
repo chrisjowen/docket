@@ -167,7 +167,10 @@ await store.run((ctx) =>
   it `FOR UPDATE`, so a write validated against an old head is checked again
   against the new one before it commits, and a publish waits for the writes
   in flight and checks them too. Two writes to one resource take a lock on
-  it, so their evidence merges rather than overwrites.
+  it, so their evidence merges rather than overwrites. One push per
+  checkout runs at a time, under an advisory lock keyed `docket:push:`;
+  `postgresStore({ pushLockPrefix })` keeps another prefix, so a deployment
+  that already pushed under one excludes its older servers while both run.
 - **Limits** are the deployment's: `postgresStore({ limits: {
   documentsPerWorkspace, workspaces } })`. There are none by default.
   `limits.messages` words their refusals: `documents(limit)` and
@@ -180,8 +183,12 @@ await store.run((ctx) =>
   of them with it.
 
 `writeResource`, `addEvidence`, `appendNotes`, `writeInference` and
-`retireResource` are the write tools' paths; `supersedeResource` marks a
-record out of date. `createDraft`, `checkDraft`, `publish`, `rollback`,
+`retireResource` are the write tools' paths; `supersedeResource` proposes
+that a record is out of date, accepted when its evidence clears the bar.
+`addProposalEvidence` and `confirmProposal` add to a pending proposal,
+`rejectProposal` turns one down, and `overrideProposal` accepts one
+regardless of its score, recording who and why: the host checks that the
+caller is an owner or admin. Each records its write in the activity log. `createDraft`, `checkDraft`, `publish`, `rollback`,
 `proposeOntologyChange` and `publishOntologyChange` are the ontology's.
 `postgresSource` and `postgresManifests` are docket's `CanonicalSource` and
 `ManifestStore` over the store, so `docket validate` and sync read it as

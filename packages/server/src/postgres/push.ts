@@ -46,6 +46,9 @@ export interface PushResult {
   ingestId?: string
 }
 
+/** What the push lock key starts with where the store sets none (`StoreContext.pushLockPrefix`). */
+export const PUSH_LOCK_PREFIX = 'docket:push:'
+
 /** At most this many diagnostics go into the activity log's detail. */
 const LOGGED_DIAGNOSTICS = 200
 
@@ -88,7 +91,7 @@ export async function pushDocuments(ctx: StoreContext, writer: Writer, input: Pu
   const warn = (code: string, message: string, path: string) => diagnostics.push({ severity: 'warning', code, message, path })
 
   // One push per checkout at a time; the published head is held FOR SHARE, so a publish waits for this push.
-  await ctx.tx.query("SELECT pg_advisory_xact_lock(hashtext('docket:push:' || current_schema() || ':' || $1 || ':' || $2))", [workspaceId, checkout])
+  await ctx.tx.query("SELECT pg_advisory_xact_lock(hashtext($3::text || current_schema() || ':' || $1 || ':' || $2))", [workspaceId, checkout, ctx.pushLockPrefix ?? PUSH_LOCK_PREFIX])
   const head = await lockOntologyHead(ctx, workspaceId)
   const ontology = head ? (parseOntology(head.yaml).ontology ?? null) : null
   if (!ontology) refuse('no-ontology', 'This workspace has no published ontology yet.')

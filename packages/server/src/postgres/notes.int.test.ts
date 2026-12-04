@@ -106,6 +106,15 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('appending notes over $name', (k
     expect(documents.some((document) => document.resourceId === 'service.missing')).toBe(false)
   })
 
+  it('names the new notes as what evidence without a source is for', async () => {
+    const id = 'service.sourceless-notes'
+    await seed(id, 'Keep me.')
+    // Alice's credential acts for no one, so evidence that cites no source cannot be hers.
+    const result = await append({ id, additionalNotes: 'Heard in standup.', evidence: [{ note: 'Heard in standup.' }] })
+    expect(result.changed).toBe(false)
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ severity: 'error', message: expect.stringMatching(new RegExp(`^Evidence for the new notes for ${id.replace('.', '\\.')} needs a source: `)) }))
+  })
+
   it('dry runs leave document revisions and ingest events unchanged', async () => {
     const id = 'service.dry-notes'
     const seeded = await seed(id, 'Original notes.')
