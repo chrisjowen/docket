@@ -17,7 +17,10 @@ describe.skipIf(!TEST_PG_URL)('consolidationLoop', () => {
   let workspaceId: string
   const lines: string[] = []
   const log = { info: (line: string) => void lines.push(line), error: (line: string) => void lines.push(`error ${line}`) }
-  let clock = new Date('2026-11-05T09:00:00.000Z')
+  // The first of this month (UTC): the spend recordUsage stamps with the
+  // database's time must fall in the month the loop limits by its clock.
+  const today = new Date()
+  let clock = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
 
   beforeAll(async () => {
     org = await createTestOrg()
