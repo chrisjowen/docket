@@ -61,9 +61,11 @@
     publishLabel?: string | null
   }
   let { initial, draft, head, canPublish, client, place = {}, onplace, usage, vocabulary, trust, problem: given = null, diagnostics: givenDiagnostics = null, publishLabel = null }: Props = $props()
-  // Why the last save or publish was refused, as the page or the client said.
-  let problem = $state<string | null>(untrack(() => given))
-  let diagnostics = $state<string[] | null>(untrack(() => givenDiagnostics))
+  // Why the last save or publish was refused, as the page or the client said:
+  // a refusal the page posts after the editor is drawn, such as an import's,
+  // replaces whatever the client said last.
+  let problem = $derived<string | null>(given)
+  let diagnostics = $derived<string[] | null>(givenDiagnostics)
   let busy = $state(false)
 
   const readonly = untrack(() => !draft)
