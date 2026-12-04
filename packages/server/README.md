@@ -70,6 +70,15 @@ if (refusal) return new Response(refusal.description, { status: refusal.status }
   `invalid_token` when the credential grants nothing, or a 403
   `insufficient_scope` naming the scope it lacks.
 
+The same vocabulary is also `@chrisjowen/docket-server/auth`, for code that
+runs in a browser, such as a members page or a consent screen. It imports no
+package and no Node built-in, where the root entry also carries the codecs,
+documents and write path that need `@chrisjowen/docket` and Node:
+
+```ts
+import { ROLES, SCOPES, SCOPE_LABELS, roleScopes } from '@chrisjowen/docket-server/auth'
+```
+
 ## The ontology lifecycle
 
 A workspace's ontology changes by draft. `checkDraft` re-validates every
