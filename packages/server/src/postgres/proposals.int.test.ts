@@ -14,6 +14,7 @@ import {
   liveSupersessions,
   lockResource,
   openProposals,
+  openText,
   overrideProposal,
   promoteProposals,
   rejectProposal,
@@ -41,7 +42,7 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('supersede proposals over $name'
   beforeAll(async () => {
     org = await createTestStore(kind)
     workspaceId = await org.as((ctx) => seedWorkspace(ctx, { slug: 'platform', ontology: readFileSync(ONTOLOGY_TEMPLATES.sdlc as string, 'utf8') }))
-    for (const id of ['team.payments', 'team.money', 'team.ledger', 'team.books', 'team.ops', 'team.platform', 'team.alpha', 'team.beta', 'team.gamma', 'team.delta', 'team.eta', 'team.theta', 'team.iota', 'team.kappa', 'team.lambda', 'team.mu', 'team.nu']) {
+    for (const id of ['team.payments', 'team.money', 'team.ledger', 'team.books', 'team.ops', 'team.platform', 'team.alpha', 'team.beta', 'team.gamma', 'team.delta', 'team.eta', 'team.theta', 'team.iota', 'team.kappa', 'team.lambda', 'team.mu', 'team.nu', 'team.xi', 'team.omicron']) {
       await as((ctx) => writeResource(ctx, writer('tom'), { id, type: 'team', title: id, evidence: [{ source: 'code', path: 'CODEOWNERS' }] }, { now: () => NOW }))
     }
   })
@@ -180,6 +181,47 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('supersede proposals over $name'
     expect(rejected).toMatchObject({ changed: false })
     expect(rejected.diagnostics).toEqual([expect.objectContaining({ code: 'decided-proposal' })])
     expect((await as((ctx) => openProposals(ctx, workspaceId))).some((each) => each.proposal === id)).toBe(false)
+  })
+
+  it('refuses an override that waited on a reject holding the resource lock, leaving the rejection and its reason to stand', async () => {
+    const proposed = await propose('team.xi', 'team.omicron')
+    const id = proposed.proposal?.id as string
+
+    let release = () => undefined as void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let lockedAt = () => undefined as void
+    const acquired = new Promise<void>((resolve) => { lockedAt = resolve })
+
+    const racingReject = as(async (ctx) => {
+      const rejected = await rejectProposal(ctx, writer('dana'), { supersession: id, reason: 'Two teams, not one.' }, { now: () => NOW })
+      lockedAt()
+      await held
+      return rejected
+    })
+
+    await acquired
+    const overridePromise = as((ctx) => overrideProposal(ctx, writer('admin'), { supersession: id, reason: 'The org chart says so.' }, { now: () => LATER }))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    release()
+    expect(await racingReject).toMatchObject({ changed: true, proposal: { status: 'rejected' } })
+
+    const overridden = await overridePromise
+    expect(overridden).toMatchObject({ changed: false })
+    expect(overridden.ingestId).toBeUndefined()
+    expect(overridden.diagnostics).toEqual([expect.objectContaining({ code: 'decided-proposal' })])
+    expect((await as((ctx) => listIngests(ctx, { workspaceId, actor: 'token:admin' }))).some((each) => each.detail?.resourceId === 'team.xi')).toBe(false)
+
+    const detail = await as(async (ctx) => {
+      const { rows } = await ctx.tx.query<{ status: string; decided_by: string; detail_ciphertext: Buffer; detail_nonce: Buffer; dek_version: number }>(
+        'SELECT status, decided_by, detail_ciphertext, detail_nonce, dek_version FROM supersessions WHERE id = $1',
+        [id]
+      )
+      const row = rows[0] as (typeof rows)[number]
+      const text = await openText(ctx.codec, { ciphertext: row.detail_ciphertext, nonce: row.detail_nonce, keyVersion: row.dek_version }, { workspaceId, documentId: `supersession:${id}`, revision: 0 })
+      return { status: row.status, decidedBy: row.decided_by, sealed: JSON.parse(text) as Record<string, unknown> }
+    })
+    expect(detail).toMatchObject({ status: 'rejected', decidedBy: 'dana', sealed: { rejection: 'Two teams, not one.' } })
+    expect(detail.sealed.override).toBeUndefined()
   })
 
   it('does not let a promotion reinstate a proposal rejected while the promotion was still reading it', async () => {

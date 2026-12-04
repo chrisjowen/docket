@@ -541,7 +541,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** A prefix of a proposal's id: eight characters or more of hex and dashes, short of a whole id - so no LIKE wildcard ever reaches the query. */
 const ID_PREFIX = /^[0-9a-f-]{8,35}$/i
 
-/** A proposal by its id, or a prefix of at least eight characters that names one live proposal; the input is trimmed. */
+/**
+ * A proposal by its id, or a prefix of at least eight characters that names
+ * one live proposal; the input is trimmed. Its resource is locked and the row
+ * read again under the lock, so a decision taken meanwhile is the one seen.
+ */
 async function proposalRow(ctx: StoreContext, workspaceId: string, proposal: string): Promise<Row | undefined> {
   const given = proposal.trim()
   const { rows } = UUID.test(given)
@@ -549,7 +553,11 @@ async function proposalRow(ctx: StoreContext, workspaceId: string, proposal: str
     : ID_PREFIX.test(given)
       ? await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE workspace_id = $1 AND lifted_at IS NULL AND id::text LIKE $2', [workspaceId, `${given.toLowerCase()}%`])
       : { rows: [] as Row[] }
-  return rows.length === 1 ? rows[0] : undefined
+  const found = rows.length === 1 ? rows[0] : undefined
+  if (!found) return undefined
+  await lockResource(ctx, workspaceId, found.resource_id)
+  const { rows: locked } = await ctx.tx.query<Row>('SELECT * FROM supersessions WHERE id = $1', [found.id])
+  return locked[0]
 }
 
 /**
@@ -566,7 +574,6 @@ export async function addProposalEvidence(
   const now = (options.now ?? (() => new Date()))()
   const { workspaceId } = writer
   const row = await proposalRow(ctx, workspaceId, input.supersession)
-  if (row) await lockResource(ctx, workspaceId, row.resource_id)
   const where = row?.resource_id ?? input.supersession
   const diagnostics: Diagnostic[] = []
   if (!row || row.lifted_at !== null) diagnostics.push(refuse('unknown-proposal', `There is no open supersede proposal ${input.supersession} in this workspace.`, where))
@@ -603,7 +610,6 @@ export async function rejectProposal(
 ): Promise<ProposalWriteResult> {
   const now = (options.now ?? (() => new Date()))()
   const row = await proposalRow(ctx, writer.workspaceId, input.supersession)
-  if (row) await lockResource(ctx, writer.workspaceId, row.resource_id)
   const reason = input.reason.trim()
   const where = row?.resource_id ?? input.supersession
   const diagnostics: Diagnostic[] = []
@@ -675,7 +681,6 @@ export async function overrideProposal(
   const now = (options.now ?? (() => new Date()))()
   const { workspaceId } = writer
   const row = await proposalRow(ctx, workspaceId, input.supersession)
-  if (row) await lockResource(ctx, workspaceId, row.resource_id)
   const reason = input.reason.trim()
   const where = row?.resource_id ?? input.supersession
   const diagnostics: Diagnostic[] = []
@@ -691,10 +696,16 @@ export async function overrideProposal(
 
   const supersession = await open(ctx, row)
   const sealed = await sealText(ctx.codec, JSON.stringify({ reason: supersession.reason, evidence: supersession.evidence, override: reason } satisfies Sealed), refOf(workspaceId, row.id))
-  await ctx.tx.query('UPDATE supersessions SET detail_ciphertext = $2, detail_nonce = $3, dek_version = $4 WHERE id = $1', [row.id, sealed.ciphertext, sealed.nonce, sealed.keyVersion])
+  const { rows: resealedRows } = await ctx.tx.query<Row>(
+    "UPDATE supersessions SET detail_ciphertext = $2, detail_nonce = $3, dek_version = $4 WHERE id = $1 AND status = 'pending' AND lifted_at IS NULL RETURNING *",
+    [row.id, sealed.ciphertext, sealed.nonce, sealed.keyVersion]
+  )
   const decider = `override:${(writer.principal ?? writer.label).slice(0, 180)}`
-  const resealed = await open(ctx, { ...row, detail_ciphertext: sealed.ciphertext, detail_nonce: sealed.nonce, dek_version: sealed.keyVersion })
-  const decided = await decide(ctx, await modelOf(ctx, workspaceId), resealed, now, { by: decider })
+  const decided = resealedRows[0] ? await decide(ctx, await modelOf(ctx, workspaceId), await open(ctx, resealedRows[0]), now, { by: decider }) : undefined
+  if (decided?.outcome.status !== 'accepted') {
+    diagnostics.push(refuse('decided-proposal', `Proposal ${row.id} is already decided.`, where))
+    return { changed: false, evidenceAdded: 0, diagnostics }
+  }
   const ingestId = await recordIngest(ctx, {
     workspaceId,
     channel: writer.channel,
@@ -707,7 +718,7 @@ export async function overrideProposal(
   })
   return {
     proposal: { ...decided.outcome, resource: row.resource_id, supersededBy: row.superseded_by },
-    changed: decided.outcome.status === 'accepted',
+    changed: true,
     evidenceAdded: 0,
     diagnostics: decided.replaced
       ? [...diagnostics, { severity: 'warning', code: 'repointed', message: `${row.resource_id} was superseded by ${decided.replaced}; it now points to ${row.superseded_by}.`, id: row.resource_id }]
