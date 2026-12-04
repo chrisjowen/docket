@@ -1410,7 +1410,8 @@ purpose.
 [`@chrisjowen/docket-server`](packages/server) is the core a Docket server is
 built on, shared by Docket Cloud and a self-hosted, single-tenant server: the
 ports a deployment plugs its storage, sign-in and tenancy into, the scope
-and role vocabulary MCP calls are checked against, the ontology lifecycle,
+and role vocabulary MCP calls are checked against (also
+`@chrisjowen/docket-server/auth`, safe for a browser), the ontology lifecycle,
 how a write becomes a document (docket's own workspace core), the canonical
 store on Postgres (`@chrisjowen/docket-server/postgres`), the MCP tools - the
 same surface docket's own MCP server offers - and endpoint

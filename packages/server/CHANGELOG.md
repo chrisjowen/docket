@@ -2,7 +2,16 @@
 
 Changes to `@chrisjowen/docket-server`.
 
-## Unreleased
+## 0.12.0
+
+### The auth entry
+
+- `@chrisjowen/docket-server/auth` exports the scope and role vocabulary on
+  its own: `ROLES`, `isRole`, `Role`, `SCOPES`, `SCOPE_LABELS`, `isScope`,
+  `impliedScopes`, `parseScopeString`, `roleScopes`, `Scope`,
+  `effectiveScopes`, `checkScope` and `Refusal`, the same values the root
+  entry exports. It imports no package and no Node built-in and runs nothing
+  when it loads, so a browser bundle can use it; the root entry is unchanged.
 
 ### The multi-tenant docket-server.yaml
 

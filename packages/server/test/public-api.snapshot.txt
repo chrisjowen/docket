@@ -832,6 +832,67 @@ WriteResult
       ingestId?: string;
   }
 
+## ./auth (./dist/auth/index.d.ts)
+
+checkScope
+  export declare function checkScope(effective: readonly Scope[], needed: Scope): Refusal | null;
+
+effectiveScopes
+  export declare function effectiveScopes<P extends Principal>(principal: P, authorizer: Authorizer<P>): Promise<Scope[]>;
+
+impliedScopes
+  export declare function impliedScopes(scopes: readonly Scope[]): Scope[];
+
+isRole
+  export declare function isRole(value: unknown): value is Role;
+
+isScope
+  export declare function isScope(value: unknown): value is Scope;
+
+parseScopeString
+  export declare function parseScopeString(value: string | undefined | null): Scope[];
+
+Refusal
+  export type Refusal = {
+      status: 401;
+      error: 'invalid_token';
+      description: string;
+  } | {
+      status: 403;
+      error: 'insufficient_scope';
+      scope: Scope;
+      description: string;
+  };
+
+Role
+  export type Role = (typeof ROLES)[number];
+
+ROLES
+  export declare const ROLES: readonly [
+      "owner",
+      "admin",
+      "editor",
+      "viewer"
+  ];
+
+roleScopes
+  export declare function roleScopes(role: Role | null, ontologyWriters?: readonly Role[]): readonly Scope[];
+
+Scope
+  export type Scope = (typeof SCOPES)[number];
+
+SCOPE_LABELS
+  export declare const SCOPE_LABELS: Record<Scope, string>;
+
+SCOPES
+  export declare const SCOPES: readonly [
+      "docket:read",
+      "docket:write",
+      "ontology:read",
+      "ontology:propose",
+      "ontology:write"
+  ];
+
 ## ./mcp (./dist/mcp/index.d.ts)
 
 addEvidenceTool

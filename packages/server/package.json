@@ -1,6 +1,6 @@
 {
   "name": "@chrisjowen/docket-server",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "The core a Docket server is built on: the ports a deployment plugs its storage, auth and tenancy into, the scope and role vocabulary MCP calls are checked against, the ontology lifecycle, how writes become documents, the canonical store on Postgres, the MCP tools and endpoint, the reconcile and search loops, and docket serve: a self-hosted, single-tenant Docket server over a project's files or Postgres.",
   "license": "Apache-2.0",
   "keywords": [
@@ -33,6 +33,10 @@
     "./runtime": {
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"
+    },
+    "./auth": {
+      "types": "./dist/auth/index.d.ts",
+      "import": "./dist/auth/index.js"
     },
     "./mcp": {
       "types": "./dist/mcp/index.d.ts",
