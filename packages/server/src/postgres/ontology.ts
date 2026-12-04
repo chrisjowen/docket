@@ -1,5 +1,6 @@
 import { hashContent, parseOntology, readCanonical } from '../docket.js'
 import { checkDraft as checkSnapshot, evaluateDraft, needsAcceptance, parseDraft, type CheckResult, type Disposed, type Disposition, type DraftCheck, type Evaluation, type WorkspaceSnapshot } from '../ontology/check.js'
+import { diffOntologies } from '../ontology/diff.js'
 import { OntologyBreakingChange, OntologyNarrowingChange, OntologyWriteDisabled, StaleDraft, VersionNotFound } from '../ontology/errors.js'
 import type { Migration } from '../ontology/migrations.js'
 import { proposedText, type Proposal } from '../ontology/propose.js'
@@ -9,6 +10,7 @@ import type { Role } from '../auth/roles.js'
 import type { Ontology } from '../docket.js'
 import type { StoreContext, Tx } from '../ports.js'
 import type { Writer } from '../write/inputs.js'
+import { scoredCheck } from './confidence.js'
 import { listDocuments, putDocument, readDocuments, type DocumentRecord } from './documents.js'
 import { recordIngest } from './ingest.js'
 import { postgresSource, publishedOntology } from './source.js'
@@ -198,7 +200,11 @@ export async function evaluate(
 ): Promise<Evaluation> {
   const snapshot = await workspaceSnapshot(ctx, workspaceId)
   const stored = options.migration?.length ? await readDocuments(ctx, workspaceId) : []
-  return evaluateDraft(snapshot, stored, draft, options)
+  if (!ctx.confidence) return evaluateDraft(snapshot, stored, draft, options)
+  // docket scores the check with the people directory alone: with a confidence port the
+  // store scores it, so docket is spared the proposals it would score for nothing.
+  const evaluation = evaluateDraft({ ...snapshot, proposals: [] }, stored, draft, options)
+  return { ...evaluation, check: await scoredCheck(ctx, workspaceId, snapshot, draft, evaluation.rewrites, evaluation.check) }
 }
 
 /**
@@ -209,7 +215,20 @@ export async function evaluate(
  * names what the draft does not have.
  */
 export async function checkDraft(ctx: StoreContext, workspaceId: string, draftYaml: string, options: { migration?: readonly Migration[]; login?: string } = {}): Promise<DraftCheck> {
-  parseDraft(draftYaml)
+  const parsed = parseDraft(draftYaml)
+  if (ctx.confidence) {
+    // docket's check, as it builds it, over an evaluation the store scored.
+    const evaluation = await evaluate(ctx, workspaceId, parsed.ontology, options)
+    return {
+      ...evaluation.check,
+      head: evaluation.head?.number ?? 0,
+      documents: evaluation.documents,
+      ontology: parsed.diagnostics,
+      changes: diffOntologies(evaluation.head?.ontology ?? null, parsed.ontology),
+      migrated: evaluation.rewrites.map((rewrite) => rewrite.path),
+      unresolved: evaluation.unresolved
+    }
+  }
   const snapshot = await workspaceSnapshot(ctx, workspaceId)
   const stored = options.migration?.length ? await readDocuments(ctx, workspaceId) : []
   return checkSnapshot(snapshot, stored, draftYaml, options)
@@ -442,7 +461,8 @@ export async function createWorkspace(
     name: input.name,
     slug: input.slug,
     createdBy: input.publisher.actor,
-    ...(maxWorkspaces !== undefined ? { maxWorkspaces } : {})
+    ...(maxWorkspaces !== undefined ? { maxWorkspaces } : {}),
+    ...(ctx.limits?.messages?.workspaces ? { limitMessage: ctx.limits.messages.workspaces } : {})
   })
   const draft = await createDraft(ctx.tx, workspace.id, { yaml, source, author: input.publisher.actor })
   const version = await publish(ctx, workspace.id, draft.id, {

@@ -107,7 +107,7 @@ export async function putDocument(
       // Serialised per workspace, so the document limit holds under concurrent writes.
       await tx.query('SELECT 1 FROM workspaces WHERE id = $1 FOR UPDATE', [input.workspaceId])
       if ((await countDocuments(tx, input.workspaceId)) >= limit) {
-        throw new DocumentError('limit', `A workspace holds at most ${limit} documents.`)
+        throw new DocumentError('limit', ctx.limits?.messages?.documents?.(limit) ?? `A workspace holds at most ${limit} documents.`)
       }
     }
     const id = randomUUID()

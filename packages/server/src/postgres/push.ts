@@ -172,7 +172,7 @@ export async function pushDocuments(ctx: StoreContext, writer: Writer, input: Pu
   if (limit !== undefined && created.length > removed.length) {
     const { rows } = await ctx.tx.query<{ count: string }>('SELECT count(*) FROM documents WHERE workspace_id = $1 AND retired_at IS NULL', [workspaceId])
     if (Number(rows[0]?.count ?? 0) - removed.length + created.length > limit) {
-      refuse('document-limit', `A workspace holds at most ${limit} documents here.`)
+      refuse('document-limit', ctx.limits?.messages?.documents?.(limit) ?? `A workspace holds at most ${limit} documents here.`)
     }
   }
 

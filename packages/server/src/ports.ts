@@ -10,7 +10,7 @@
 
 import type { Role } from './auth/roles.js'
 import type { Scope } from './auth/scopes.js'
-import type { PeopleDirectory } from './docket.js'
+import type { ConfidenceModel, Ontology, PeopleDirectory } from './docket.js'
 
 /**
  * One SQL transaction, the slice of a Postgres client the core uses. A `pg`
@@ -61,7 +61,22 @@ export interface StoreContext {
   limits?: StoreLimits
   /** The people directory its workspaces score person sources by: who each person is, and their role. None where absent. */
   people?: PeopleDirectory
+  /**
+   * The confidence model the store scores with, where the deployment
+   * supplies its own: supersede proposals, the ontology change check's
+   * rescores and proposal changes, and the proposals a publish accepts.
+   * Absent, the store scores with docket's `confidenceModel` over `people`.
+   */
+  confidence?: ConfidencePort
 }
+
+/**
+ * The confidence model for a workspace's ontology: the published head's, or
+ * a draft's when the change check compares the two. Docket Cloud adds what
+ * the organisation attests about sources (`confidenceModel(ontology, {
+ * registry })`); a port that reads must do so in the context's transaction.
+ */
+export type ConfidencePort = (ontology: Ontology, workspaceId: string) => ConfidenceModel | Promise<ConfidenceModel>
 
 /** What a deployment holds a store to. Docket Cloud's beta holds each organisation to a few workspaces; a self-hosted server sets none. */
 export interface StoreLimits {
@@ -69,6 +84,16 @@ export interface StoreLimits {
   documentsPerWorkspace?: number
   /** Workspaces in the store. */
   workspaces?: number
+  /** How a refusal at a limit reads, where the deployment words it itself; the store's own wording where absent. */
+  messages?: LimitMessages
+}
+
+/** The text of a refusal at each limit, given the limit: Docket Cloud names the plan that sets it. */
+export interface LimitMessages {
+  /** A write or push that would take a workspace past `documentsPerWorkspace`. */
+  documents?(limit: number): string
+  /** A workspace that would take the store past its workspace limit. */
+  workspaces?(limit: number): string
 }
 
 /** Runs `fn` in one transaction in one store, committing when it resolves and rolling back when it throws. */

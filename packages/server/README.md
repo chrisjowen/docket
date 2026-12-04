@@ -30,6 +30,7 @@ or its callers.
 | `Tx` | One SQL transaction: anything with `query(text, values)`, such as a `pg` client |
 | `DocumentCodec` | How document bodies are stored at rest: `seal`, `open`, and the `aad` that binds a body to its revision |
 | `StoreContext`, `StoreRunner`, `StoreLimits` | A transaction with its codec and limits, and how to run one |
+| `ConfidencePort` | Optional: the confidence model the store scores with, in place of docket's over the people directory |
 | `ScopeSource` | The stores the background loops visit: one per organisation, or just one |
 | `Principal`, `McpResource` | Who is calling, and the workspace a request is for |
 | `Authenticator` | Resolves a bearer credential to a principal |
@@ -169,6 +170,14 @@ await store.run((ctx) =>
   it, so their evidence merges rather than overwrites.
 - **Limits** are the deployment's: `postgresStore({ limits: {
   documentsPerWorkspace, workspaces } })`. There are none by default.
+  `limits.messages` words their refusals: `documents(limit)` and
+  `workspaces(limit)` return the text, in place of the store's own.
+- **Scoring** is docket's: `confidenceModel` over the store's `people`, for
+  supersede proposals, the ontology change check's rescores and proposal
+  changes, and the proposals a publish accepts. A deployment with its own
+  trust registry passes `confidence: (ontology, workspaceId) => model`, to
+  `postgresStore` or on the `StoreContext`, and the store scores every one
+  of them with it.
 
 `writeResource`, `addEvidence`, `appendNotes`, `writeInference` and
 `retireResource` are the write tools' paths; `supersedeResource` marks a

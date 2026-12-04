@@ -141,6 +141,9 @@ ComposedDocument
 composeDocument
   export declare function composeDocument(existing: string | null, change: ResourceChange, fallbackTitle: string): ComposedDocument | null;
 
+ConfidencePort
+  export type ConfidencePort = (ontology: Ontology, workspaceId: string) => ConfidenceModel | Promise<ConfidenceModel>;
+
 currentRecord
   export declare function currentRecord(supersessions: ReadonlyMap<string, {
       supersededBy: string;
@@ -378,6 +381,12 @@ isTemplateId
 Limiter
   export interface Limiter<P extends Principal = Principal> {
       check(principal: P, message: McpMessage): Promise<Response | null>;
+  }
+
+LimitMessages
+  export interface LimitMessages {
+      documents?(limit: number): string;
+      workspaces?(limit: number): string;
   }
 
 LinkInput
@@ -677,6 +686,7 @@ StoreContext
       codec: DocumentCodec;
       limits?: StoreLimits;
       people?: PeopleDirectory;
+      confidence?: ConfidencePort;
   }
 
 StoredDocument
@@ -690,6 +700,7 @@ StoreLimits
   export interface StoreLimits {
       documentsPerWorkspace?: number;
       workspaces?: number;
+      messages?: LimitMessages;
   }
 
 StoreRunner
@@ -1568,6 +1579,7 @@ insertWorkspace
       createdBy: string;
       id?: string;
       maxWorkspaces?: number;
+      limitMessage?: (limit: number) => string;
   }): Promise<Workspace>;
 
 InstanceStatus
@@ -1817,6 +1829,7 @@ PostgresStoreOptions
       codec: DocumentCodec;
       limits?: StoreLimits;
       people?: PeopleDirectory;
+      confidence?: ConfidencePort;
   }
 
 ProjectionStanding

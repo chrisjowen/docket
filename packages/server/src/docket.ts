@@ -24,6 +24,8 @@ export type {
 export {
   EMPTY_DIRECTORY,
   EVIDENCE_LOCATION_FIELDS,
+  aggregate,
+  bandOf,
   confidenceModel,
   findPerson,
   peopleDirectorySchema,

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
 import {
-  confidenceModel,
   isStale,
   parseOntology,
   scoreProposal,
@@ -16,6 +15,7 @@ import type { StoreContext } from '../ports.js'
 import { dayOf } from '../supersession.js'
 import { evidenceKey, hasErrors, stampAll, stampContext } from '../write/evidence.js'
 import { WRITE_LIMITS, type EvidenceInput, type StampedEvidence, type Writer } from '../write/inputs.js'
+import { modelFor } from './confidence.js'
 import { recordIngest } from './ingest.js'
 import { openText, sealText } from './sealing.js'
 import { publishedOntology } from './source.js'
@@ -171,11 +171,10 @@ async function open(ctx: StoreContext, row: Row): Promise<Supersession> {
   }
 }
 
-/** The workspace's confidence model: its published policies and the store's people. */
+/** The workspace's confidence model: its published policies, scored as the store scores (`modelFor`). */
 async function modelOf(ctx: StoreContext, workspaceId: string): Promise<ConfidenceModel> {
   const head = await publishedOntology(ctx, workspaceId)
-  const ontology = head ? parseOntology(head.text).ontology : null
-  return confidenceModel(ontology ?? { version: 1, resourceTypes: {}, relationships: {} }, ctx.people ? { people: ctx.people } : {})
+  return modelFor(ctx, workspaceId, head ? parseOntology(head.text).ontology : null)
 }
 
 /** A pending proposal as it scores now. */
@@ -185,7 +184,7 @@ export interface PendingProposal {
   stale: boolean
 }
 
-/** Every pending proposal of the workspace, scored now by its policies and people. */
+/** Every pending proposal of the workspace, scored now by its policies and the store's model. */
 export async function pendingProposals(ctx: StoreContext, workspaceId: string, now: Date = new Date()): Promise<PendingProposal[]> {
   const { rows } = await ctx.tx.query<Row>(
     "SELECT * FROM supersessions WHERE workspace_id = $1 AND lifted_at IS NULL AND status = 'pending' ORDER BY recorded_at",

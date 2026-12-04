@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 
 import type { PeopleDirectory } from '../docket.js'
-import type { DocumentCodec, StoreContext, StoreLimits, StoreRunner, Tx } from '../ports.js'
+import type { ConfidencePort, DocumentCodec, StoreContext, StoreLimits, StoreRunner, Tx } from '../ports.js'
 
 /**
  * The slice of a Postgres driver the store uses: a pool that hands out
@@ -58,6 +58,8 @@ export interface PostgresStoreOptions {
   limits?: StoreLimits
   /** The people directory the store's workspaces score person sources by. */
   people?: PeopleDirectory
+  /** The confidence model the store scores with (`StoreContext.confidence`); docket's over `people` where absent. */
+  confidence?: ConfidencePort
 }
 
 /**
@@ -71,7 +73,13 @@ export function postgresStore(options: PostgresStoreOptions): StoreRunner {
     run<T>(fn: (ctx: StoreContext) => Promise<T>): Promise<T> {
       return transaction(options.pool, async (tx) => {
         await tx.query(`SET LOCAL search_path TO ${schema}, public`)
-        return fn({ tx, codec: options.codec, ...(options.limits ? { limits: options.limits } : {}), ...(options.people ? { people: options.people } : {}) })
+        return fn({
+          tx,
+          codec: options.codec,
+          ...(options.limits ? { limits: options.limits } : {}),
+          ...(options.people ? { people: options.people } : {}),
+          ...(options.confidence ? { confidence: options.confidence } : {})
+        })
       })
     }
   }
