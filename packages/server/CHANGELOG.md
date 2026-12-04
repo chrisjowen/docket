@@ -4,6 +4,9 @@ Changes to `@chrisjowen/docket-server`.
 
 ## 0.12.0
 
+The peer is now `@chrisjowen/docket` `>=0.16.0 <0.19.0`. `docket serve`'s
+newer options need docket 0.18 or later and are ignored on 0.16 and 0.17.
+
 ### The auth entry
 
 - `@chrisjowen/docket-server/auth` exports the scope and role vocabulary on
