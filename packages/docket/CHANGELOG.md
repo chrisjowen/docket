@@ -3,6 +3,37 @@
 Changes to `@chrisjowen/docket`. Earlier releases are described on the
 repository's [GitHub releases](https://github.com/chrisjowen/docket/releases).
 
+## 0.18.0
+
+`docket open` and `docket serve` now carry Docket Cloud's casebook pages, over
+the local docket:
+
+- Schema: view and edit the ontology.
+- Proposals: decide supersede proposals.
+- Documents: list, read, import and retire documents.
+- Activity: read the project's activity.
+- Browse: capture resources, links and evidence.
+- Overview: a docket's overview, with a card for connecting an agent.
+- Chat: save chats and stream their answers.
+- MCP (read only): the docket's MCP address with snippets for Claude Code,
+  other clients and curl; on `docket serve`, the tokens that reach the
+  workspace (never a token or its hash). `GET /api/mcp` serves it.
+- Settings (read only): `.docket.yaml`'s documents, ontology and sync
+  manifests, adapter instances (never their config), how questions are asked,
+  and how each projection stands. `GET /api/settings` serves it.
+
+### OAuth sign-in for MCP clients on `docket serve`
+
+- `docket serve` is an OAuth authorization server for MCP, so hosts that
+  connect only with OAuth (such as Claude's custom connectors) can use it:
+  authorization-server metadata (RFC 8414), open registration of public
+  clients (RFC 7591), the authorization code grant with PKCE (S256) bound to
+  one workspace's MCP URL (RFC 8707), one-hour access tokens and rotating
+  30-day refresh tokens, kept as hashes in `<dataDir>/oauth.yaml`.
+- A connection acts as the token the person signed in with, never beyond it,
+  and ends when that token is revoked. `docket serve connection list|revoke`
+  manages connections.
+
 ## 0.17.0
 
 - Deploy a multi-tenant server with Docker Compose or Helm using the same
