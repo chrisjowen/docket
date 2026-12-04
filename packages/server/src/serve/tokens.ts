@@ -123,6 +123,13 @@ export interface TokenPrincipal extends Principal {
   token: string
   /** The workspace's slug, as its URL names it. */
   slug: string
+  /** The MCP client's name, when it signed in with OAuth as this token. */
+  connection?: string
+}
+
+/** How `docket serve` labels a principal's writes: `<client> as <token> via docket serve` for an OAuth connection, `<token> via docket serve` otherwise. */
+export function writerLabel(principal: Pick<TokenPrincipal, 'token' | 'connection'>): string {
+  return `${principal.connection ? `${principal.connection} as ${principal.token}` : principal.token} via docket serve`
 }
 
 /** A workspace a request is for: its MCP URL, its id and its slug. */

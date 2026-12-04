@@ -43,6 +43,21 @@ function sandbox() {
   return {
     dir,
     home,
+    /**
+     * Removes the sandbox. A detached process a test started (a sync, a
+     * capture, a review) can write here while it is removed, and rmSync's own
+     * retries never delete what appeared after its first pass, so remove again.
+     */
+    remove() {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+          return;
+        } catch (error) {
+          if (error.code !== "ENOTEMPTY" || attempt === 5) throw error;
+        }
+      }
+    },
     repo,
     calls,
     env(extra = {}) {

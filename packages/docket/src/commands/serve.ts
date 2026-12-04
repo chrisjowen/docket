@@ -23,6 +23,19 @@ export interface ServeTokenRecord {
   createdAt?: string
 }
 
+/** An MCP client's OAuth sign-in to `docket serve`, acting as one token in one workspace. */
+export interface ServeConnection {
+  id: string
+  /** The client's name, as it registered. */
+  name: string
+  token: string
+  workspace: string
+  scopes: string[]
+  createdAt: string
+  /** When it can no longer refresh. */
+  expiresAt: string
+}
+
 export interface ServeConfigView {
   file: string | null
   listen: { host: string; port: number }
@@ -50,6 +63,9 @@ export interface ServeModule {
   ): Promise<{ token: string; record: ServeTokenRecord }>
   listTokens(config: ServeConfigView): Promise<(ServeTokenRecord & { inConfig: boolean })[]>
   revokeToken(config: ServeConfigView, name: string): Promise<boolean>
+  /** MCP clients signed in with OAuth; a docket-server before OAuth sign-in has none. */
+  listConnections?(config: ServeConfigView): Promise<ServeConnection[]>
+  revokeConnection?(config: ServeConfigView, id: string): Promise<boolean>
   /** Which server a docket-server.yaml runs; a docket-server before 0.12 has none and reads single-tenant files only. */
   readServerConfigFile?(options: ServerConfigOptions): Promise<{ file: string | null; mode: 'single' | 'multi-tenant' }>
   /** A multi-tenant docket-server.yaml, checked: every source, reference and secret it names. */

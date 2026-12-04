@@ -599,7 +599,7 @@ const api = async (request: IncomingMessage, response: ServerResponse, url: URL,
     case '/api/mcp': {
       allow('GET', 'HEAD')
       const mcp = context.mcpPath ?? MCP_PATH
-      if (!context.credentials) return { mcp, auth: 'none', you: null, tokens: null } satisfies UiMcp
+      if (!context.credentials) return { mcp, auth: 'none', you: null, tokens: null, connections: null, signIn: false } satisfies UiMcp
       const credentials = await context.credentials(request)
       if (!credentials) throw new HttpError(403, 'Sign in to see the credentials that reach this docket.')
       return { mcp, auth: 'token', ...credentials } satisfies UiMcp
@@ -951,7 +951,7 @@ export const readViews = (options: ReadViewsOptions): ((request: IncomingMessage
     mcp: null,
     mcpPath: options.mcpPath,
     ontology: options.ontology,
-    credentials: options.credentials ?? (async () => ({ you: null, tokens: null }))
+    credentials: options.credentials ?? (async () => ({ you: null, tokens: null, connections: null, signIn: false }))
   }
   return (request, response) => handle(request, response, context)
 }

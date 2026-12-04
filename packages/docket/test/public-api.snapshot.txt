@@ -3676,10 +3676,22 @@ SyncResult
       adapters: TargetReport[];
   }
 
+UiMcpConnection
+  export interface UiMcpConnection {
+      id: string;
+      name: string;
+      token: string;
+      scopes: string[];
+      createdAt: string;
+      expiresAt: string;
+  }
+
 UiMcpCredentials
   export interface UiMcpCredentials {
       you: UiMcpToken | null;
       tokens: UiMcpToken[] | null;
+      connections: UiMcpConnection[] | null;
+      signIn: boolean;
   }
 
 UiMcpToken
@@ -5534,10 +5546,22 @@ UiMcp
       auth: 'none' | 'token';
   }
 
+UiMcpConnection
+  export interface UiMcpConnection {
+      id: string;
+      name: string;
+      token: string;
+      scopes: string[];
+      createdAt: string;
+      expiresAt: string;
+  }
+
 UiMcpCredentials
   export interface UiMcpCredentials {
       you: UiMcpToken | null;
       tokens: UiMcpToken[] | null;
+      connections: UiMcpConnection[] | null;
+      signIn: boolean;
   }
 
 UiMcpToken

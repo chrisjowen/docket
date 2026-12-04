@@ -2725,6 +2725,14 @@ filesBackend
       syncIntervalMs?: number;
   }): Promise<ServeBackend>;
 
+listConnections
+  export declare function listConnections(config: Pick<ServeConfig, 'dataDir' | 'auth'>): Promise<ListedConnection[]>;
+
+ListedConnection
+  export type ListedConnection = Omit<OAuthConnection, 'access' | 'refresh' | 'tokenSha256'> & {
+      expiresAt: string;
+  };
+
 listTokens
   export declare function listTokens(config: Pick<ServeConfig, 'auth'>): Promise<(TokenRecord & {
       inConfig: boolean;
@@ -2786,6 +2794,79 @@ Neo4jSource
 
 newToken
   export declare const newToken: () => string;
+
+OAUTH_ACCESS_PREFIX
+  export declare const OAUTH_ACCESS_PREFIX = "dka_";
+
+OAUTH_REFRESH_PREFIX
+  export declare const OAUTH_REFRESH_PREFIX = "dkr_";
+
+OAuthClient
+  export interface OAuthClient {
+      id: string;
+      name: string;
+      redirectUris: string[];
+      createdAt: string;
+  }
+
+OAuthConnection
+  export interface OAuthConnection {
+      id: string;
+      client: string;
+      name: string;
+      token: string;
+      tokenSha256: string;
+      workspace: string;
+      scopes: Scope[];
+      access: {
+          sha256: string;
+          expiresAt: string;
+      };
+      refresh: {
+          sha256: string;
+          expiresAt: string;
+      };
+      createdAt: string;
+      refreshedAt?: string;
+  }
+
+oauthFileOf
+  export declare const oauthFileOf: (config: Pick<ServeConfig, "dataDir">) => string;
+
+oauthServer
+  export declare function oauthServer(options: OAuthServerOptions): {
+      metadata: () => {
+          issuer: string;
+          authorization_endpoint: string;
+          token_endpoint: string;
+          registration_endpoint: string;
+          response_types_supported: string[];
+          grant_types_supported: string[];
+          code_challenge_methods_supported: string[];
+          token_endpoint_auth_methods_supported: string[];
+          scopes_supported: readonly [
+              "docket:read",
+              "docket:write",
+              "ontology:read",
+              "ontology:propose",
+              "ontology:write"
+          ];
+          authorization_response_iss_parameter_supported: boolean;
+          service_documentation: string;
+      };
+      register(body: unknown): Promise<Record<string, unknown>>;
+      authorizeRequest(params: URLSearchParams): Promise<{
+          ok: AuthorizeRequest;
+      } | {
+          error: string;
+          description: string;
+          redirect: string | null;
+      }>;
+      grant(request: AuthorizeRequest, token: TokenRecord, workspace: string, readOnly: boolean): string;
+      refused(request: AuthorizeRequest): string;
+      token(form: URLSearchParams): Promise<Record<string, unknown>>;
+      resolve(bearer: string, resource: ServeResource): Promise<TokenPrincipal | null>;
+  };
 
 OidcProvider
   export interface OidcProvider {
@@ -2949,6 +3030,9 @@ RerankerSource
       url: string;
   }
 
+revokeConnection
+  export declare function revokeConnection(config: Pick<ServeConfig, 'dataDir'>, id: string): Promise<boolean>;
+
 revokeToken
   export declare function revokeToken(config: Pick<ServeConfig, 'auth'>, name: string): Promise<boolean>;
 
@@ -3105,6 +3189,7 @@ TokenPrincipal
   export interface TokenPrincipal extends Principal {
       token: string;
       slug: string;
+      connection?: string;
   }
 
 TokenRecord

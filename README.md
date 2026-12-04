@@ -495,8 +495,11 @@ MCP server answers. `GET /api/mcp` is the MCP page's: that address, and how
 an agent proves who it is - on docket open `"auth": "none"` (this machine
 only); on `docket serve` `"auth": "token"`, the signed-in token's name and
 role, and for an owner's or admin's every token that reaches the workspace
-(names, roles, scopes and prefixes, never a token or its hash). It only
-reads: tokens are made and revoked with `docket serve token`.
+(names, roles, scopes and prefixes, never a token or its hash), with
+`"signIn": true` and the MCP clients signed in with OAuth (`connections`:
+every one to an owner or admin, the signed-in token's own to the rest). It
+only reads: tokens are made and revoked with `docket serve token`, and
+connections ended with `docket serve connection revoke`.
 `GET /api/settings` is the Settings page's read of `.docket.yaml`: where the
 documents, ontology and sync manifests are, each adapter instance's id,
 module, roles and runtime (never its `config`, which can hold credentials),

@@ -8,6 +8,7 @@ import { serverTools } from '../mcp/tools/index.js'
 import type { StoreRunner } from '../ports.js'
 import type { ServeBackend, ServedWorkspace } from './backend.js'
 import type { ServeConfig } from './config.js'
+import { writerLabel, type TokenPrincipal } from './tokens.js'
 
 /*
  * `docket serve` over projects' own files, needing no database: each
@@ -86,10 +87,10 @@ export async function filesBackend(config: ServeConfig, options: { syncIntervalM
           ask: () => Promise.reject(new Error('not used over files'))
         }),
         source: () => filesystemSource(workspace.resolved),
-        tools(context: ToolContext): ServerTool[] {
+        tools(context: ToolContext, principal: TokenPrincipal): ServerTool[] {
           const registry = localTools({
             cwd: workspace.path,
-            writer: { actor: context.actor, label: `${context.actor.replace(/^token:/, '')} via docket serve`, principal: context.actsFor },
+            writer: { actor: context.actor, label: writerLabel(principal), principal: context.actsFor },
             people: config.people ?? undefined,
             ask: config.ai ? { summarize: config.ai } : false,
             publisher: { role: () => context.role(), allowed: async (): Promise<readonly Role[]> => config.ontology.mcpWriters }

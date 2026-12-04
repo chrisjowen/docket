@@ -97,7 +97,7 @@ describe('GET /api/mcp', () => {
     server = (await open({ cwd: root, uiDir: join(root, 'ui'), port: 0 })) as UiServer
     const { status, body } = await send('GET', '/api/mcp', { host: `127.0.0.1:${server.port}` })
     expect(status).toBe(200)
-    expect(body).toEqual({ mcp: MCP_PATH, auth: 'none', you: null, tokens: null } satisfies UiMcp)
+    expect(body).toEqual({ mcp: MCP_PATH, auth: 'none', you: null, tokens: null, connections: null, signIn: false } satisfies UiMcp)
   })
 })
 

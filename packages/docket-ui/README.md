@@ -58,7 +58,9 @@ piece of evidence (docs/adapter-spec.md §13):
   MCP address, Claude Code's, other clients' and curl's snippets, and on
   `docket serve` the signed-in token and - for an owner or admin - every token
   that reaches the docket, with the `docket serve token` commands that make
-  and revoke them. It reads `GET /api/mcp`; no token is made from the page.
+  and revoke them, and the MCP clients signed in with OAuth (`signIn`,
+  `connections`). It reads `GET /api/mcp`; no token or connection is made or
+  ended from the page.
 - **Adapters** - each instance's roles, health and freshness. Never its
   configuration.
 - **Settings** - Docket Cloud's General and Sync settings, read only, over
