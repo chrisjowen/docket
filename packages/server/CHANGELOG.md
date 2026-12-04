@@ -2,6 +2,28 @@
 
 Changes to `@chrisjowen/docket-server`.
 
+## 0.13.0
+
+The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`. Every addition is
+optional: a host that sets none of them scores and words its limits as
+before.
+
+- `StoreContext.confidence`, a `ConfidencePort`: `(ontology, workspaceId)`
+  returns the confidence model the Postgres store scores with, or a promise of
+  it. Supersede proposals (`supersedeResource`, `addProposalEvidence`,
+  `pendingProposals`, `openProposals`, `liveSupersessions`,
+  `promoteProposals`), the ontology change check's `rescored`, `proposals`
+  and classification (`evaluate`, `checkDraft`, `publish`) and publish-time
+  promotion all take their model from it, so a host with a source registry
+  of its own, as Docket Cloud's trust registry is, scores with that. Without
+  it the store scores with docket's `confidenceModel` over `people`, as
+  before. `postgresStore` takes `confidence` beside `people`.
+- `StoreLimits.messages` (`LimitMessages`): `documents(limit)` and
+  `workspaces(limit)` word the refusals at the document limit (`putDocument`
+  and the write tools' `document-limit`, `pushDocuments`' `document-limit`)
+  and at the workspace limit (`createWorkspace`). `insertWorkspace` takes
+  `limitMessage`. Without them the store's own wording stands.
+
 ## 0.12.0
 
 The peer is now `@chrisjowen/docket` `>=0.16.0 <0.19.0`. `docket serve`'s

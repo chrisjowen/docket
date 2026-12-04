@@ -72,7 +72,15 @@ export async function workspaceById(tx: Tx, id: string): Promise<Workspace | nul
  */
 export async function insertWorkspace(
   tx: Tx,
-  input: { name: string; slug: string; createdBy: string; id?: string; maxWorkspaces?: number }
+  input: {
+    name: string
+    slug: string
+    createdBy: string
+    id?: string
+    maxWorkspaces?: number
+    /** How a refusal at `maxWorkspaces` reads: `StoreLimits.messages.workspaces`. The store's own wording where absent. */
+    limitMessage?: (limit: number) => string
+  }
 ): Promise<Workspace> {
   const name = input.name.trim()
   if (!name || name.length > 80) throw new WorkspaceError('invalid', 'Name the workspace in 1-80 characters.')
@@ -83,7 +91,7 @@ export async function insertWorkspace(
   if (input.maxWorkspaces !== undefined) {
     const { rows: count } = await tx.query<{ count: string }>('SELECT count(*) FROM workspaces')
     if (Number(count[0]?.count ?? 0) >= input.maxWorkspaces) {
-      throw new WorkspaceError('limit', `This store holds at most ${input.maxWorkspaces} workspaces.`)
+      throw new WorkspaceError('limit', input.limitMessage?.(input.maxWorkspaces) ?? `This store holds at most ${input.maxWorkspaces} workspaces.`)
     }
   }
   const taken = await tx.query('SELECT 1 FROM workspaces WHERE slug = $1', [input.slug])
