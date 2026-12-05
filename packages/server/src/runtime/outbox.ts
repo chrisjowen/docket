@@ -108,13 +108,15 @@ export function outboxLoop(options: OutboxLoopOptions): OutboxLoop {
   async function sweep(): Promise<void> {
     for (const scope of await options.scopes.scopes()) {
       if (stopping) return
+      // How log lines name the store: its label, else its id.
+      const name = scope.label ?? scope.id
       let due: string[]
       let deleted: PendingDeletion[]
       try {
         deleted = await scope.store.run(({ tx }) => pendingDeletions(tx, now()))
         due = await dueWorkspaces(scope.store, options.instances, now())
       } catch (error) {
-        options.log.error(`outbox: ${scope.id}: ${logMessage(error)}`)
+        options.log.error(`outbox: ${name}: ${logMessage(error)}`)
         continue
       }
       for (const deletion of deleted) {
@@ -122,10 +124,10 @@ export function outboxLoop(options: OutboxLoopOptions): OutboxLoop {
         await withWorkspaceLock(scope.id, deletion.workspaceId, async () => {
           try {
             const { error } = await options.reconciler.purge(scope, deletion)
-            if (error) options.log.error(`purge ${scope.id} ws=${deletion.workspaceId}: ${error}`)
-            else options.log.info(`purge ${scope.id} ws=${deletion.workspaceId} (${deletion.slug}) done`)
+            if (error) options.log.error(`purge ${name} ws=${deletion.workspaceId}: ${error}`)
+            else options.log.info(`purge ${name} ws=${deletion.workspaceId} (${deletion.slug}) done`)
           } catch (error) {
-            options.log.error(`purge ${scope.id} ws=${deletion.workspaceId}: ${logMessage(error)}`)
+            options.log.error(`purge ${name} ws=${deletion.workspaceId}: ${logMessage(error)}`)
           }
         })
       }
@@ -138,10 +140,10 @@ export function outboxLoop(options: OutboxLoopOptions): OutboxLoop {
             const took = Math.round(performance.now() - started)
             const failing = result.instances.filter((instance) => instance.error !== undefined).map((instance) => instance.id)
             options.log.info(
-              `reconcile ${scope.id} ws=${workspaceId} applied=${result.applied} failed=${result.failed} ms=${took}${failing.length ? ` failing=${failing.join(',')}` : ''}`
+              `reconcile ${name} ws=${workspaceId} applied=${result.applied} failed=${result.failed} ms=${took}${failing.length ? ` failing=${failing.join(',')}` : ''}`
             )
           } catch (error) {
-            options.log.error(`reconcile ${scope.id} ws=${workspaceId}: ${logMessage(error)}`)
+            options.log.error(`reconcile ${name} ws=${workspaceId}: ${logMessage(error)}`)
           }
         })
       }

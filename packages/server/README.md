@@ -34,7 +34,7 @@ or its callers.
 | `ScopeSource` | The stores the background loops visit: one per organisation, or just one |
 | `Principal`, `McpResource` | Who is calling, and the workspace a request is for |
 | `Authenticator` | Resolves a bearer credential to a principal |
-| `Authorizer` | The principal's role now, and which roles may publish the ontology over MCP |
+| `Authorizer` | The principal's role now, which roles may publish the ontology over MCP, and optionally the scopes it grants per workspace |
 | `AuditSink` | Where each request's audit event goes, inside the write's transaction |
 | `Limiter`, `ModelGate` | Optional rate limits, and a check before each model call |
 | `QueryBackend` | Where search and ask are answered |
@@ -67,9 +67,16 @@ if (refusal) return new Response(refusal.description, { status: refusal.status }
   its subject's role now, read on every call: demoting a member narrows every
   credential they hold from their next call, and one whose role is gone
   grants nothing.
+- An `Authorizer` with `allowedScopes(principal)` grants per workspace
+  instead of per role: what it returns replaces the role's scopes, and
+  `effectiveScopes` then reads neither `role` nor `ontologyWriters`. It is
+  asked on every call and never cached, and an empty list grants nothing.
+  `role` stays the subject's role, which `docket_publish_ontology_change`
+  checks against the workspace's setting.
 - `checkScope(effective, needed)` is null when the call may go ahead, a 401
   `invalid_token` when the credential grants nothing, or a 403
-  `insufficient_scope` naming the scope it lacks.
+  `insufficient_scope` naming the scope it lacks. A third argument words the
+  401: `{ grantsNothing }`.
 
 The same vocabulary is also `@chrisjowen/docket-server/auth`, for code that
 runs in a browser, such as a members page or a consent screen. It imports no
@@ -264,6 +271,34 @@ A deployment that keeps its documents outside the Postgres store passes its
 own `tools` (with the same names, schemas and scopes) and `source`, as
 `docket serve` does over a project's files.
 
+Every other option is a deployment's, and absent means docket's own
+behaviour:
+
+- **An endpoint that chooses its workspace from the message**, such as an
+  account's or a person's, passes a resolver as `resource`:
+  `{ locate(bearer, message) }`. The body is read first, and the resolver
+  answers with the principal and where the call landed. `chosen` runs as
+  usual. `unchosen` (several workspaces, none named) is offered what any of
+  its `candidates` allows, reads nothing (`unchosenSource`), and is audited
+  with no workspace. `empty` (no workspace yet) is answered without tools, a
+  store or a source: `initialize`, its one list tool (`emptyListTool`) and
+  `resources/list`. `registry`, `instructions` and `serverInfo` may each be
+  worded for where the call landed. The `Limiter` is told too.
+- **The pipeline.** `Authenticator.isLive(bearer)` refuses a credential that
+  is live nowhere before its body is read. A body is read as a stream and
+  never past `MAX_BODY_BYTES`. `protocolCheck: 'before-limit'` checks the
+  `mcp-protocol-version` header first instead of after the scopes, and
+  `wording` words the refusals (`denied`, `grantsNothing`) and an empty
+  account's answers.
+- **The tools.** `toolOptions(principal)` shapes the answers: the link
+  `docket_get` gives (`resourceViewer`), its pending proposals in brief
+  (`pendingView: 'summary'`) and on a record already out of date
+  (`pendingWhenSuperseded`), `docket_add_evidence`'s audit target for a
+  proposal (`auditProposalTargets: 'both'`), and the words of
+  `docket_retire`'s description and `docket_search`'s note that the index is
+  behind (`wording`). `writerLabel` may name the person a writer acts for,
+  looked up only when a write runs.
+
 ## `docket serve`
 
 `@chrisjowen/docket-server/serve` is `docket serve`, which docket's CLI loads
@@ -352,8 +387,15 @@ await search.search({ workspaceId, query: 'who owns orders', limit: 10, userId }
   relevant: often fewer than `limit`, and nothing for a question about
   someone the workspace never recorded. A record gone out of date is never a
   match: its replacement stands in for it, with a note of the change. Without
-  a re-ranker it cuts on the projections' scores alone. `docket_ask` adds a
-  model's cited summary when `models` names one.
+  a re-ranker it cuts on the projections' scores alone. A search reports the
+  open proposals on its matches and the records they replaced, or on its
+  matches alone with `pendingOver: 'matches'`. `docket_ask` adds a model's
+  cited summary when `models` names one (`models` may answer asynchronously,
+  to read the choice as the question is answered), and none when the query
+  asks for `summary: false`.
+- **Names.** Log lines name a store by its `StoreScope.label`, its `id` when
+  it has none; the advisory locks stay keyed by `id`. `storesName` words the
+  error a pass or a purge records when the stores cannot be reached.
 
 ## Licence
 

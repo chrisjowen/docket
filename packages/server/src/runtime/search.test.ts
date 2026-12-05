@@ -388,6 +388,17 @@ describe('a workspace whose Muse bot was renamed from Sophia to Captin', () => {
     expect([...ranked.relevance.keys()]).toEqual(['agent.captin'])
   })
 
+  it('reports the open proposals on the matches and the records they replaced, or on the matches alone when a deployment says so', () => {
+    const proposal = (id: string, by: string) => ({ proposal: `p-${id}`, id, by, reason: `${by} replaces ${id}.`, score: 0.7, threshold: 0.75, stale: false })
+    const pending: Asked = { ...read([sophia.id]), pending: [proposal(sophia.id, 'agent.cap'), proposal(captin.id, 'agent.cap'), proposal(chris.id, 'person.christopher')] }
+    const wide = searchBoard('who is sophia', pending, keep(captin.id))
+    expect(wide.pending?.map((each) => each.id)).toEqual(['agent.sophia', 'agent.captin'])
+    expect(searchBoard('who is sophia', pending, keep(captin.id), { pendingOver: 'matches-and-replaced' })).toEqual(wide)
+    const narrow = searchBoard('who is sophia', pending, keep(captin.id), { pendingOver: 'matches' })
+    expect(narrow.pending?.map((each) => each.id)).toEqual(['agent.captin'])
+    expect({ ...narrow, pending: wide.pending }).toEqual(wide)
+  })
+
   it("tells docket_ask which of the projections' hits are out of date", () => {
     expect(changesFound(read([sophia.id, chris.id])).map((change) => [change.id, change.current?.id])).toEqual([['agent.sophia', 'agent.captin']])
     expect(changesFound(read([captin.id]))).toEqual([])

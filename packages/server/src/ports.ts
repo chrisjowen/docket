@@ -113,6 +113,8 @@ export interface StoreRunner {
 export interface StoreScope {
   /** Names the store in logs and status. */
   id: string
+  /** How log lines name the store, in place of `id`: Docket Cloud's `org=<orgId>`. `id` when absent. */
+  label?: string
   store: StoreRunner
 }
 
@@ -153,6 +155,12 @@ export interface McpResource {
 /** Resolves a bearer credential for a resource to its principal, or null when it does not grant access to it. */
 export interface Authenticator<P extends Principal = Principal, R extends McpResource = McpResource> {
   resolve(bearer: string, resource: R): Promise<P | null>
+  /**
+   * Whether the bearer is live anywhere at all: asked, when present, before
+   * the request body is read, so a credential that is live nowhere is refused
+   * without reading it. Absent: no such check.
+   */
+  isLive?(bearer: string): Promise<boolean>
 }
 
 /**
@@ -167,6 +175,17 @@ export interface Authorizer<P extends Principal = Principal> {
    * (`ontology:write`). Without it, `ontology:write` is never effective.
    */
   ontologyWriters?(workspaceId: string): Promise<readonly Role[]>
+  /**
+   * The scopes the principal's subject may use on `principal.workspaceId`
+   * right now, before the credential's own scopes narrow them: for a
+   * deployment that grants per workspace rather than per role. When present
+   * it replaces `roleScopes(role, writers)` in `effectiveScopes`, which then
+   * reads neither `role` nor `ontologyWriters`. It is asked on every request
+   * and never cached, so a lowered grant narrows a live credential from its
+   * next call; an empty list grants nothing. It never decides `role`: that
+   * stays the subject's role, which `docket_publish_ontology_change` checks.
+   */
+  allowedScopes?(principal: P): Promise<readonly Scope[]>
 }
 
 /** How a call reads in the audit log. */
@@ -208,7 +227,49 @@ export interface McpMessage {
 
 /** Rate limits, where a deployment has them: the response to send instead of handling the message, or null to go ahead. */
 export interface Limiter<P extends Principal = Principal> {
-  check(principal: P, message: McpMessage): Promise<Response | null>
+  /**
+   * `at`, given when the endpoint chooses its workspace from the message
+   * (`McpHandlerOptions.resource` a resolver), says where the call landed: an
+   * `empty` account offers no write tools.
+   */
+  check(principal: P, message: McpMessage, at?: { located: Located<P> }): Promise<Response | null>
+}
+
+/**
+ * Where a request at an endpoint that chooses its workspace from the message
+ * (an account's or a person's endpoint) landed, as a `ResourceResolver` says.
+ */
+export type Located<P extends Principal = Principal> =
+  /** The call runs against `principal.workspaceId`. */
+  | { kind: 'chosen'; principal: P }
+  /**
+   * Several workspaces, none named: the call is offered what any candidate
+   * allows, reads nothing, and `principal.workspaceId` only anchors it.
+   */
+  | { kind: 'unchosen'; principal: P; candidates: readonly string[] }
+  /** The account has no workspace yet: answered without tools, a store or a source. */
+  | { kind: 'empty'; principal: P }
+
+/**
+ * Finds the principal and the workspace for a request at an endpoint that
+ * chooses its workspace from the message. It replaces `Authenticator.resolve`
+ * there.
+ */
+export interface ResourceResolver<P extends Principal = Principal> {
+  /**
+   * Called once the body is parsed, with the message as the client sent it,
+   * unchecked (null when the body is not one JSON object); null refuses the
+   * credential (401).
+   */
+  locate(bearer: string, message: ReceivedMessage | null): Promise<Located<P> | null>
+}
+
+/** A JSON-RPC message as a client sent it, before any check: its fields may be anything. */
+export interface ReceivedMessage {
+  jsonrpc?: unknown
+  id?: unknown
+  method?: unknown
+  params?: unknown
 }
 
 /** Runs before every model call a tool makes, and throws when the caller may not make one now (a spent AI budget). */

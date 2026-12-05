@@ -7,7 +7,7 @@ import type { ServerTool, ToolContext } from '../context.js'
 /** `docket_retire`: soft-retire a cloud-origin resource, with a reason; repo documents change in the repo. */
 export function retireTool(context: ToolContext): ServerTool {
   const tool: Tool = {
-    definition: RETIRE_DEFINITION,
+    definition: context.wording?.retireDescription ? { ...RETIRE_DEFINITION, description: context.wording.retireDescription } : RETIRE_DEFINITION,
     async call(raw) {
       const { id, reason } = retireArguments(raw)
       const writer = await context.writer()

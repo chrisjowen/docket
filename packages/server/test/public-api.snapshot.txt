@@ -48,12 +48,14 @@ AuditSink
 Authenticator
   export interface Authenticator<P extends Principal = Principal, R extends McpResource = McpResource> {
       resolve(bearer: string, resource: R): Promise<P | null>;
+      isLive?(bearer: string): Promise<boolean>;
   }
 
 Authorizer
   export interface Authorizer<P extends Principal = Principal> {
       role(principal: P): Promise<Role | null>;
       ontologyWriters?(workspaceId: string): Promise<readonly Role[]>;
+      allowedScopes?(principal: P): Promise<readonly Scope[]>;
   }
 
 BREAKING_CODES
@@ -106,7 +108,7 @@ CheckResult
   }
 
 checkScope
-  export declare function checkScope(effective: readonly Scope[], needed: Scope): Refusal | null;
+  export declare function checkScope(effective: readonly Scope[], needed: Scope, wording?: RefusalWording): Refusal | null;
 
 classify
   export declare function classify(introduced: readonly Diagnostic[], rescored?: readonly Rescored[], proposals?: readonly ProposalChange[]): Classification;
@@ -347,6 +349,9 @@ exportYaml
       yaml: string;
   }): string;
 
+GRANTS_NOTHING
+  export declare const GRANTS_NOTHING = "This credential no longer grants anything in this organisation.";
+
 hasErrors
   export declare const hasErrors: (diagnostics: readonly Diagnostic[]) => boolean;
 
@@ -380,7 +385,9 @@ isTemplateId
 
 Limiter
   export interface Limiter<P extends Principal = Principal> {
-      check(principal: P, message: McpMessage): Promise<Response | null>;
+      check(principal: P, message: McpMessage, at?: {
+          located: Located<P>;
+      }): Promise<Response | null>;
   }
 
 LimitMessages
@@ -406,6 +413,19 @@ localKeyCodec
       keyVersion?: number;
       aad?: (ref: DocumentRef) => string;
   }): DocumentCodec;
+
+Located
+  export type Located<P extends Principal = Principal> = {
+      kind: 'chosen';
+      principal: P;
+  } | {
+      kind: 'unchosen';
+      principal: P;
+      candidates: readonly string[];
+  } | {
+      kind: 'empty';
+      principal: P;
+  };
 
 MAX_ONTOLOGY_BYTES
   export declare const MAX_ONTOLOGY_BYTES: number;
@@ -539,6 +559,14 @@ QueryBackend
       ask(query: AskQuery): Promise<AskResult>;
   }
 
+ReceivedMessage
+  export interface ReceivedMessage {
+      jsonrpc?: unknown;
+      id?: unknown;
+      method?: unknown;
+      params?: unknown;
+  }
+
 Refusal
   export type Refusal = {
       status: 401;
@@ -550,6 +578,11 @@ Refusal
       scope: Scope;
       description: string;
   };
+
+RefusalWording
+  export interface RefusalWording {
+      grantsNothing?: string;
+  }
 
 refuse
   export declare const refuse: (code: string, message: string, where?: {
@@ -589,6 +622,11 @@ ResourceChange
           evidence: StampedEvidence[];
       }[];
       provenance?: Record<string, unknown>;
+  }
+
+ResourceResolver
+  export interface ResourceResolver<P extends Principal = Principal> {
+      locate(bearer: string, message: ReceivedMessage | null): Promise<Located<P> | null>;
   }
 
 Rewrite
@@ -712,6 +750,7 @@ StoreRunner
 StoreScope
   export interface StoreScope {
       id: string;
+      label?: string;
       store: StoreRunner;
   }
 
@@ -749,6 +788,9 @@ Tx
           rowCount: number | null;
       }>;
   }
+
+unionScopes
+  export declare function unionScopes<P extends Principal>(principal: P, workspaceIds: readonly string[], authorizer: Authorizer<P>): Promise<Scope[]>;
 
 Unresolved
   export interface Unresolved {
@@ -847,10 +889,13 @@ WriteResult
 ## ./auth (./dist/auth/index.d.ts)
 
 checkScope
-  export declare function checkScope(effective: readonly Scope[], needed: Scope): Refusal | null;
+  export declare function checkScope(effective: readonly Scope[], needed: Scope, wording?: RefusalWording): Refusal | null;
 
 effectiveScopes
   export declare function effectiveScopes<P extends Principal>(principal: P, authorizer: Authorizer<P>): Promise<Scope[]>;
+
+GRANTS_NOTHING
+  export declare const GRANTS_NOTHING = "This credential no longer grants anything in this organisation.";
 
 impliedScopes
   export declare function impliedScopes(scopes: readonly Scope[]): Scope[];
@@ -875,6 +920,11 @@ Refusal
       scope: Scope;
       description: string;
   };
+
+RefusalWording
+  export interface RefusalWording {
+      grantsNothing?: string;
+  }
 
 Role
   export type Role = (typeof ROLES)[number];
@@ -905,6 +955,9 @@ SCOPES
       "ontology:write"
   ];
 
+unionScopes
+  export declare function unionScopes<P extends Principal>(principal: P, workspaceIds: readonly string[], authorizer: Authorizer<P>): Promise<Scope[]>;
+
 ## ./mcp (./dist/mcp/index.d.ts)
 
 addEvidenceTool
@@ -923,6 +976,7 @@ AskQuery
       maxResults?: number;
       actor: string;
       userId: string;
+      summary?: boolean;
   }
 
 AskResponse
@@ -954,6 +1008,18 @@ CORS_HEADERS
 
 credentialInUrl
   export declare function credentialInUrl(url: URL, tokenPrefixes?: readonly string[]): boolean;
+
+DENIED
+  export declare const DENIED = "This token is not valid for this workspace.";
+
+EMPTY_ACCOUNT
+  export declare const EMPTY_ACCOUNT = "There are no dockets in this account yet.";
+
+EMPTY_ACCOUNT_CALL
+  export declare const EMPTY_ACCOUNT_CALL = "There are no dockets in this account yet. Create one before using docket tools.";
+
+EMPTY_LIST_TOOL
+  export declare const EMPTY_LIST_TOOL: ToolDefinition;
 
 EVIDENCE_SCHEMA
   export declare const EVIDENCE_SCHEMA: {
@@ -1051,7 +1117,7 @@ MAX_BODY_BYTES
 McpHandlerOptions
   export interface McpHandlerOptions<P extends Principal = Principal, R extends McpResource = McpResource> {
       resourceUrl: string;
-      resource: R | null;
+      resource: R | null | ResourceResolver<P>;
       authenticator: Authenticator<P, R>;
       authorizer: Authorizer<P>;
       audit(principal: P): AuditSink;
@@ -1063,7 +1129,10 @@ McpHandlerOptions
           viewer: string;
           ontologyHistory: string;
       };
-      writerLabel?(principal: P): Promise<string>;
+      writerLabel?(principal: P): Promise<string | {
+          label: string;
+          principal?: string;
+      }>;
       limiter?: Limiter<P>;
       modelGate?: ModelGate<P>;
       refusedCredentials?: {
@@ -1075,15 +1144,27 @@ McpHandlerOptions
       ip?: string | null;
       userAgent?: string | null;
       startedAt?: number;
-      instructions?: string;
-      serverInfo?: {
-          name: string;
-          title?: string;
-          version: string;
-      };
+      instructions?: string | ((located: Located<P>) => string);
+      serverInfo?: ServerInfo | ((located: Located<P>) => ServerInfo);
+      toolOptions?(principal: P): ToolOptions;
+      registry?(offered: ToolRegistry, located: Located<P>): ToolRegistry;
+      unchosenSource?(located: Extract<Located<P>, {
+          kind: 'unchosen';
+      }>): CanonicalSource;
+      emptyListTool?: ToolDefinition;
+      protocolCheck?: 'after-scopes' | 'before-limit';
+      wording?: McpWording;
       appFile?: string;
       headers?: Record<string, string>;
       onError?(cause: unknown): void;
+  }
+
+McpWording
+  export interface McpWording {
+      grantsNothing?: string;
+      denied?: string;
+      emptyAccount?: string;
+      emptyAccountCall?: string;
   }
 
 MIN_CONFIDENCE_IGNORED
@@ -1238,6 +1319,13 @@ searchTool
 SERVER_INSTRUCTIONS
   export declare const SERVER_INSTRUCTIONS: string;
 
+ServerInfo
+  export interface ServerInfo {
+      name: string;
+      title?: string;
+      version: string;
+  }
+
 ServerTool
   export interface ServerTool {
       scope: Scope;
@@ -1251,7 +1339,7 @@ supersedeTool
   export declare function supersedeTool(context: ToolContext): ServerTool;
 
 ToolContext
-  export interface ToolContext {
+  export interface ToolContext extends ToolOptions {
       workspaceId: string;
       viewer: string;
       ontologyHistory: string;
@@ -1268,6 +1356,21 @@ ToolContext
           outcome: AuditOutcome;
           target: string[];
       }>): Promise<T>;
+  }
+
+ToolOptions
+  export interface ToolOptions {
+      resourceViewer?(id: string): string;
+      pendingView?: 'full' | 'summary';
+      pendingWhenSuperseded?: boolean;
+      auditProposalTargets?: 'resource' | 'both';
+      wording?: ToolWording;
+  }
+
+ToolWording
+  export interface ToolWording {
+      retireDescription?: string;
+      searchBehind?: string;
   }
 
 UNTRUSTED_NOTE
@@ -2290,6 +2393,7 @@ BoardOptions
       timeline?: readonly Pick<IngestEvent, 'documents'>[] | undefined;
       reranked?: number | undefined;
       signals?: Readonly<Record<string, 'semantic' | 'lexical'>> | undefined;
+      pendingOver?: 'matches' | 'matches-and-replaced' | undefined;
   }
 
 Candidate
@@ -2545,9 +2649,10 @@ QueryServiceDeps
       }>;
       instances: readonly string[];
       read?(ctx: StoreContext, workspaceId: string): Promise<ValidateResult>;
-      models?(query: A): Models | null;
+      models?(query: A): Models | null | Promise<Models | null>;
       reranker: Reranker | null;
       signals?: Readonly<Record<string, 'semantic' | 'lexical'>>;
+      pendingOver?: BoardOptions['pendingOver'];
       observe?(event: QueryEvent<S, A>): Promise<void> | void;
       log: Logger;
   }
@@ -2572,6 +2677,7 @@ ReconcileDeps
           open(scope: StoreScope, workspaceId: string): Promise<MemoryAdapter>;
           unavailable?(cause: unknown): boolean;
       }[];
+      storesName?: string;
       hooks?: {
           afterApply?(instance: string): Promise<void> | void;
       };
@@ -2676,7 +2782,7 @@ RETRIEVAL_CUT_MODEL
   export declare const RETRIEVAL_CUT_MODEL: CutModel;
 
 RETRIEVAL_FEATURES
-  export declare const RETRIEVAL_FEATURES: ("logit" | "probability" | "logitGap" | "topProbability" | "rerankRank" | "cosine" | "cosineGap" | "topCosine" | "semanticRank" | "coverage" | "lexicalShare" | "lexicalRank" | "both" | "semanticOnly" | "lexicalOnly")[];
+  export declare const RETRIEVAL_FEATURES: ("both" | "logit" | "probability" | "logitGap" | "topProbability" | "rerankRank" | "cosine" | "cosineGap" | "topCosine" | "semanticRank" | "coverage" | "lexicalShare" | "lexicalRank" | "semanticOnly" | "lexicalOnly")[];
 
 Scores
   export interface Scores {
