@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { GRANTS_NOTHING } from '../auth/effective.js'
 import type { Role } from '../auth/roles.js'
 import type { Scope } from '../auth/scopes.js'
-import type { AuditEventInput, AuditSink, Authorizer, Located, Principal, ReceivedMessage, ResourceResolver, StoreContext } from '../ports.js'
+import type { AuditEventInput, AuditSink, Authorizer, Located, Principal, ReceivedMessage, ResourceResolver, StoreContext, StoreRunner } from '../ports.js'
 import type { ServerTool, ToolContext } from './context.js'
 import { DENIED, EMPTY_ACCOUNT, EMPTY_ACCOUNT_CALL, EMPTY_LIST_TOOL, MAX_BODY_BYTES, PROTOCOL_VERSIONS, handleMcp, type McpHandlerOptions } from './handler.js'
+import type { QueryClient } from './query.js'
 import { SERVER_INSTRUCTIONS } from './tools/index.js'
 
 /*
@@ -310,8 +311,8 @@ describe('choosing the workspace from the message (G4)', () => {
   it('runs docket’s own tools against no workspace for an unchosen call, and against the chosen one otherwise', async () => {
     const store = { run: vi.fn(async () => ({ diagnostics: [], written: true })) }
     const query = { search: vi.fn(async () => ({ results: [], warnings: [] })), ask: vi.fn() }
-    const storeFor = vi.fn((_p: Principal) => store)
-    const queryFor = vi.fn((_p: Principal) => query)
+    const storeFor = vi.fn((_p: Principal) => store as unknown as StoreRunner)
+    const queryFor = vi.fn((_p: Principal) => query as unknown as QueryClient)
     const byWorkspace: Record<string, Scope[]> = { a: ['docket:read'], b: ['docket:read', 'docket:write', 'ontology:read', 'ontology:write'] }
     const role = vi.fn(async (): Promise<Role | null> => 'owner')
     const modelGate = { beforeModelCall: vi.fn(async () => undefined) }
