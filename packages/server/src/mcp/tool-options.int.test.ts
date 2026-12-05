@@ -4,8 +4,8 @@ import { ONTOLOGY_TEMPLATES, type ToolResult } from '@chrisjowen/docket'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { STORE_KINDS, TEST_PG_URL, createTestStore, seedWorkspace, type TestStore } from '../../test/postgres.js'
-import type { PeopleDirectory } from '../docket.js'
-import type { AuditOutcome, StoreContext } from '../ports.js'
+import { confidenceModel, type Ontology, type PeopleDirectory } from '../docket.js'
+import type { AuditOutcome, ConfidencePort, StoreContext } from '../ports.js'
 import { openProposals, supersedeResource, writeResource } from '../postgres/index.js'
 import type { Writer } from '../write/inputs.js'
 import type { ToolContext, ToolOptions } from './context.js'
@@ -16,13 +16,15 @@ const VIEWER = 'https://docket.test/o/acme/w/platform/graph'
 
 /*
  * The tool options a deployment shapes docket_get and docket_add_evidence
- * with (G5, G8), over Postgres: each absent answers as before.
+ * with (G5, G8), and the store's confidence port docket_get scores with
+ * (G12), over Postgres: each absent answers as before.
  */
 describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('tool options over $name', (kind) => {
   let org: TestStore
   let workspaceId: string
   const people: PeopleDirectory = { people: { dana: { attributes: { role: 'lead' } }, tom: { attributes: {} } } }
-  const as = <T>(fn: (ctx: StoreContext) => Promise<T>) => org.as((ctx) => fn({ ...ctx, people }))
+  let port: ConfidencePort | undefined
+  const as = <T>(fn: (ctx: StoreContext) => Promise<T>) => org.as((ctx) => fn({ ...ctx, people, ...(port ? { confidence: port } : {}) }))
   const writer = (principal: string): Writer => ({ workspaceId, actor: `token:${principal}`, label: `${principal}-agent`, channel: 'mcp', requestId: `req-${principal}`, principal })
   const audits: { outcome: AuditOutcome; target: string[] }[] = []
   let proposal: string
@@ -106,5 +108,33 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('tool options over $name', (kind
     expect(audits.at(-1)).toEqual({ outcome: 'invalid', target: [] })
     await addEvidence('nothing-like-it', { auditProposalTargets: 'both' })
     expect(audits.at(-1)).toEqual({ outcome: 'invalid', target: ['nothing-like-it'] })
+  })
+
+  it('docket_get scores the record with the store’s confidence port, and with docket’s people-only model without one', async () => {
+    const plain = await get('team.solo')
+    const confidence = (answer: Record<string, unknown>) => (answer.resource as { confidence: number }).confidence
+    // A port that is docket's own model answers exactly as no port does.
+    port = (ontology: Ontology) => confidenceModel(ontology, { people })
+    try {
+      expect(await get('team.solo')).toEqual(plain)
+      // A port that rates code evidence lower - as a deployment's registry may rate a source - scores team.solo's lower.
+      const asked: string[] = []
+      port = (ontology: Ontology, id: string) => {
+        asked.push(id)
+        const model = confidenceModel(ontology, { people })
+        return { ...model, policies: [...model.policies, { name: 'This repository is unprotected', when: { source: 'code' }, adjust: -0.2 }] }
+      }
+      const rated = await get('team.solo')
+      expect(asked).toContain(workspaceId)
+      expect(confidence(rated)).toBeLessThan(confidence(plain))
+      // Only the confidence changes: the rest of the answer is as without the port.
+      const { resource, ...rest } = rated
+      const { resource: was, ...plainRest } = plain
+      expect(rest).toEqual(plainRest)
+      expect({ ...(resource as object), confidence: 0, basis: null, evidence: null }).toEqual({ ...(was as object), confidence: 0, basis: null, evidence: null })
+    } finally {
+      port = undefined
+    }
+    expect(await get('team.solo')).toEqual(plain)
   })
 })

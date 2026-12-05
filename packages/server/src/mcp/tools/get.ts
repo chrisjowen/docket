@@ -1,6 +1,6 @@
 import { validate, type CanonicalSource, type Tool } from '@chrisjowen/docket'
 
-import { GET_DEFINITION, RESOURCE_SCHEMA, currentRecord, getArguments, resourceAnswer, splitDocument, type PendingView } from '../../docket.js'
+import { GET_DEFINITION, RESOURCE_SCHEMA, aggregate, currentRecord, getArguments, resourceAnswer, splitDocument, type PendingView } from '../../docket.js'
 import { documentHistory, listDocuments, readDocument, type OpenedDocument } from '../../postgres/documents.js'
 import { publishedOntology, workspaceResolvedConfig } from '../../postgres/source.js'
 import { liveSupersessions, openProposals } from '../../postgres/supersession.js'
@@ -51,6 +51,15 @@ export function getTool(context: ToolContext): ServerTool {
         const opened: (OpenedDocument | null)[] = []
         for (const record of records) opened.push(await readDocument(ctx, context.workspaceId, record.path))
         const read = await validate({ source: await resourceSource(ctx, context.workspaceId, opened) })
+        // A deployment's confidence port scores the record as the store scores everything else (`modelFor`):
+        // the same valid documents, merged again with its model. Merging gives the same diagnostics whatever the model.
+        const entities =
+          ctx.confidence && read.ontology
+            ? aggregate(
+                read.documents.filter((document) => !read.broken.has(document.path)),
+                await ctx.confidence(read.ontology, context.workspaceId)
+              ).entities
+            : read.entities
         const history = await Promise.all(
           records.map(async (record) =>
             (await documentHistory(ctx, context.workspaceId, record.id)).map((revision) => ({
@@ -75,11 +84,11 @@ export function getTool(context: ToolContext): ServerTool {
         const supersedes = [...supersessions.values()].filter((each) => each.supersededBy === id)
         // Proposals not yet fact: this record is still current, or not yet a replacement.
         const pending = await openProposals(ctx, context.workspaceId)
-        return { records, read, history: history.flat(), summary, own, current: current && currentId ? { id: currentId, ...current } : null, supersedes, pending }
+        return { records, read, entities, history: history.flat(), summary, own, current: current && currentId ? { id: currentId, ...current } : null, supersedes, pending }
       })
       if (!found) return failed(`There is no resource ${id} in this workspace. Call docket_search to find ids.`)
 
-      const { records, read, history, summary, own, current, supersedes, pending } = found
+      const { records, read, entities, history, summary, own, current, supersedes, pending } = found
       // A deployment may show a newer proposal on a record already out of date, and each proposal in brief.
       const replacement = own && !context.pendingWhenSuperseded ? undefined : pending.find((each) => each.id === id)
       const replaces = pending.filter((each) => each.by === id)
@@ -90,7 +99,7 @@ export function getTool(context: ToolContext): ServerTool {
       return resourceAnswer({
         id,
         viewer: context.resourceViewer ? context.resourceViewer(id) : context.viewer,
-        entity: read.entities.find((candidate) => candidate.id === id) ?? null,
+        entity: entities.find((candidate) => candidate.id === id) ?? null,
         ...(summary ? { summary } : {}),
         documents: records.map((record) => ({
           path: record.path,

@@ -2,6 +2,19 @@
 
 Changes to `@chrisjowen/docket-server`.
 
+## 0.15.1
+
+The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`.
+
+- `docket_get` scores the record with the store's confidence port
+  (`StoreContext.confidence`) when it has one, as the store already scores
+  supersede proposals and the ontology change check: the record's valid
+  documents are validated as before, then merged with the port's model in
+  place of docket's `confidenceModel` over the people directory. Evidence
+  from a source the deployment rates differently - a registered source, a
+  connected repository - now reads with the same confidence in `docket_get`
+  as everywhere else. Without a port the answer is 0.15.0's.
+
 ## 0.15.0
 
 The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`. A host can run its
