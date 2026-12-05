@@ -264,8 +264,18 @@ const isResolver = <P extends Principal, R extends McpResource>(resource: R | nu
   resource !== null && typeof (resource as Partial<ResourceResolver<P>>).locate === 'function'
 
 /** No workspace was named among several: nothing is read until the call names one. */
+const nameAWorkspace = (candidates: readonly string[]) => new Error(`Name a workspace: this account has ${candidates.join(', ')}.`)
+
+/** What an unchosen call's tools reach in place of a workspace's store and query service: refusals, so nothing is read or written. */
+function unchosenRunners(candidates: readonly string[]): { store: StoreRunner; query: QueryClient } {
+  const refuse = async (): Promise<never> => {
+    throw nameAWorkspace(candidates)
+  }
+  return { store: { run: refuse }, query: { search: refuse, ask: refuse } }
+}
+
 function unchosenSourceOf(located: { principal: Principal; candidates: readonly string[] }): CanonicalSource {
-  const refuse = () => new Error(`Name a workspace: this account has ${located.candidates.join(', ')}.`)
+  const refuse = () => nameAWorkspace(located.candidates)
   return {
     resolved: workspaceResolvedConfig(located.principal.workspaceId),
     async ontology() {
@@ -386,7 +396,8 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
     ...fields
   })
   const record = (fields: Pick<AuditEventInput, 'action' | 'outcome'> & Partial<AuditEventInput>) => sink.record(null, auditEvent(fields))
-  const store = at.kind === 'empty' ? null : options.store(caller)
+  const unchosen = at.kind === 'unchosen' ? unchosenRunners(at.candidates) : null
+  const store = at.kind === 'empty' ? null : (unchosen?.store ?? options.store(caller))
 
   // The body is read before the rate limit, which needs the method and tool, and the id its tool error answers.
   body ??= parseBody(await readBody(request))
@@ -452,7 +463,7 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
     viewer: links.viewer,
     ontologyHistory: links.ontologyHistory,
     store,
-    query: options.query(caller),
+    query: unchosen?.query ?? options.query(caller),
     beforeModelCall: async () => options.modelGate?.beforeModelCall(caller),
     actor: caller.actor,
     userId: caller.subject,

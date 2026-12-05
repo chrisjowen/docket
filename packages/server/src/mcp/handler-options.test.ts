@@ -307,6 +307,34 @@ describe('choosing the workspace from the message (G4)', () => {
     expect(sources).toEqual(['a,b'])
   })
 
+  it('runs docket’s own tools against no workspace for an unchosen call, and against the chosen one otherwise', async () => {
+    const store = { run: vi.fn(async () => ({ diagnostics: [], written: true })) }
+    const query = { search: vi.fn(async () => ({ results: [], warnings: [] })), ask: vi.fn() }
+    const storeFor = vi.fn((_p: Principal) => store)
+    const queryFor = vi.fn((_p: Principal) => query)
+    const docket = (resource: ResourceResolver) =>
+      setup({ resource, authorizer: grants({ a: ['docket:read'], b: ['docket:read', 'docket:write'] }), store: storeFor, query: queryFor, tools: undefined })
+    const run = docket(account(['a', 'b']))
+    const remember = { id: 'service.x', type: 'Service', title: 'X', evidence: [{ source: 'manual', note: 'seen' }] }
+    const answers = [
+      await run.post(rpc('tools/call', { name: 'docket_remember', arguments: remember })),
+      await run.post(rpc('tools/call', { name: 'docket_search', arguments: { query: 'x' } }))
+    ]
+    for (const answer of answers) {
+      const body = (await answer.json()) as { error?: { message: string }; result?: { content: { text: string }[] } }
+      expect(body.error?.message ?? body.result?.content[0]?.text).toBe('Name a workspace: this account has a, b.')
+    }
+    expect(storeFor).not.toHaveBeenCalled()
+    expect(queryFor).not.toHaveBeenCalled()
+    expect(store.run).not.toHaveBeenCalled()
+    expect(query.search).not.toHaveBeenCalled()
+
+    const chooseB: ResourceResolver = { locate: async () => ({ kind: 'chosen', principal: principal(ALL, 'b') }) }
+    await docket(chooseB).post(rpc('tools/call', { name: 'docket_remember', arguments: remember }))
+    expect(storeFor.mock.calls.map(([p]) => p.workspaceId)).toEqual(['b'])
+    expect(store.run).toHaveBeenCalledTimes(1)
+  })
+
   it('words instructions and server info for where the call landed', async () => {
     const run = setup({
       resource: account(['a', 'b']),
