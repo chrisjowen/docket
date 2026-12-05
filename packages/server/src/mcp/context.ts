@@ -12,7 +12,7 @@ import type { QueryClient } from './query.js'
  * data. The MCP handler makes one for each request; a deployment supplies the
  * store, the query service and the model gate behind it.
  */
-export interface ToolContext {
+export interface ToolContext extends ToolOptions {
   workspaceId: string
   /** The workspace's graph browser: `docket_search`'s `viewer`, where a resource opens at `#<id>`. */
   viewer: string
@@ -40,6 +40,47 @@ export interface ToolContext {
    * `fn` says how the call went and which resources it touched.
    */
   audited<T>(fn: (ctx: StoreContext) => Promise<{ value: T; outcome: AuditOutcome; target: string[] }>): Promise<T>
+}
+
+/**
+ * How a deployment shapes what the tools answer, where it differs from
+ * docket's own. Every option is output only, and absent means docket's own.
+ */
+export interface ToolOptions {
+  /**
+   * The link `docket_get` answers with for resource `id`: `context.viewer`
+   * when absent. docket's answer adds `#<id>` to it.
+   */
+  resourceViewer?(id: string): string
+  /**
+   * How `docket_get` reads a pending proposal: `full`, the open proposal as
+   * the store holds it (the default), or `summary`, just `proposal`, `by`,
+   * `reason`, `score`, `threshold` and `stale` (and `id` on `pendingReplaces`).
+   */
+  pendingView?: 'full' | 'summary'
+  /**
+   * Whether `docket_get` shows a newer proposal for a record that is already
+   * superseded (`pendingReplacement`): false by default.
+   */
+  pendingWhenSuperseded?: boolean
+  /**
+   * The audit target of `docket_add_evidence` on a supersede proposal:
+   * `resource`, the record the proposal would replace (the default, nothing
+   * when the proposal is not found), or `both`, that record and its
+   * replacement, and the supersession id itself when the proposal is not
+   * found.
+   */
+  auditProposalTargets?: 'resource' | 'both'
+  /** Words a deployment chooses for its tools: docket's own when absent. */
+  wording?: ToolWording
+}
+
+/** Words in the tools' definitions and answers that a deployment may choose. */
+export interface ToolWording {
+  /** `docket_retire`'s whole description: docket's says what is "written on this server". */
+  retireDescription?: string
+  /** `docket_search`'s note when the index is behind: "the server is still projecting the latest writes." by default. */
+  searchBehind?: string
 }
 
 /** A tool and the scope a call to it needs. */

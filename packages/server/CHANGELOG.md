@@ -2,6 +2,60 @@
 
 Changes to `@chrisjowen/docket-server`.
 
+## 0.15.0
+
+The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`. A host can run its
+MCP endpoints on `handleMcp` and its worker on `./runtime` without changing
+how they answer, as Docket Cloud's account and personal endpoints and worker
+need. Every addition is optional: a host that sets none of them gets 0.14.0's
+behaviour, which `src/mcp/handler-0.14.test.ts` checks byte for byte.
+
+- `Authorizer.allowedScopes(principal)` grants per workspace: when present
+  it replaces `roleScopes(role, writers)` in `effectiveScopes`, which then
+  reads neither `role` nor `ontologyWriters`. It is asked on every request
+  and never cached, intersects with the credential's (implied) scopes, and
+  an empty list is refused 401. `ToolContext.role()` still answers
+  `Authorizer.role`, the subject's role. `unionScopes(principal, ids,
+  authorizer)` is what any of several workspaces allows.
+- `checkScope(effective, needed, wording?)` and `McpHandlerOptions.wording`
+  word the 401s (`grantsNothing`, `denied`) and an empty account's answers.
+  `GRANTS_NOTHING` and `DENIED` are docket's words.
+- `handleMcp` reads a body as a stream: a declared length over
+  `MAX_BODY_BYTES` is not read, and a stream past it is cancelled, answered
+  413 as before. `Authenticator.isLive(bearer)` refuses a credential that is
+  live nowhere before the body is read. `protocolCheck: 'before-limit'`
+  checks `mcp-protocol-version` before the rate limit and the scopes.
+- `McpHandlerOptions.resource` may be a `ResourceResolver`: the body is read
+  first, and `locate(bearer, message)` answers with the principal and where
+  the call landed (`Located`): `chosen`; `unchosen`, offered the union of its
+  candidates' scopes, refused by its store, queries, model gate, role and
+  source until it names a workspace (`unchosenSource` replaces the source),
+  and audited with no workspace; or `empty`, answered without tools, a store or
+  a source (`emptyListTool`, `EMPTY_LIST_TOOL`, `EMPTY_ACCOUNT`,
+  `EMPTY_ACCOUNT_CALL`). `registry(offered, located)`, and `instructions`
+  and `serverInfo` as functions of `located`, word each. `Limiter.check` is
+  told where the call landed.
+- `McpHandlerOptions.toolOptions(principal)` (`ToolOptions`): `docket_get`'s
+  link (`resourceViewer`), its pending proposals in brief (`pendingView`)
+  and on a record already superseded (`pendingWhenSuperseded`);
+  `docket_add_evidence`'s audit target for proposal evidence
+  (`auditProposalTargets: 'both'`: the record and its replacement, or the
+  supersession id when the proposal is not found); and `wording` for
+  `docket_retire`'s description and `docket_search`'s behind note.
+- `writerLabel` may answer `{ label, principal }`, naming the person the
+  writer acts for, so that lookup waits for a write too.
+- `AskQuery.summary: false` answers `docket_ask` with the grounded retrieval,
+  its changes and pending proposals, and no synthesis call.
+  `QueryServiceDeps.models` may answer asynchronously, read as the question
+  is answered.
+- `BoardOptions.pendingOver` and `QueryServiceDeps.pendingOver`: `matches`
+  reports a search's open proposals on its matches alone;
+  `matches-and-replaced` (the default) also on the records they replaced.
+- `StoreScope.label` names a store in the outbox loop's log lines in place of
+  its id; the advisory lock keys keep the id. `ReconcileDeps.storesName`
+  words the recorded error when the stores cannot be reached ("the stores"
+  by default).
+
 ## 0.14.0
 
 The peer stays `@chrisjowen/docket` `>=0.16.0 <0.19.0`. The Postgres store's

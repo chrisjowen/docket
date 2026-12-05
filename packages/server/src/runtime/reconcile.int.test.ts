@@ -98,6 +98,15 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('reconciling a workspace over $n
     const unreachable = { ...projections, connect: async () => Promise.reject(new Error('dns failure')) }
     const result = await reconciler({ projections: unreachable }).reconcile(scope, workspaceId)
     expect(result.instances.map((instance) => instance.error)).toEqual(['the stores are not reachable: dns failure', 'the stores are not reachable: dns failure'])
+    // A deployment names its stores in what is recorded: the sync history, and a purge's error.
+    const named = await reconciler({ projections: unreachable, storesName: "the org's stores" }).reconcile(scope, workspaceId)
+    expect(named.instances.map((instance) => instance.error)).toEqual(["the org's stores are not reachable: dns failure", "the org's stores are not reachable: dns failure"])
+    const [recorded] = await test.as(({ tx }) => listSyncRuns(tx, workspaceId, 1))
+    expect(recorded?.instances.map((instance) => instance.error)).toEqual(["the org's stores are not reachable: dns failure", "the org's stores are not reachable: dns failure"])
+    expect(await reconciler({ projections: unreachable }).purge(scope, { workspaceId, failures: 0 })).toEqual({ error: 'the stores are not reachable: dns failure' })
+    expect(await reconciler({ projections: unreachable, storesName: "the org's stores" }).purge(scope, { workspaceId, failures: 0 })).toEqual({
+      error: "the org's stores are not reachable: dns failure"
+    })
   })
 
   it('rebuilds: resets the scope and replays every document', async () => {

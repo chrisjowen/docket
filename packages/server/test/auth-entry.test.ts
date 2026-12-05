@@ -15,6 +15,7 @@ describe('the ./auth entry', () => {
       expect(root[name as keyof typeof root]).toBe(auth[name])
     }
     expect(Object.keys(auth).sort()).toEqual([
+      'GRANTS_NOTHING',
       'ROLES',
       'SCOPES',
       'SCOPE_LABELS',
@@ -24,7 +25,8 @@ describe('the ./auth entry', () => {
       'isRole',
       'isScope',
       'parseScopeString',
-      'roleScopes'
+      'roleScopes',
+      'unionScopes'
     ])
   })
 })

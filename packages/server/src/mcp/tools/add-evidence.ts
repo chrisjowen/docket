@@ -13,9 +13,18 @@ export function addEvidenceTool(context: ToolContext): ServerTool {
       const input = addEvidenceArguments(raw)
       const writer = await context.writer()
       if (isProposalEvidence(input)) {
+        // Who replaced what; with `both`, a proposal not found is still named by its id.
+        const proposalTarget = (proposal?: { resource: string; supersededBy: string }): string[] =>
+          context.auditProposalTargets === 'both'
+            ? proposal
+              ? [proposal.resource, proposal.supersededBy]
+              : [input.supersession]
+            : proposal
+              ? [proposal.resource]
+              : []
         const result = await context.audited(async (ctx) => {
           const value = await addProposalEvidence(ctx, writer, input)
-          return { value, outcome: hasErrors(value.diagnostics) ? 'invalid' : 'ok', target: value.proposal ? [value.proposal.resource] : [] }
+          return { value, outcome: hasErrors(value.diagnostics) ? 'invalid' : 'ok', target: proposalTarget(value.proposal) }
         })
         return proposalEvidenceAnswer(input, context.viewer, result)
       }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Authorizer, Principal } from '../ports.js'
-import { checkScope, effectiveScopes } from './effective.js'
+import { GRANTS_NOTHING, checkScope, effectiveScopes, unionScopes } from './effective.js'
 import type { Role } from './roles.js'
 import type { Scope } from './scopes.js'
 
@@ -19,7 +19,7 @@ describe('effectiveScopes', () => {
   /** Roles and the workspace's setting, read afresh on every call, as a deployment's authorizer does. */
   function members(roles: Record<string, Role>, writers: readonly Role[] = []) {
     const state = { roles: { ...roles } as Record<string, Role | undefined>, writers: [...writers] as Role[], askedFor: [] as string[] }
-    const authorizer: Required<Authorizer> = {
+    const authorizer: Required<Pick<Authorizer, 'role' | 'ontologyWriters'>> = {
       role: async (p) => state.roles[p.subject] ?? null,
       ontologyWriters: async (workspaceId) => {
         state.askedFor.push(workspaceId)
@@ -98,5 +98,79 @@ describe('effectiveScopes', () => {
     const token: OrgPrincipal = { ...principal('ed', ['docket:read']), orgId: 'orga' }
     expect(await effectiveScopes(token, authorizer)).toEqual(['docket:read', 'ontology:read'])
     expect(seen).toEqual(['orga'])
+  })
+})
+
+describe('effectiveScopes with allowedScopes', () => {
+  const token = (scopes: Scope[], workspaceId = 'ws1'): Principal => ({ subject: 'u1', workspaceId, scopes, actor: 'token:u1' })
+
+  /** An authorizer that grants per workspace, and counts what it was asked. */
+  function grants(allowed: Record<string, readonly Scope[]>, role: Role | null = 'viewer') {
+    const asked = { role: 0, writers: 0, allowed: [] as string[] }
+    const authorizer: Required<Authorizer> = {
+      role: async () => {
+        asked.role += 1
+        return role
+      },
+      ontologyWriters: async () => {
+        asked.writers += 1
+        return ['owner', 'admin', 'editor', 'viewer']
+      },
+      allowedScopes: async (p) => {
+        asked.allowed.push(p.workspaceId)
+        return allowed[p.workspaceId] ?? []
+      }
+    }
+    return { asked, authorizer, allowed }
+  }
+
+  it('replaces the role’s scopes: neither role nor ontologyWriters is read', async () => {
+    const { asked, authorizer } = grants({ ws1: ['docket:read', 'docket:write'] }, 'owner')
+    expect(await effectiveScopes(token(['docket:read', 'docket:write', 'ontology:write']), authorizer)).toEqual(['docket:read', 'docket:write'])
+    expect(asked).toEqual({ role: 0, writers: 0, allowed: ['ws1'] })
+  })
+
+  it('intersects with the credential’s scopes, in SCOPES order, with implied scopes on the credential side only', async () => {
+    const { authorizer } = grants({ ws1: ['ontology:write', 'docket:write', 'docket:read', 'ontology:read'] })
+    // docket:read implies ontology:read on the credential.
+    expect(await effectiveScopes(token(['docket:read']), authorizer)).toEqual(['docket:read', 'ontology:read'])
+    expect(await effectiveScopes(token(['ontology:write', 'docket:read']), authorizer)).toEqual(['docket:read', 'ontology:read', 'ontology:write'])
+    // The allowed list is taken as it is: what it leaves out is not added back by implication.
+    const narrow = grants({ ws1: ['docket:read', 'ontology:write'] })
+    expect(await effectiveScopes(token(['docket:read', 'ontology:write']), narrow.authorizer)).toEqual(['docket:read', 'ontology:write'])
+  })
+
+  it('grants nothing on an empty list: the 401 of checkScope', async () => {
+    const { authorizer } = grants({ ws1: [] }, 'owner')
+    const effective = await effectiveScopes(token(['docket:read', 'docket:write']), authorizer)
+    expect(effective).toEqual([])
+    expect(checkScope(effective, 'docket:read')).toMatchObject({ status: 401, error: 'invalid_token', description: GRANTS_NOTHING })
+    expect(checkScope(effective, 'docket:read', { grantsNothing: 'This credential no longer grants anything in this workspace.' })).toMatchObject({
+      status: 401,
+      description: 'This credential no longer grants anything in this workspace.'
+    })
+  })
+
+  it('lets a viewer write where its grant says so', async () => {
+    const { authorizer } = grants({ ws1: ['docket:read', 'docket:write'] }, 'viewer')
+    expect(checkScope(await effectiveScopes(token(['docket:read', 'docket:write']), authorizer), 'docket:write')).toBeNull()
+  })
+
+  it('is asked on every call, never cached: a lowered grant narrows a live credential from its next call', async () => {
+    const { asked, authorizer, allowed } = grants({ ws1: ['docket:read', 'docket:write'] })
+    const live = token(['docket:read', 'docket:write'])
+    expect(checkScope(await effectiveScopes(live, authorizer), 'docket:write')).toBeNull()
+    allowed.ws1 = ['docket:read']
+    expect(checkScope(await effectiveScopes(live, authorizer), 'docket:write')).toMatchObject({ status: 403 })
+    delete allowed.ws1
+    expect(checkScope(await effectiveScopes(live, authorizer), 'docket:read')).toMatchObject({ status: 401 })
+    expect(asked.allowed).toEqual(['ws1', 'ws1', 'ws1'])
+  })
+
+  it('offers an unchosen call the union over its candidates, asking once per candidate', async () => {
+    const { asked, authorizer } = grants({ a: ['docket:read'], b: ['docket:read', 'docket:write'], c: [] })
+    expect(await unionScopes(token(['docket:read', 'docket:write'], 'a'), ['a', 'b', 'c'], authorizer)).toEqual(['docket:read', 'docket:write'])
+    expect(asked.allowed).toEqual(['a', 'b', 'c'])
+    expect(await unionScopes(token(['docket:read'], 'a'), ['c'], authorizer)).toEqual([])
   })
 })

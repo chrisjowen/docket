@@ -1,6 +1,6 @@
 import { validate, type CanonicalSource, type Tool } from '@chrisjowen/docket'
 
-import { GET_DEFINITION, RESOURCE_SCHEMA, currentRecord, getArguments, resourceAnswer, splitDocument } from '../../docket.js'
+import { GET_DEFINITION, RESOURCE_SCHEMA, currentRecord, getArguments, resourceAnswer, splitDocument, type PendingView } from '../../docket.js'
 import { documentHistory, listDocuments, readDocument, type OpenedDocument } from '../../postgres/documents.js'
 import { publishedOntology, workspaceResolvedConfig } from '../../postgres/source.js'
 import { liveSupersessions, openProposals } from '../../postgres/supersession.js'
@@ -80,11 +80,16 @@ export function getTool(context: ToolContext): ServerTool {
       if (!found) return failed(`There is no resource ${id} in this workspace. Call docket_search to find ids.`)
 
       const { records, read, history, summary, own, current, supersedes, pending } = found
-      const replacement = own ? undefined : pending.find((each) => each.id === id)
+      // A deployment may show a newer proposal on a record already out of date, and each proposal in brief.
+      const replacement = own && !context.pendingWhenSuperseded ? undefined : pending.find((each) => each.id === id)
       const replaces = pending.filter((each) => each.by === id)
+      const view = (each: (typeof pending)[number]): PendingView =>
+        context.pendingView === 'summary'
+          ? { proposal: each.proposal, by: each.by, reason: each.reason, score: each.score, threshold: each.threshold, stale: each.stale }
+          : each
       return resourceAnswer({
         id,
-        viewer: context.viewer,
+        viewer: context.resourceViewer ? context.resourceViewer(id) : context.viewer,
         entity: read.entities.find((candidate) => candidate.id === id) ?? null,
         ...(summary ? { summary } : {}),
         documents: records.map((record) => ({
@@ -106,8 +111,8 @@ export function getTool(context: ToolContext): ServerTool {
             }
           : {}),
         supersedes: supersedes.map((each) => ({ id: each.resourceId, validUntil: each.validUntil, reason: each.reason })),
-        ...(replacement ? { pendingReplacement: replacement } : {}),
-        ...(replaces.length ? { pendingReplaces: replaces.map((each) => ({ ...each, id: each.id })) } : {})
+        ...(replacement ? { pendingReplacement: view(replacement) } : {}),
+        ...(replaces.length ? { pendingReplaces: replaces.map((each) => ({ ...view(each), id: each.id })) } : {})
       })
     }
   }

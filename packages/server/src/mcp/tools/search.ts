@@ -23,7 +23,7 @@ export function searchTool(context: ToolContext): ServerTool {
           viewer: context.viewer,
           ...(scope.minConfidence !== undefined ? { warnings: [...searched.warnings, MIN_CONFIDENCE_IGNORED] } : {})
         }
-        return searchAnswer(found, { behind: 'the server is still projecting the latest writes.' })
+        return searchAnswer(found, { behind: context.wording?.searchBehind ?? 'the server is still projecting the latest writes.' })
       } catch (cause) {
         if (cause instanceof QueryError) return failed(`The docket could not be searched: ${cause.message}`)
         throw cause

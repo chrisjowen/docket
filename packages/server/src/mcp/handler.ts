@@ -1,13 +1,29 @@
-import { createMcpServer, type CanonicalSource } from '@chrisjowen/docket'
+import { createMcpServer, type CanonicalSource, type ToolDefinition, type ToolRegistry } from '@chrisjowen/docket'
 
-import { checkScope, effectiveScopes, type Refusal } from '../auth/effective.js'
-import type { AuditEventInput, AuditOutcome, AuditSink, Authenticator, Authorizer, Limiter, McpMessage, McpResource, ModelGate, Principal, StoreContext, StoreRunner } from '../ports.js'
+import { checkScope, effectiveScopes, unionScopes, type Refusal } from '../auth/effective.js'
+import type { Scope } from '../auth/scopes.js'
+import type {
+  AuditEventInput,
+  AuditOutcome,
+  AuditSink,
+  Authenticator,
+  Authorizer,
+  Limiter,
+  Located,
+  McpMessage,
+  McpResource,
+  ModelGate,
+  Principal,
+  ReceivedMessage,
+  ResourceResolver,
+  StoreContext,
+  StoreRunner
+} from '../ports.js'
 import { readDocuments } from '../postgres/documents.js'
 import { publishedOntology, workspaceResolvedConfig } from '../postgres/source.js'
 import type { Writer } from '../write/inputs.js'
 import { isObject } from './args.js'
-import type { ToolContext } from './context.js'
-import type { ServerTool } from './context.js'
+import type { ServerTool, ToolContext, ToolOptions } from './context.js'
 import type { QueryClient } from './query.js'
 import { SERVER_INSTRUCTIONS, registryFor, scopeOf, serverTools } from './tools/index.js'
 
@@ -80,8 +96,14 @@ export function bearerChallenge(resourceUrl: string, refusal?: { error: 'invalid
 export interface McpHandlerOptions<P extends Principal = Principal, R extends McpResource = McpResource> {
   /** The MCP resource's canonical URL, which challenges point at. */
   resourceUrl: string
-  /** The workspace the request's path names; null when there is none, which refuses the credential. */
-  resource: R | null
+  /**
+   * The workspace the request's path names; null when there is none, which
+   * refuses the credential. Or, at an endpoint that chooses its workspace
+   * from the message (an account's or a person's), a resolver: the body is
+   * then read and parsed first, and the resolver finds the principal and
+   * where the call lands in place of `authenticator.resolve`.
+   */
+  resource: R | null | ResourceResolver<P>
   authenticator: Authenticator<P, R>
   authorizer: Authorizer<P>
   /** Where the principal's audit events go. */
@@ -101,8 +123,13 @@ export interface McpHandlerOptions<P extends Principal = Principal, R extends Mc
   query(principal: P): QueryClient
   /** The principal's workspace pages, linked from results. */
   links(principal: P): { viewer: string; ontologyHistory: string }
-  /** How evidence names the principal's writes; the principal's actor when absent. */
-  writerLabel?(principal: P): Promise<string>
+  /**
+   * How evidence names the principal's writes; the principal's actor when
+   * absent. Asked only when a write tool runs. It may also name the person
+   * the writer acts for (`principal`), in place of `principal.actsFor`, so
+   * that lookup waits for a write too.
+   */
+  writerLabel?(principal: P): Promise<string | { label: string; principal?: string }>
   /** The deployment's rate limits: a response to send instead, which it has audited itself. */
   limiter?: Limiter<P>
   /** Runs before every model call a tool makes. */
@@ -123,8 +150,27 @@ export interface McpHandlerOptions<P extends Principal = Principal, R extends Mc
   userAgent?: string | null
   /** When the request started (`performance.now()`), for the audit event's latency. */
   startedAt?: number
-  instructions?: string
-  serverInfo?: { name: string; title?: string; version: string }
+  /** `initialize`'s instructions: `SERVER_INSTRUCTIONS` by default; a function words them for where the call landed. */
+  instructions?: string | ((located: Located<P>) => string)
+  /** `initialize`'s `serverInfo`: docket's by default. */
+  serverInfo?: ServerInfo | ((located: Located<P>) => ServerInfo)
+  /** How the tools' answers differ from docket's own, for the principal: none by default. */
+  toolOptions?(principal: P): ToolOptions
+  /** The tools offered where the call landed, from those its scopes reach: those, unchanged, by default. */
+  registry?(offered: ToolRegistry, located: Located<P>): ToolRegistry
+  /** What an `unchosen` call reads: by default, a source that asks the caller to name a workspace. */
+  unchosenSource?(located: Extract<Located<P>, { kind: 'unchosen' }>): CanonicalSource
+  /** The one tool an `empty` account lists: `docket_list` by default. */
+  emptyListTool?: ToolDefinition
+  /**
+   * When the `mcp-protocol-version` header is checked: `after-scopes`, once
+   * the rate limit and the credential's scopes have passed (the default), or
+   * `before-limit`, first, so an unsupported version is answered 400 even
+   * when the caller is rate limited.
+   */
+  protocolCheck?: 'after-scopes' | 'before-limit'
+  /** How refusals and an empty account's answers are worded: docket's own when absent. */
+  wording?: McpWording
   /** The MCP app's built page, as docket's `createMcpServer` takes it. */
   appFile?: string
   /** Headers added to every response; CORS by default. */
@@ -133,7 +179,40 @@ export interface McpHandlerOptions<P extends Principal = Principal, R extends Mc
   onError?(cause: unknown): void
 }
 
-type Message = { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
+/** An MCP server's `serverInfo`. */
+export interface ServerInfo {
+  name: string
+  title?: string
+  version: string
+}
+
+/** Words an MCP endpoint answers with that a deployment may choose. */
+export interface McpWording {
+  /** Why a credential that no longer grants anything here is refused (401). */
+  grantsNothing?: string
+  /** Why a credential that reaches nothing here is refused (401): "This token is not valid for this workspace." by default. */
+  denied?: string
+  /** What an empty account's list tool answers: "There are no dockets in this account yet." by default. */
+  emptyAccount?: string
+  /** What an empty account answers any other tool call: "There are no dockets in this account yet. Create one before using docket tools." by default. */
+  emptyAccountCall?: string
+}
+
+export const DENIED = 'This token is not valid for this workspace.'
+export const EMPTY_ACCOUNT = 'There are no dockets in this account yet.'
+export const EMPTY_ACCOUNT_CALL = 'There are no dockets in this account yet. Create one before using docket tools.'
+
+/** The list tool an empty account offers: it lists nothing. */
+export const EMPTY_LIST_TOOL: ToolDefinition = {
+  name: 'docket_list',
+  title: 'List dockets',
+  description: 'Lists the dockets in this account that you may use. This account is empty.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true }
+}
+
+type Message = ReceivedMessage
+type Body = { message: Message } | { invalid: 'too-large' | 'not-json' | 'batch' }
 type JsonRpcResponse = { jsonrpc: '2.0'; id: unknown; result?: Record<string, unknown>; error?: { code: number; message: string } }
 
 /** A request's JSON-RPC id, as a refusal echoes it: a string or a number, else null. */
@@ -144,6 +223,79 @@ function outcomeOf(response: JsonRpcResponse | null): AuditOutcome {
   if (!response) return 'ok'
   if (response.error) return response.error.code === -32602 || response.error.code === -32600 ? 'invalid' : 'error'
   return response.result?.isError === true ? 'error' : 'ok'
+}
+
+/**
+ * The request body as text, or null once it passes `MAX_BODY_BYTES`: a
+ * declared length over it is never read, and a stream is read in chunks and
+ * cancelled once it passes it, never buffered beyond.
+ */
+async function readBody(request: Request): Promise<string | null> {
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return null
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  // As `Request.text()` decodes: UTF-8, a byte order mark dropped.
+  return new TextDecoder().decode(Buffer.concat(chunks))
+}
+
+function parseBody(text: string | null): Body {
+  if (text === null) return { invalid: 'too-large' }
+  try {
+    const parsed = JSON.parse(text) as unknown
+    return Array.isArray(parsed) ? { invalid: 'batch' } : { message: parsed as Message }
+  } catch {
+    return { invalid: 'not-json' }
+  }
+}
+
+const isResolver = <P extends Principal, R extends McpResource>(resource: R | null | ResourceResolver<P>): resource is ResourceResolver<P> =>
+  resource !== null && typeof (resource as Partial<ResourceResolver<P>>).locate === 'function'
+
+/** No workspace was named among several: nothing is read until the call names one. */
+const nameAWorkspace = (candidates: readonly string[]) => new Error(`Name a workspace: this account has ${candidates.join(', ')}.`)
+
+/** What an unchosen call's tools reach in place of a workspace's store, query service, model gate, role and writer: refusals, so nothing is read or written. */
+function unchosenRunners(candidates: readonly string[]): Pick<ToolContext, 'store' | 'query' | 'beforeModelCall' | 'role' | 'writer'> {
+  const refuse = async (): Promise<never> => {
+    throw nameAWorkspace(candidates)
+  }
+  return { store: { run: refuse }, query: { search: refuse, ask: refuse }, beforeModelCall: refuse, role: refuse, writer: refuse }
+}
+
+function unchosenSourceOf(located: { principal: Principal; candidates: readonly string[] }): CanonicalSource {
+  const refuse = () => nameAWorkspace(located.candidates)
+  return {
+    resolved: workspaceResolvedConfig(located.principal.workspaceId),
+    async ontology() {
+      throw refuse()
+    },
+    async *documents() {
+      throw refuse()
+    }
+  }
+}
+
+let docketServerInfo: Promise<ServerInfo> | undefined
+/** The `serverInfo` docket's own MCP server answers with: an empty account's, by default. */
+function defaultServerInfo(): Promise<ServerInfo> {
+  docketServerInfo ??= (async () => {
+    const server = createMcpServer({ source: unchosenSourceOf({ principal: { subject: '', workspaceId: '', scopes: [], actor: '' }, candidates: [] }), tools: {} })
+    const answered = (await server.handle({ jsonrpc: '2.0', id: 0, method: 'initialize', params: {} })) as JsonRpcResponse | null
+    return answered?.result?.serverInfo as ServerInfo
+  })()
+  return docketServerInfo
 }
 
 /** The workspace's canonical documents, each read in a store transaction of its own. */
@@ -207,18 +359,36 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
   }
   const bearer = bearerOf(request)
   if (!bearer) return refusal(null)
-
-  const principal = options.resource ? await options.authenticator.resolve(bearer, options.resource) : null
-  if (!principal) {
+  const denied = async () => {
     await options.refusedCredentials?.record('mcp.auth', 'denied')
-    return refusal({ status: 401, error: 'invalid_token', description: 'This token is not valid for this workspace.' })
+    return refusal({ status: 401, error: 'invalid_token', description: options.wording?.denied ?? DENIED })
   }
+  // A credential that is live nowhere is refused before its body is read.
+  if (options.authenticator.isLive && !(await options.authenticator.isLive(bearer))) return denied()
 
-  const sink = options.audit(principal)
-  const store = options.store(principal)
+  // An endpoint that chooses its workspace from the message reads it first; one named by its path, once the credential resolved.
+  const resolver = isResolver<P, R>(options.resource) ? options.resource : null
+  let body: Body | undefined
+  let located: Located<P> | null = null
+  let principal: P | null
+  if (resolver) {
+    body = parseBody(await readBody(request))
+    located = await resolver.locate(bearer, 'message' in body && isObject(body.message) ? body.message : null)
+    principal = located?.principal ?? null
+  } else {
+    const resource = options.resource as R | null
+    principal = resource ? await options.authenticator.resolve(bearer, resource) : null
+  }
+  if (!principal) return denied()
+  const caller: P = principal
+  const at: Located<P> = located ?? { kind: 'chosen', principal: caller }
+
+  const sink = options.audit(caller)
+  // Only a workspace the call runs against is named in the log: not an empty account's, nor an unchosen call's anchor.
+  const auditedWorkspace = at.kind === 'chosen' ? caller.workspaceId : null
   const auditEvent = (fields: Pick<AuditEventInput, 'action' | 'outcome'> & Partial<AuditEventInput>): AuditEventInput => ({
-    workspaceId: principal.workspaceId,
-    actor: principal.actor,
+    workspaceId: auditedWorkspace,
+    actor: caller.actor,
     ip: options.ip ?? null,
     userAgent: options.userAgent ?? null,
     requestId: options.requestId,
@@ -226,19 +396,11 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
     ...fields
   })
   const record = (fields: Pick<AuditEventInput, 'action' | 'outcome'> & Partial<AuditEventInput>) => sink.record(null, auditEvent(fields))
+  const unchosen = at.kind === 'unchosen' ? unchosenRunners(at.candidates) : null
+  const store = at.kind === 'empty' ? null : (unchosen?.store ?? options.store(caller))
 
   // The body is read before the rate limit, which needs the method and tool, and the id its tool error answers.
-  const text = await request.text()
-  let body: { message: Message } | { invalid: 'too-large' | 'not-json' | 'batch' }
-  if (Buffer.byteLength(text) > MAX_BODY_BYTES) body = { invalid: 'too-large' }
-  else {
-    try {
-      const parsed = JSON.parse(text) as unknown
-      body = Array.isArray(parsed) ? { invalid: 'batch' } : { message: parsed as Message }
-    } catch {
-      body = { invalid: 'not-json' }
-    }
-  }
+  body ??= parseBody(await readBody(request))
   const message = 'message' in body && isObject(body.message) ? body.message : null
   const method = message && typeof message.method === 'string' ? message.method : 'invalid'
   const params = message && isObject(message.params) ? message.params : {}
@@ -247,31 +409,81 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
   const args = method === 'tools/call' ? (params.arguments ?? {}) : params
   // The resource a call names (docket_get and the write tools take an id), for the audit log.
   const target = toolName && isObject(params.arguments) && typeof params.arguments.id === 'string' ? [params.arguments.id.slice(0, 200)] : []
+  const checkMessage: McpMessage = { jsonrpc: '2.0', id: jsonRpcId(message?.id), method, params }
+  const limit = async (): Promise<Response | null> => {
+    const limited = await (located ? options.limiter?.check(caller, checkMessage, { located }) : options.limiter?.check(caller, checkMessage))
+    if (limited) for (const [name, value] of Object.entries(headers)) limited.headers.set(name, value)
+    return limited ?? null
+  }
+  const protocol = async (): Promise<Response | null> => {
+    const version = request.headers.get('mcp-protocol-version')
+    if (!version || PROTOCOL_VERSIONS.includes(version)) return null
+    await record({ action: 'mcp.protocol', outcome: 'invalid' })
+    return respond(400, {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: `Unsupported MCP-Protocol-Version ${version}; this server speaks ${PROTOCOL_VERSIONS.join(', ')}.` }
+    })
+  }
+  const protocolFirst = options.protocolCheck === 'before-limit'
+  const instructionsFor = () => (typeof options.instructions === 'function' ? options.instructions(at) : (options.instructions ?? SERVER_INSTRUCTIONS))
+  const serverInfoFor = () => (typeof options.serverInfo === 'function' ? options.serverInfo(at) : options.serverInfo)
+
+  if (protocolFirst) {
+    const unsupported = await protocol()
+    if (unsupported) return unsupported
+  }
+
+  // An account with no workspace yet answers without tools, a store or a source.
+  if (at.kind === 'empty' || !store) {
+    const limited = await limit()
+    if (limited) return limited
+    if (!protocolFirst) {
+      const unsupported = await protocol()
+      if (unsupported) return unsupported
+    }
+    const response = await emptyAnswer(body, message, method, params, toolName, {
+      listTool: options.emptyListTool ?? EMPTY_LIST_TOOL,
+      listed: options.wording?.emptyAccount ?? EMPTY_ACCOUNT,
+      refused: options.wording?.emptyAccountCall ?? EMPTY_ACCOUNT_CALL,
+      instructions: instructionsFor(),
+      serverInfo: serverInfoFor() ?? (await defaultServerInfo())
+    })
+    await record({ action, outcome: outcomeOf(response) })
+    return response ? respond(200, response) : respond(202, null)
+  }
 
   // A write tool records this request's audit event in its own transaction; otherwise the request is audited at the end.
   let audited = false
   let writer: Promise<Writer> | null = null
-  const links = options.links(principal)
+  const links = options.links(caller)
   const context: ToolContext = {
-    workspaceId: principal.workspaceId,
+    ...options.toolOptions?.(caller),
+    workspaceId: caller.workspaceId,
     viewer: links.viewer,
     ontologyHistory: links.ontologyHistory,
     store,
-    query: options.query(principal),
-    beforeModelCall: async () => options.modelGate?.beforeModelCall(principal),
-    actor: principal.actor,
-    userId: principal.subject,
-    ...(principal.actsFor !== undefined ? { actsFor: principal.actsFor } : {}),
-    writer: () =>
-      (writer ??= (options.writerLabel ? options.writerLabel(principal) : Promise.resolve(principal.actor)).then((label) => ({
-        workspaceId: principal.workspaceId,
-        actor: principal.actor,
-        label,
-        channel: 'mcp' as const,
-        requestId: options.requestId,
-        ...(principal.actsFor !== undefined ? { principal: principal.actsFor } : {})
-      }))),
-    role: () => options.authorizer.role(principal),
+    query: unchosen?.query ?? options.query(caller),
+    beforeModelCall: unchosen?.beforeModelCall ?? (async () => options.modelGate?.beforeModelCall(caller)),
+    actor: caller.actor,
+    userId: caller.subject,
+    ...(caller.actsFor !== undefined ? { actsFor: caller.actsFor } : {}),
+    writer:
+      unchosen?.writer ??
+      (() =>
+        (writer ??= (options.writerLabel ? options.writerLabel(caller) : Promise.resolve(caller.actor)).then((labelled) => {
+          const label = typeof labelled === 'string' ? labelled : labelled.label
+          const person = (typeof labelled === 'string' ? undefined : labelled.principal) ?? caller.actsFor
+          return {
+            workspaceId: caller.workspaceId,
+            actor: caller.actor,
+            label,
+            channel: 'mcp' as const,
+            requestId: options.requestId,
+            ...(person !== undefined ? { principal: person } : {})
+          }
+        }))),
+    role: unchosen?.role ?? (() => options.authorizer.role(caller)),
     audited: async <T>(fn: (ctx: StoreContext) => Promise<{ value: T; outcome: AuditOutcome; target: string[] }>) => {
       const value = await store.run(async (ctx) => {
         const done = await fn(ctx)
@@ -282,29 +494,23 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
       return value
     }
   }
-  const tools = options.tools ? options.tools(context, principal) : serverTools(context)
+  const tools = options.tools ? options.tools(context, caller) : serverTools(context)
 
-  const limited = await options.limiter?.check(principal, { jsonrpc: '2.0', id: jsonRpcId(message?.id), method, params })
-  if (limited) {
-    for (const [name, value] of Object.entries(headers)) limited.headers.set(name, value)
-    return limited
-  }
+  const limited = await limit()
+  if (limited) return limited
 
   // ontology:write is effective only while the workspace's setting names the owner's role: read on every call.
-  const effective = await effectiveScopes(principal, options.authorizer)
+  // A call that names no workspace among several is offered what any of them allows.
+  const effective: Scope[] =
+    at.kind === 'unchosen' ? await unionScopes(caller, at.candidates, options.authorizer) : await effectiveScopes(caller, options.authorizer)
   if (effective.length === 0) {
     await record({ action: 'mcp.auth', outcome: 'denied' })
-    return refusal(checkScope(effective, 'docket:read'))
+    return refusal(checkScope(effective, 'docket:read', options.wording))
   }
 
-  const version = request.headers.get('mcp-protocol-version')
-  if (version && !PROTOCOL_VERSIONS.includes(version)) {
-    await record({ action: 'mcp.protocol', outcome: 'invalid' })
-    return respond(400, {
-      jsonrpc: '2.0',
-      id: null,
-      error: { code: -32600, message: `Unsupported MCP-Protocol-Version ${version}; this server speaks ${PROTOCOL_VERSIONS.join(', ')}.` }
-    })
+  if (!protocolFirst) {
+    const unsupported = await protocol()
+    if (unsupported) return unsupported
   }
 
   if ('invalid' in body) {
@@ -316,15 +522,22 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
 
   // A tool the credential's effective scopes do not reach is refused as the MCP authorization spec says: 403 insufficient_scope.
   const needed = toolName ? scopeOf(tools, toolName) : null
-  const refused = needed ? checkScope(effective, needed) : null
+  const refused = needed ? checkScope(effective, needed, options.wording) : null
   if (refused) {
     await record({ action, outcome: 'denied', args, target })
     return refusal(refused)
   }
 
-  const source = options.source ? options.source(principal) : storeSource(store, principal.workspaceId)
+  const source =
+    at.kind === 'unchosen'
+      ? (options.unchosenSource?.(at) ?? unchosenSourceOf(at))
+      : options.source
+        ? options.source(caller)
+        : storeSource(store, caller.workspaceId)
+  const offered = registryFor(tools, effective)
+  const registry = options.registry ? options.registry(offered, at) : offered
   // A deployment's own tools link their results to its viewer through the MCP server's context.
-  const server = createMcpServer({ source, tools: registryFor(tools, effective), appFile: options.appFile, ...(options.tools ? { viewer: links.viewer } : {}) })
+  const server = createMcpServer({ source, tools: registry, appFile: options.appFile, ...(options.tools ? { viewer: links.viewer } : {}) })
   let response: JsonRpcResponse | null
   try {
     response = (await server.handle(body.message)) as JsonRpcResponse | null
@@ -333,12 +546,13 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
     response = { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32603, message: 'The server failed to answer.' } }
   }
   if (method === 'initialize' && response?.result) {
+    const serverInfo = serverInfoFor()
     response = {
       ...response,
       result: {
         ...response.result,
-        instructions: options.instructions ?? SERVER_INSTRUCTIONS,
-        ...(options.serverInfo ? { serverInfo: options.serverInfo } : {})
+        instructions: instructionsFor(),
+        ...(serverInfo ? { serverInfo } : {})
       }
     }
   }
@@ -346,4 +560,45 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
   // A notification or a response sent to the server: accepted, nothing to say (Streamable HTTP).
   if (!response) return respond(202, null)
   return respond(200, response)
+}
+
+/**
+ * What an account with no workspace yet answers: enough for a client to
+ * initialize and find that out without creating one. A body that is not one
+ * JSON-RPC message is answered as a JSON-RPC error.
+ */
+async function emptyAnswer(
+  body: Body,
+  message: Message | null,
+  method: string,
+  params: Record<string, unknown>,
+  toolName: string | null,
+  answer: { listTool: ToolDefinition; listed: string; refused: string; instructions: string; serverInfo: ServerInfo }
+): Promise<JsonRpcResponse | null> {
+  const id = message?.id ?? null
+  if ('invalid' in body) {
+    return {
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: body.invalid === 'not-json' ? -32700 : -32600,
+        message: body.invalid === 'not-json' ? 'The body is not JSON.' : body.invalid === 'too-large' ? 'The request is too large.' : 'Send one JSON-RPC message per POST.'
+      }
+    }
+  }
+  if (method === 'initialize') {
+    const asked = typeof params.protocolVersion === 'string' && PROTOCOL_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOL_VERSIONS[0]
+    return { jsonrpc: '2.0', id, result: { protocolVersion: asked, capabilities: { tools: { listChanged: false } }, serverInfo: answer.serverInfo, instructions: answer.instructions } }
+  }
+  if (method.startsWith('notifications/')) return null
+  if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: [answer.listTool] } }
+  if (method === 'tools/call' && toolName === answer.listTool.name) {
+    const args = isObject(params.arguments) ? params.arguments : {}
+    return Object.keys(args).length
+      ? { jsonrpc: '2.0', id, error: { code: -32602, message: `${answer.listTool.name} takes no arguments.` } }
+      : { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: answer.listed }], structuredContent: { dockets: [] } } }
+  }
+  if (method === 'resources/list') return { jsonrpc: '2.0', id, result: { resources: [] } }
+  if (method === 'tools/call') return { jsonrpc: '2.0', id, error: { code: -32602, message: answer.refused } }
+  return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } }
 }

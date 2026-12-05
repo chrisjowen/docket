@@ -123,6 +123,16 @@ describe('the read tools', () => {
     expect(result.content[0]?.text).toContain('did not answer')
   })
 
+  it('docket_search says the index is behind in the deployment’s words, the server’s by default', async () => {
+    const behind = { ...graph(), index: { synced: false, behind: 3 } }
+    const plain = await tool(readTools(context({}, { search: vi.fn(async () => behind) })), 'docket_search').call({ query: 'orders' }, { source: vi.fn(), viewer: null })
+    expect(plain.content[0]?.text).toContain('the server is still projecting the latest writes.')
+    const worded = context({ wording: { searchBehind: 'the cloud is still projecting the latest writes.' } }, { search: vi.fn(async () => behind) })
+    const text = (await tool(readTools(worded), 'docket_search').call({ query: 'orders' }, { source: vi.fn(), viewer: null })).content[0]?.text ?? ''
+    expect(text).toContain('the cloud is still projecting the latest writes.')
+    expect(text).not.toContain('the server is still projecting')
+  })
+
   it('docket_ask stops at the AI cap without asking the projections', async () => {
     const capped = Object.assign(new Error('cap'), { name: 'AiCapReached' })
     const ctx = context({ beforeModelCall: vi.fn(async () => Promise.reject(capped)) })
@@ -219,6 +229,50 @@ describe('the write tools', () => {
     expect(byName.docket_supersede).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true })
     expect(byName.docket_propose_ontology_change).toMatchObject({ readOnlyHint: false })
     expect(byName.docket_publish_ontology_change).toMatchObject({ readOnlyHint: false, destructiveHint: true })
+  })
+
+  it('describe docket_retire in the deployment’s words, docket’s by default', () => {
+    const retire = (context: ToolContext) => writeTools(context).find((entry) => entry.tool.definition.name === 'docket_retire')!.tool.definition
+    const plain = retire(stubContext())
+    expect(plain.description).toContain('written on this server')
+    const cloud =
+      'Retire a resource that was written in the cloud (through MCP or the web app) and is wrong or gone, with the reason. ' +
+      'It leaves search and the graph at the next index update; its history is kept. A resource that comes from a ' +
+      'repository cannot be retired here: change it in the repo and push.'
+    const worded = retire(stubContext({ wording: { retireDescription: cloud } }))
+    expect(worded).toEqual({ ...plain, description: cloud })
+  })
+
+  it('answer docket_retire and docket_publish_ontology_change with every key Docket Cloud’s answers carry', async () => {
+    const diagnostics = [{ severity: 'warning' as const, code: 'stale-link', message: 'service.x links to a retired record.', id: 'service.x', path: 'a.md' }]
+    const retired = stubContext({ audited: vi.fn(async () => ({ retired: [{ path: '.docket/resources/service/x.md', revision: 3 }], remaining: [], diagnostics })) as ToolContext['audited'] })
+    const result = await call(retired, 'docket_retire', { id: 'service.x', reason: 'gone' })
+    expect(result).toEqual({
+      content: [{ type: 'text', text: 'Retired service.x: .docket/resources/service/x.md. It leaves search at the next index update.\n\n- stale-link: service.x links to a retired record.' }],
+      structuredContent: {
+        schema: 'docket-write.v1',
+        tool: 'docket_retire',
+        id: 'service.x',
+        ok: true,
+        retired: [{ path: '.docket/resources/service/x.md', revision: 3 }],
+        remaining: [],
+        diagnostics: [{ severity: 'warning', code: 'stale-link', message: 'service.x links to a retired record.' }]
+      }
+    })
+    const published = stubContext({
+      audited: vi.fn(async () => ({ number: 4, parentNumber: 3, checkResult: { classification: 'safe' }, rewritten: [], migration: [], dispositions: [] })) as ToolContext['audited']
+    })
+    const answer = await call(published, 'docket_publish_ontology_change', { patch: 'a: 1' })
+    expect(answer.structuredContent).toEqual({
+      schema: 'docket-ontology-publish.v1',
+      version: 4,
+      previous: 3,
+      classification: 'safe',
+      rewritten: [],
+      migration: [],
+      dispositions: [],
+      history: 'https://docket.test/o/acme/w/platform/ontology/history'
+    })
   })
 
   it('refuse malformed arguments as invalid params, before touching the workspace', async () => {

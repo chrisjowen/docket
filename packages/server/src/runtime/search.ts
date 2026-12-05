@@ -92,13 +92,16 @@ export interface QueryServiceDeps<S extends SearchQuery = SearchQuery, A extends
   /**
    * The models a question may use; null when none is set up. A model call
    * that throws an error named `AiCapReached` or `AiNotConfigured` reads as
-   * those notices.
+   * those notices. It may answer asynchronously, for a deployment that reads
+   * the choice when the question is answered.
    */
-  models?(query: A): Models | null
+  models?(query: A): Models | null | Promise<Models | null>
   /** The cross-encoder a search re-ranks with; null where none runs, when results are cut on the projections' scores alone. */
   reranker: Reranker | null
   /** What each projection's own score means, by instance; `SIGNALS` when absent. */
   signals?: Readonly<Record<string, 'semantic' | 'lexical'>>
+  /** Which records' open proposals a search reports: `BoardOptions.pendingOver`. */
+  pendingOver?: BoardOptions['pendingOver']
   /** Hears of every question once it is answered or has failed: a deployment keeps its traces with it. */
   observe?(event: QueryEvent<S, A>): Promise<void> | void
   log: Logger
@@ -286,23 +289,31 @@ export function queryService<S extends SearchQuery = SearchQuery, A extends AskQ
           include.includes('timeline') ? timelineOf(query) : []
         ])
         seen.asked = asked
-        const options: BoardOptions = { include, limit: query.limit, timeline, reranked: depth.reranked, ...(deps.signals ? { signals: deps.signals } : {}) }
+        const options: BoardOptions = {
+          include,
+          limit: query.limit,
+          timeline,
+          reranked: depth.reranked,
+          ...(deps.signals ? { signals: deps.signals } : {}),
+          ...(deps.pendingOver ? { pendingOver: deps.pendingOver } : {})
+        }
         const ranked = await rankCandidates(deps.reranker, query.query, query.workspaceId, asked, options, deps.log)
         return searchBoard(query.query, asked, ranked, options)
       }),
 
     ask: (query: A): Promise<AskResponse> =>
       observed({ tool: 'ask', query }, async (seen) => {
-        const models = deps.models?.(query) ?? null
+        const models = (await deps.models?.(query)) ?? null
         const asked = await askProjections(deps, query, query.question, query.maxResults ?? 20, models?.cypher)
         seen.asked = asked
-        return summarise(models, asked)
+        return summarise(models, asked, query.summary !== false)
       })
   }
 
-  async function summarise(models: Models | null, asked: Asked): Promise<AskResponse> {
+  async function summarise(models: Models | null, asked: Asked, summary: boolean): Promise<AskResponse> {
     const changes = changesFound(asked)
-    const reply = await summarised(models, asked, changes)
+    // Without a summary, the grounded retrieval alone: no model is called.
+    const reply = summary ? await summarised(models, asked, changes) : { answer: asked.outcome.answer }
     const pending = pendingChanges(
       asked.pending ?? [],
       toSearchResult(asked.outcome).sources.flatMap((source) => source.hits.map((hit) => hit.id))
@@ -373,6 +384,12 @@ export interface BoardOptions {
   reranked?: number | undefined
   /** What each projection's own score means, by instance; `SIGNALS` when omitted. */
   signals?: Readonly<Record<string, 'semantic' | 'lexical'>> | undefined
+  /**
+   * Which records' open proposals the search reports: `matches-and-replaced`,
+   * the matches and the out-of-date records a match replaced (the default),
+   * or `matches`, the matches alone.
+   */
+  pendingOver?: 'matches' | 'matches-and-replaced' | undefined
 }
 
 /**
@@ -709,7 +726,7 @@ export function searchBoard(query: string, asked: Asked, ranked: Ranked, options
   // Only the changes a match answers for: what found an out-of-date record found its current one.
   const matched = new Set(matches.map((match) => match.id))
   const changes = changesOf(stale.filter((id) => matched.has(currentRecord(asked.supersessions ?? new Map(), id))), asked)
-  const pending = pendingChanges(asked.pending ?? [], [...matched, ...stale])
+  const pending = pendingChanges(asked.pending ?? [], options.pendingOver === 'matches' ? [...matched] : [...matched, ...stale])
   return {
     schema: SEARCH_SCHEMA,
     query,

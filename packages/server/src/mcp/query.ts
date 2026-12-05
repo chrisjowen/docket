@@ -44,6 +44,11 @@ export interface AskQuery {
   actor: string
   /** The member asking, through whichever of their credentials: whose question the trace is. */
   userId: string
+  /**
+   * False for the grounded retrieval alone, with no summary: no model writes
+   * one (a caller that writes its own answer). A summary when absent.
+   */
+  summary?: boolean
 }
 
 export interface QueryClient {

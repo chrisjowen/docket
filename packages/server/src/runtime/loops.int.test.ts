@@ -4,7 +4,7 @@ import { readFixture, type Fixture } from '../../test/fixture.js'
 import { STORE_KINDS, TEST_PG_URL, createTestStore, seedWorkspace, type TestStore } from '../../test/postgres.js'
 import { memoryProjections, type MemoryProjections } from '../../test/projections.js'
 import type { StoreScope } from '../ports.js'
-import { deleteWorkspace, putDocument } from '../postgres/index.js'
+import { deleteWorkspace, enqueue, putDocument } from '../postgres/index.js'
 import { dueWorkspaces, outboxLoop } from './outbox.js'
 import { reconciler } from './reconcile.js'
 import type { Reranker } from './reranker.js'
@@ -76,6 +76,44 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('the runtime loops over $name', 
       } finally {
         await loop.stop()
       }
+    })
+
+    it('names a store in its log lines by its label, its id when it has none, and keeps the lock keyed by its id', async () => {
+      const lines: string[] = []
+      const log = { info: (line: string) => void lines.push(line), error: (line: string) => void lines.push(line) }
+      const labelled: StoreScope = { ...scope, label: 'org=o-123' }
+      const drain = async (scopes: StoreScope[]) => {
+        const loop = outboxLoop({ scopes: { scopes: async () => scopes }, pool: test.pool, reconciler: reconciler({ projections }), instances: projections.instances, log, intervalMs: 60_000 })
+        loop.start()
+        try {
+          await until(() => loop.lastSweep() !== null)
+        } finally {
+          await loop.stop()
+        }
+      }
+      await test.as(({ tx }) => enqueue(tx, workspaceId, 'rebuild'))
+      await drain([labelled])
+      expect(lines.filter((line) => line.startsWith('reconcile '))).toEqual([expect.stringMatching(new RegExp(`^reconcile org=o-123 ws=${workspaceId} applied=`))])
+
+      lines.length = 0
+      // Another process holds the lock under the scope's id: the labelled scope leaves the workspace to it.
+      const other = await test.pool.connect()
+      await other.query('SELECT pg_advisory_lock(hashtext($1))', [`docket-cloud:reconcile:store:${workspaceId}`])
+      try {
+        await test.as(({ tx }) => enqueue(tx, workspaceId, 'rebuild'))
+        await drain([labelled])
+        expect(lines.filter((line) => line.startsWith('reconcile '))).toEqual([])
+      } finally {
+        await other.query('SELECT pg_advisory_unlock_all()')
+        other.release()
+      }
+      await drain([scope])
+      expect(lines.filter((line) => line.startsWith('reconcile '))).toEqual([expect.stringMatching(new RegExp(`^reconcile store ws=${workspaceId} applied=`))])
+
+      lines.length = 0
+      const failing: StoreScope = { id: 'broken', label: 'org=o-broken', store: { run: async () => Promise.reject(new Error('down')) } }
+      await drain([failing])
+      expect(lines).toContain('outbox: org=o-broken: down')
     })
 
     it('leaves a workspace another process is projecting, and one backing off after a failure', async () => {
@@ -170,6 +208,40 @@ describe.skipIf(!TEST_PG_URL).each(STORE_KINDS)('the runtime loops over $name', 
       })).ask({ workspaceId, question: 'who owns orders', actor: 'token:bot', userId: 'u-1' })
       expect(capped.notice).toBe('AI budget for this month reached — search still works; ask an owner to raise the cap.')
       expect(events.at(-1)).toMatchObject({ tool: 'ask', outcome: 'answered' })
+    })
+
+    it('answers ask without a summary when asked for none: the grounded retrieval alone, with no model call', async () => {
+      const chat = async () => {
+        throw new Error('no summary was asked for')
+      }
+      const cypher = async () => 'MATCH (n) RETURN n'
+      const asked: unknown[] = []
+      const service_ = service((query) => {
+        asked.push(query)
+        return { synthesis: { model: 'test-model', chat }, cypher }
+      })
+      const plain = await service_.ask({ workspaceId, question: 'who owns orders', actor: 'token:bot', userId: 'u-1', summary: false })
+      expect(plain.notice).toBeUndefined()
+      expect(plain.answer.synthesis).toBeNull()
+      expect(plain.answer.results.map((result) => result.adapter)).toEqual(['graph', 'memories'])
+      // The models are still asked for, for the graph's queries.
+      expect(asked).toHaveLength(1)
+      const summarised = await service().ask({ workspaceId, question: 'who owns orders', actor: 'token:bot', userId: 'u-1' })
+      expect(Object.keys(plain).sort()).toEqual(Object.keys(summarised).filter((key) => key !== 'notice').sort())
+    })
+
+    it('reads the summary model when the question is answered, for a deployment whose choice is read then', async () => {
+      let chosen = 'first-choice'
+      const asked = service(async () => ({ synthesis: { model: chosen, chat: async () => ' Commerce owns orders [team.commerce]. ' } }))
+      expect((await asked.ask({ workspaceId, question: 'who owns orders', actor: 'token:bot', userId: 'u-1' })).answer.synthesis).toMatchObject({
+        text: 'Commerce owns orders [team.commerce].',
+        model: 'first-choice'
+      })
+      chosen = 'changed-since'
+      expect((await asked.ask({ workspaceId, question: 'who owns orders', actor: 'token:bot', userId: 'u-1' })).answer.synthesis).toMatchObject({ model: 'changed-since' })
+      expect((await service(async () => null).ask({ workspaceId, question: 'who owns orders', actor: 'token:bot', userId: 'u-1' })).notice).toBe(
+        'AI is not set up on this server, so here is what the projections found; search still works.'
+      )
     })
 
     it('refuses a workspace that is not there, observing nothing', async () => {

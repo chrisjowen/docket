@@ -1,4 +1,4 @@
-export { checkScope, effectiveScopes, type Refusal } from './auth/effective.js'
+export { GRANTS_NOTHING, checkScope, effectiveScopes, unionScopes, type Refusal, type RefusalWording } from './auth/effective.js'
 export { ROLES, isRole, type Role } from './auth/roles.js'
 export { SCOPES, SCOPE_LABELS, impliedScopes, isScope, parseScopeString, roleScopes, type Scope } from './auth/scopes.js'
 export { argumentsOf, isObject } from './mcp/args.js'
@@ -52,11 +52,14 @@ export type {
   DocumentRef,
   LimitMessages,
   Limiter,
+  Located,
   McpMessage,
   McpResource,
   ModelGate,
   Principal,
   QueryBackend,
+  ReceivedMessage,
+  ResourceResolver,
   ScopeSource,
   SealedBody,
   StoreContext,

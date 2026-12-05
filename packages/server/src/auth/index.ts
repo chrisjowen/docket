@@ -4,6 +4,6 @@
  * browser bundle (a members page, a consent screen) can use the same
  * `ROLES` and `SCOPES` the server checks calls against.
  */
-export { checkScope, effectiveScopes, type Refusal } from './effective.js'
+export { GRANTS_NOTHING, checkScope, effectiveScopes, unionScopes, type Refusal, type RefusalWording } from './effective.js'
 export { ROLES, isRole, type Role } from './roles.js'
 export { SCOPES, SCOPE_LABELS, impliedScopes, isScope, parseScopeString, roleScopes, type Scope } from './scopes.js'

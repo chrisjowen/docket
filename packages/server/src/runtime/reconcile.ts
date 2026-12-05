@@ -94,6 +94,12 @@ export interface ReconcileDeps {
    * have been filed with it.
    */
   purgeAlso?: readonly { id: string; open(scope: StoreScope, workspaceId: string): Promise<MemoryAdapter>; unavailable?(cause: unknown): boolean }[]
+  /**
+   * What a purge or a pass records when the scope's stores cannot be
+   * reached, in "<storesName> are not reachable: ...": "the stores" by
+   * default; Docket Cloud's "the org's stores".
+   */
+  storesName?: string
   /** Test seams: called after an instance applied its changes and before its manifest is written. */
   hooks?: { afterApply?(instance: string): Promise<void> | void }
   now?(): Date
@@ -387,6 +393,7 @@ export interface Reconciler {
 
 export function reconciler(deps: ReconcileDeps): Reconciler {
   const now = deps.now ?? (() => new Date())
+  const storesName = deps.storesName ?? 'the stores'
   const { instances } = deps.projections
   return {
     async purge(scope, deletion) {
@@ -409,7 +416,7 @@ export function reconciler(deps: ReconcileDeps): Reconciler {
           }
         }
       } catch (cause) {
-        errors.push(`the stores are not reachable: ${redactSecrets(messageOf(cause))}`)
+        errors.push(`${storesName} are not reachable: ${redactSecrets(messageOf(cause))}`)
       }
       for (const optional of deps.purgeAlso ?? []) {
         try {
@@ -457,7 +464,7 @@ export function reconciler(deps: ReconcileDeps): Reconciler {
       try {
         connected = await deps.projections.connect(scope, workspaceId)
       } catch (cause) {
-        connectError = `the stores are not reachable: ${redactSecrets(messageOf(cause))}`
+        connectError = `${storesName} are not reachable: ${redactSecrets(messageOf(cause))}`
       }
 
       const reports: InstanceReport[] = []
