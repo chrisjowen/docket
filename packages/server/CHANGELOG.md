@@ -28,8 +28,9 @@ behaviour, which `src/mcp/handler-0.14.test.ts` checks byte for byte.
 - `McpHandlerOptions.resource` may be a `ResourceResolver`: the body is read
   first, and `locate(bearer, message)` answers with the principal and where
   the call landed (`Located`): `chosen`; `unchosen`, offered the union of its
-  candidates' scopes with a source that reads nothing (`unchosenSource`) and
-  audited with no workspace; or `empty`, answered without tools, a store or
+  candidates' scopes, refused by its store, queries, model gate, role and
+  source until it names a workspace (`unchosenSource` replaces the source),
+  and audited with no workspace; or `empty`, answered without tools, a store or
   a source (`emptyListTool`, `EMPTY_LIST_TOOL`, `EMPTY_ACCOUNT`,
   `EMPTY_ACCOUNT_CALL`). `registry(offered, located)`, and `instructions`
   and `serverInfo` as functions of `located`, word each. `Limiter.check` is

@@ -279,8 +279,9 @@ behaviour:
   `{ locate(bearer, message) }`. The body is read first, and the resolver
   answers with the principal and where the call landed. `chosen` runs as
   usual. `unchosen` (several workspaces, none named) is offered what any of
-  its `candidates` allows, reads nothing (`unchosenSource`), and is audited
-  with no workspace. `empty` (no workspace yet) is answered without tools, a
+  its `candidates` allows, reads and writes nothing (its store, queries, model
+  gate, role and source refuse until it names one; `unchosenSource` replaces
+  the source), and is audited with no workspace. `empty` (no workspace yet) is answered without tools, a
   store or a source: `initialize`, its one list tool (`emptyListTool`) and
   `resources/list`. `registry`, `instructions` and `serverInfo` may each be
   worded for where the call landed. The `Limiter` is told too.
