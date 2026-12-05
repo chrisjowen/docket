@@ -64,8 +64,9 @@ export interface StoreContext {
   /**
    * The confidence model the store scores with, where the deployment
    * supplies its own: supersede proposals, the ontology change check's
-   * rescores and proposal changes, and the proposals a publish accepts.
-   * Absent, the store scores with docket's `confidenceModel` over `people`.
+   * rescores and proposal changes, the proposals a publish accepts, and
+   * the record `docket_get` reads. Absent, the store scores with docket's
+   * `confidenceModel` over `people`.
    */
   confidence?: ConfidencePort
   /**

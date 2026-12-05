@@ -184,7 +184,8 @@ await store.run((ctx) =>
   `workspaces(limit)` return the text, in place of the store's own.
 - **Scoring** is docket's: `confidenceModel` over the store's `people`, for
   supersede proposals, the ontology change check's rescores and proposal
-  changes, and the proposals a publish accepts. A deployment with its own
+  changes, the proposals a publish accepts, and the record `docket_get`
+  reads. A deployment with its own
   trust registry passes `confidence: (ontology, workspaceId) => model`, to
   `postgresStore` or on the `StoreContext`, and the store scores every one
   of them with it.
