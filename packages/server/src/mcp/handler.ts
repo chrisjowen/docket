@@ -266,12 +266,12 @@ const isResolver = <P extends Principal, R extends McpResource>(resource: R | nu
 /** No workspace was named among several: nothing is read until the call names one. */
 const nameAWorkspace = (candidates: readonly string[]) => new Error(`Name a workspace: this account has ${candidates.join(', ')}.`)
 
-/** What an unchosen call's tools reach in place of a workspace's store and query service: refusals, so nothing is read or written. */
-function unchosenRunners(candidates: readonly string[]): { store: StoreRunner; query: QueryClient } {
+/** What an unchosen call's tools reach in place of a workspace's store, query service, model gate, role and writer: refusals, so nothing is read or written. */
+function unchosenRunners(candidates: readonly string[]): Pick<ToolContext, 'store' | 'query' | 'beforeModelCall' | 'role' | 'writer'> {
   const refuse = async (): Promise<never> => {
     throw nameAWorkspace(candidates)
   }
-  return { store: { run: refuse }, query: { search: refuse, ask: refuse } }
+  return { store: { run: refuse }, query: { search: refuse, ask: refuse }, beforeModelCall: refuse, role: refuse, writer: refuse }
 }
 
 function unchosenSourceOf(located: { principal: Principal; candidates: readonly string[] }): CanonicalSource {
@@ -464,24 +464,26 @@ export async function handleMcp<P extends Principal, R extends McpResource>(requ
     ontologyHistory: links.ontologyHistory,
     store,
     query: unchosen?.query ?? options.query(caller),
-    beforeModelCall: async () => options.modelGate?.beforeModelCall(caller),
+    beforeModelCall: unchosen?.beforeModelCall ?? (async () => options.modelGate?.beforeModelCall(caller)),
     actor: caller.actor,
     userId: caller.subject,
     ...(caller.actsFor !== undefined ? { actsFor: caller.actsFor } : {}),
-    writer: () =>
-      (writer ??= (options.writerLabel ? options.writerLabel(caller) : Promise.resolve(caller.actor)).then((labelled) => {
-        const label = typeof labelled === 'string' ? labelled : labelled.label
-        const person = (typeof labelled === 'string' ? undefined : labelled.principal) ?? caller.actsFor
-        return {
-          workspaceId: caller.workspaceId,
-          actor: caller.actor,
-          label,
-          channel: 'mcp' as const,
-          requestId: options.requestId,
-          ...(person !== undefined ? { principal: person } : {})
-        }
-      })),
-    role: () => options.authorizer.role(caller),
+    writer:
+      unchosen?.writer ??
+      (() =>
+        (writer ??= (options.writerLabel ? options.writerLabel(caller) : Promise.resolve(caller.actor)).then((labelled) => {
+          const label = typeof labelled === 'string' ? labelled : labelled.label
+          const person = (typeof labelled === 'string' ? undefined : labelled.principal) ?? caller.actsFor
+          return {
+            workspaceId: caller.workspaceId,
+            actor: caller.actor,
+            label,
+            channel: 'mcp' as const,
+            requestId: options.requestId,
+            ...(person !== undefined ? { principal: person } : {})
+          }
+        }))),
+    role: unchosen?.role ?? (() => options.authorizer.role(caller)),
     audited: async <T>(fn: (ctx: StoreContext) => Promise<{ value: T; outcome: AuditOutcome; target: string[] }>) => {
       const value = await store.run(async (ctx) => {
         const done = await fn(ctx)

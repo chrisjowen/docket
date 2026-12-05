@@ -312,13 +312,27 @@ describe('choosing the workspace from the message (G4)', () => {
     const query = { search: vi.fn(async () => ({ results: [], warnings: [] })), ask: vi.fn() }
     const storeFor = vi.fn((_p: Principal) => store)
     const queryFor = vi.fn((_p: Principal) => query)
+    const byWorkspace: Record<string, Scope[]> = { a: ['docket:read'], b: ['docket:read', 'docket:write', 'ontology:read', 'ontology:write'] }
+    const role = vi.fn(async (): Promise<Role | null> => 'owner')
+    const modelGate = { beforeModelCall: vi.fn(async () => undefined) }
+    const writerLabel = vi.fn(async () => 'Alice')
     const docket = (resource: ResourceResolver) =>
-      setup({ resource, authorizer: grants({ a: ['docket:read'], b: ['docket:read', 'docket:write'] }), store: storeFor, query: queryFor, tools: undefined })
+      setup({
+        resource,
+        authorizer: { role, allowedScopes: async (p) => byWorkspace[p.workspaceId] ?? [] },
+        store: storeFor,
+        query: queryFor,
+        modelGate,
+        writerLabel,
+        tools: undefined
+      })
     const run = docket(account(['a', 'b']))
     const remember = { id: 'service.x', type: 'Service', title: 'X', evidence: [{ source: 'manual', note: 'seen' }] }
     const answers = [
       await run.post(rpc('tools/call', { name: 'docket_remember', arguments: remember })),
-      await run.post(rpc('tools/call', { name: 'docket_search', arguments: { query: 'x' } }))
+      await run.post(rpc('tools/call', { name: 'docket_search', arguments: { query: 'x' } })),
+      await run.post(rpc('tools/call', { name: 'docket_ask', arguments: { question: 'what is x?' } })),
+      await run.post(rpc('tools/call', { name: 'docket_publish_ontology_change', arguments: { yaml: 'types: {}' } }))
     ]
     for (const answer of answers) {
       const body = (await answer.json()) as { error?: { message: string }; result?: { content: { text: string }[] } }
@@ -328,6 +342,10 @@ describe('choosing the workspace from the message (G4)', () => {
     expect(queryFor).not.toHaveBeenCalled()
     expect(store.run).not.toHaveBeenCalled()
     expect(query.search).not.toHaveBeenCalled()
+    expect(query.ask).not.toHaveBeenCalled()
+    expect(modelGate.beforeModelCall).not.toHaveBeenCalled()
+    expect(role).not.toHaveBeenCalled()
+    expect(writerLabel).not.toHaveBeenCalled()
 
     const chooseB: ResourceResolver = { locate: async () => ({ kind: 'chosen', principal: principal(ALL, 'b') }) }
     await docket(chooseB).post(rpc('tools/call', { name: 'docket_remember', arguments: remember }))
